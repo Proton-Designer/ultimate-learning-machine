@@ -1,0 +1,119 @@
+# Setting up ULM
+
+Written for Ayman. Plain steps, in order. No setting value is written anywhere in this file: only the names.
+Nothing here has been done for you: no hosting account exists, nothing is deployed, and no real project was touched while this was written.
+
+## 1. What you need
+
+| What | What it is for | What it costs |
+|---|---|---|
+| A Supabase project | The database, sign-in and file storage | Check the price |
+| A place to run the app (any service that runs a Next.js 16 app on Node, 22 or newer) | Serves the web pages | Check the price |
+| A web address for the app (a domain, or the one the hosting service gives you) | Where people open it, and where the timer calls | Check the price |
+| An email sending service (only if the free email Supabase sends is too limited for you) | Confirm-your-email and reset-password emails | Check the price |
+| An AI provider key for each person who uses the AI features | Each person adds their own key inside the app; it is stored encrypted | Check the price with that provider |
+
+You also need, on the computer you set up from: Node 22 or newer, `openssl` (to make secrets), and the database editor page of your Supabase project.
+
+## 2. The settings (names only)
+
+Put these in the hosting service's settings page (and, to run on your own computer, in a file called `.env.local` that is never committed). Start from `.env.example`.
+Change a setting later and you must restart the app; the three that start with `NEXT_PUBLIC_` are baked in when the app is built, so set them before building and build again after changing one.
+
+**Required (the app is not set up properly without all five):**
+
+- `NEXT_PUBLIC_SUPABASE_URL`: the project's web address (starts with https://). From the Supabase dashboard, Project Settings, API.
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`: the public key of that project. Same page. Safe to be seen by browsers.
+- `SUPABASE_SERVICE_ROLE_KEY`: the powerful key of that project. Same page. **Never** share it, never put it in a message, never give it a `NEXT_PUBLIC_` name. It must not be the same as the public key.
+- `API_KEY_ENCRYPTION_SECRET`: a secret you make (section 3). At least 32 characters. It locks the AI keys people store. **If you change it, every stored AI key stops working** and people must enter theirs again.
+- `SELF_MASTERY_INGESTION_SECRET`: a second secret you make. At least 32 characters, and not the same as the first. The database timer proves it is allowed to call the app with this (section 5). Without it the app refuses the timer.
+
+**Optional (leave the line out completely if you do not need it; an empty line counts as a mistake):**
+
+- `BOOK_MAX_UPLOAD_BYTES`: biggest book, in bytes. Standard is 52428800 (50 MB). The database also stops anything above 50 MB, so raising this alone changes nothing.
+- `SELF_MASTERY_INGESTION_CONCURRENCY`: how many book jobs run at once. Standard is 3. A whole number, 1 or more.
+- `SELF_MASTERY_GC_BOOK_PDF`: `true` or `false`. Whether the stored PDF file is deleted once the book is ready (its text is kept). Standard is `true`.
+- Notifications ("your book is ready" and "cards are due" messages). Leave all four out and Settings says notifications are not set up; nothing is sent. To turn them on, set the first three together:
+  - `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`: a key pair for web push (made once, for example with `npx web-push generate-vapid-keys`). Never share the private one.
+  - `VAPID_SUBJECT`: `mailto:you@example.com` or the https address of your app. It names you to the push services.
+  - `CRON_SECRET`: a third secret you make (at least 32 characters, not the same as the other two). The "cards are due" timer (database file `20261202000200_due_card_timer.sql`) proves it may call `/api/notifications/due` with it; put the same value in the database vault as `cron_secret`. Without it the app refuses that call.
+
+**Names in `.env.example` that the app does not read yet (leave them out):** `SUPABASE_LEGACY_JWT_SECRET`, `AI_SHARED_KEY_POLICY`, `AI_SHARED_KEY_ALLOWED_USER_IDS`.
+
+**Never set `NODE_ENV` by hand.** `npm run dev`, `npm run build` and `npm run start` set it correctly. A hand-set value switches on the wrong behaviour (for example, the start-up settings check only runs when the app is in production mode).
+
+## 3. How to make each secret
+
+In a terminal, once per secret (run it twice and use the two answers for the two different secrets):
+
+```
+openssl rand -base64 48
+```
+
+That prints a 64-character secret with no spaces. Copy it straight into the hosting service's settings page. Do not paste it into chat, email, an issue or a file that is committed. Keep a copy in your password manager, because you cannot read it back from the database vault later without the dashboard.
+The keys for the three Supabase settings are not made by you: copy them from the Supabase dashboard (section 2).
+
+## 4. The database files, in order
+
+Both files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as the `postgres` role, one after the other:
+
+1. `20261202000000_ulm_schema.sql`
+2. `20261202000100_key_check_limit.sql`
+
+**Already applied to the real project: 20261202000000 and 20261202000100. Do not run them again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them for a new empty project (for example a practice one).
+Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
+
+## 5. The two timer secrets and the timer
+
+Books are processed by a timer inside the database. Every minute it calls the app at `<your app address>/api/self-mastery/ingestion/step` and proves who it is with a secret. The timer itself is created by the first database file. It reads two secrets from the database vault, **and the names must be exactly these**:
+
+- `app_url`: your app's address, for example the https address of your hosting service, **with no slash at the end**.
+- `self_mastery_ingestion_secret`: **exactly the same text** as the app's `SELF_MASTERY_INGESTION_SECRET` setting.
+
+Set them in the SQL editor (put your own values in place of the angle brackets; do not keep this text anywhere):
+
+```
+select vault.create_secret('<your app address>', 'app_url');
+select vault.create_secret('<the ingestion secret>', 'self_mastery_ingestion_secret');
+```
+
+**What happens without them: nothing runs.** The timer quietly does nothing, no error is shown, and uploaded books wait forever. If the app's setting is missing the app answers the timer with "not configured" (503); if the two texts differ it answers 401; in both cases books also wait. A secret that already exists cannot be created a second time: change it on the Vault page of the dashboard instead.
+The app must be reachable from the internet at `app_url` for the timer to reach it.
+
+## 6. Storage (the `books` bucket)
+
+The first file creates a private bucket called `books`, where each person can only reach their own folder, and it is allowed to hold PDF, EPUB, plain text, markdown, HTML and JSON files up to 50 MB. A bucket called `books` that already existed is left as it was.
+**In the real project, the `books` bucket allows only PDF files, up to 200 MB, today. EPUB, text and markdown uploads are refused until its allowed types are changed.** To allow them: Supabase dashboard, Storage, the `books` bucket, edit, allowed MIME types; add `application/epub+zip`, `text/plain` and `text/markdown`. It must stay private. The app's own limit is still 50 MB per book whatever the bucket allows (section 2). Whether a higher storage upload limit is available depends on your plan: check.
+
+## 7. Sign-in settings (Supabase dashboard, Authentication)
+
+- **Confirm email: on.** (Sign In / Providers, Email.) New people must click the link in an email before they can sign in.
+- **Site URL:** your app's address. Add the same address under Redirect URLs.
+- **Email templates**, so the links land on the app's own page, `/auth/confirm`:
+  - Confirm signup: link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup`
+  - Reset password: link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery`
+- **Minimum password length: 8.** The app also asks for it, so the two should agree.
+- Consider turning on **Secure password change** (it asks for a recent sign-in before a password is changed). Optional.
+- Supabase's own free email has strict limits on how many emails it sends. If sign-ups stop getting emails, that is the limit; setting up an email sending service lifts it (check the price).
+
+## 8. What the app sends with every page
+
+Safety headers on every response: no showing the app inside another site's frame, no guessing file types, other sites see only the app's address (not the full page address), the camera, microphone and location are switched off, and the "X-Powered-By" label is removed.
+A content security policy is sent, but **only the three safe parts of it** (no framing, no `<base>` tricks, no plug-in objects). The part that would limit which scripts may run is **left out on purpose**: it needs a fresh one-time code on every request, and it has not been shown in a real browser that the app still works with it. So injected scripts are not blocked by it yet.
+`Strict-Transport-Security` is left to the hosting service (it only matters over https).
+
+## 9. How to check that it works
+
+1. **Settings:** `npm run check:settings`. It lists every missing or badly shaped setting **by name only** and never prints a value. To check the hosting service's settings instead of your file, run the command in an environment that has those settings. When the app starts in production mode it writes the same list to its log; it never refuses to start because of it.
+2. **App is up:** open `<your app address>/api/health`. You should see exactly `{"status":"ok"}`. It needs no sign-in and shows nothing else. It says the app is running, not that the database is reachable.
+3. **Sign up** with a new email, open the emailed link (it must land on the app and sign you in), sign out and sign in again.
+4. **Upload a small PDF.** Within a minute or two its status must move on from "waiting" to ready. If it does not move, the timer is the first thing to check (section 5).
+5. **Timer check in the SQL editor:** `select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;` should show recent runs that succeeded.
+
+## 10. How to undo
+
+- **Stop book processing:** `select cron.unschedule('ulm-ingestion-driver-every-1min');` (stops the timer), or delete the two vault secrets on the Vault page (the timer then does nothing). Turn it back on by creating the secrets again / running the timer part of the first file.
+- **Take the app down:** stop or delete it at the hosting service. The database and the files stay where they are.
+- **A bad setting:** put the old value back and restart. Remember that changing `API_KEY_ENCRYPTION_SECRET` makes stored AI keys unreadable; put the old one back to read them again.
+- **The database files have no undo file.** Before changing a database that has real data, take a backup (Supabase dashboard, Database, Backups). To go back, restore the backup. Do not try to undo by hand.
+- **A wrong bucket setting:** change it back in the Storage page. It must stay private.

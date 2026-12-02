@@ -412,3 +412,41 @@ export async function POST(request: Request) {
     expect(found).toEqual(["(app)/home/page.tsx"]);
   });
 });
+
+describe("the health address: open on purpose, and it may say nothing but that the app is up", () => {
+  const HEALTH = "api/health/route.ts";
+  const GOOD = `import { NextResponse } from "next/server";\nexport function GET() {\n  return NextResponse.json({ status: "ok" });\n}\n`;
+
+  it("passes the small handler that answers a fixed body", () => {
+    expect(problemsOf({ [HEALTH]: GOOD })).toEqual([]);
+  });
+
+  it.each([
+    ["reads a setting", `export function GET() { return Response.json({ status: "ok", url: process.env.NEXT_PUBLIC_SUPABASE_URL }); }\n`],
+    ["reads the request", `export function GET(request: Request) { return Response.json({ status: "ok", from: request.url }); }\n`],
+    ["reads the headers", `export function GET() { return Response.json({ h: headers() }); }\n`],
+    ["awaits something", `export async function GET() { await somethingSlow(); return Response.json({ status: "ok" }); }\n`],
+    ["opens a database client", `export function GET() { const supabase = createClient(); return Response.json({ status: "ok" }); }\n`],
+  ])("catches a handler that %s", (_name, src) => {
+    expect(problemsOf({ [HEALTH]: src }).join("\n")).toMatch(/must not read settings, the request or a database/);
+  });
+
+  it("catches an import of anything but next/server", () => {
+    const p = problemsOf({ [HEALTH]: `import { version } from "@/lib/version";\n` + GOOD });
+    expect(p.join("\n")).toMatch(/may import nothing but next\/server/);
+  });
+
+  it("catches a dynamic import or require", () => {
+    expect(problemsOf({ [HEALTH]: `export async function GET() { return Response.json((await import("x")).y); }\n` }).join("\n")).toMatch(/may import nothing/);
+  });
+
+  it("answers GET only: a POST on the health address is caught", () => {
+    const p = problemsOf({ [HEALTH]: GOOD + `export function POST() { return Response.json({ status: "ok" }); }\n` });
+    expect(p.join("\n")).toMatch(/may only answer GET/);
+  });
+
+  it("does not exempt a lookalike path: a route under the health path needs a session like any private route", () => {
+    const p = problemsOf({ "api/health/details/route.ts": GOOD });
+    expect(p[0]).toMatch(/must call requireUser\(\) or getAuthedUser\(\) itself/);
+  });
+});

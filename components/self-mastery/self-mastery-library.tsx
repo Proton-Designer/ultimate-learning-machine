@@ -12,6 +12,8 @@ import { SessionEntryCard } from "./session/session-entry-card";
 import { TeachBackPanel } from "./teach-back-panel";
 import { SemanticSearchPanel } from "./semantic-search-panel";
 import { UploadBookDialog } from "@/components/upload/upload-book-dialog";
+import { CheckInList } from "@/components/promotions/verdict-card";
+import { getDueCheckIns } from "@/lib/promotions/read";
 import { ImportReaderDialog } from "@/components/reader/import-reader-dialog";
 import { ReadButton } from "./read-button";
 import { WeeklyRecapCard } from "./weekly-recap-card";
@@ -48,6 +50,8 @@ export async function SelfMasteryLibrary() {
   const now = new Date();
   const canAddBooks = await isIngestionAvailable();
   const recap = books.length > 0 ? await getWeeklyRecapForCaller() : null;
+  // The check-ins that are due. A failed read must not take the library down: it only means no check-in card this time.
+  const checkIns = await getDueCheckIns().catch(() => []);
 
   return (
     <PageContainer>
@@ -70,6 +74,8 @@ export async function SelfMasteryLibrary() {
       )}
 
       <SessionEntryCard dueSummary={dueSummary} />
+
+      <CheckInList promotions={checkIns} />
 
       {books.length > 0 ? <SemanticSearchPanel /> : null}
 

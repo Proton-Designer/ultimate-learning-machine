@@ -9,7 +9,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { classifyPath, SECRET_GUARDED_ROUTES, SESSION_CREATING_ROUTES } from "./route-access";
+import { classifyPath, OPEN_STATUS_ROUTES, SECRET_GUARDED_ROUTES, SESSION_CREATING_ROUTES } from "./route-access";
 
 export const SESSION_CHECK = /\b(?:requireUser|getAuthedUser|requirePageUser)\s*\(/;
 export const HANDLER_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
@@ -232,6 +232,18 @@ export function findAccessProblems(appDir: string): string[] {
             problems.push(`${where}: ${h.name} on ${url} must return the refusal of its secret check (\`if (denied) return denied;\`)`);
           }
         }
+      } else if (OPEN_STATUS_ROUTES.includes(url)) {
+        // The health address says only that the app is up: no request, no settings, no database, no other import, no await.
+        for (const h of handlers) {
+          if (h.name !== "GET") problems.push(`${where}: ${url} may only answer GET (found ${h.name})`);
+          if (/\bprocess\b|\benv\b|\bheaders\s*\(|\.headers\b|\bcookies\b|\brequest\b|\bawait\b|createClient|createServiceRoleClient|\bfetch\s*\(|\bsupabase\b/i.test(h.body)) {
+            problems.push(`${where}: ${h.name} on ${url} must not read settings, the request or a database; it only says the app is up`);
+          }
+        }
+        const imported = [...src.matchAll(/\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);
+        if (imported.some((spec) => spec !== "next/server") || /\bimport\s*\(|\brequire\s*\(/.test(blank(src))) {
+          problems.push(`${where}: ${url} may import nothing but next/server`);
+        }
       } else if (!SESSION_CREATING_ROUTES.includes(url)) {
         problems.push(`${where}: ${url} is open without a session but is not one of the named kinds in route-access.ts`);
       }
@@ -369,4 +381,48 @@ function exportedFunctionParams(code: string, name: string): string | null {
   if (!m) return null;
   const open = m.index + m[0].length - 1;
   return code.slice(open + 1, matchClose(code, open));
+}
+
+// ---- the server key's name -------------------------------------------------------------------------------------------------------
+/** The setting that holds the RLS-bypassing key. Its NAME may appear in exactly one source file, the example settings file, and tests that set it. */
+export const SERVICE_ROLE_KEY_NAME = "SUPABASE_SERVICE_ROLE_KEY";
+/**
+ * Paths from the repo root that may name the server key: the one module that reads it, the example settings file, this guard itself, and
+ * (card 13a) the settings check, which must name the setting to say it is missing and only looks at its SHAPE (never uses or prints it),
+ * and the setup guide, which lists the setting by name for a person.
+ */
+export const SERVICE_ROLE_KEY_NAME_ALLOWED: readonly string[] = ["lib/supabase/service-role.ts", ".env.example", "lib/auth/source-guards.ts", "lib/config/settings-check.ts", "docs/SETUP.md"];
+const KEY_SCAN_SKIP_DIRS = new Set(["node_modules", ".next", ".git", ".claude", ".agent-team", "coverage", "dist", "build", "out"]);
+const KEY_SCAN_TEXT_FILE = /(?:\.(?:tsx?|jsx?|mjs|cjs|json|md|mdx|sh|sql|ya?ml|toml|env|txt|py|css|html)|(?:^|\/)\.env[^/]*)$/;
+/**
+ * The private settings files a developer's computer holds and git ignores (.env, .env.local, .env.<name>.local): they legitimately hold
+ * the key, and they are never read here (skipped before any file is opened). Any OTHER .env* file (.env.production, .env.example copies
+ * in other folders, ...) is treated like every other file. Only the NAME is ever looked for: no value is read into a result or printed.
+ */
+const isPrivateSettingsFile = (rel: string) => /(?:^|\/)\.env(?:\.local|\..+\.local)?$/.test(rel);
+const isTestFile = (rel: string) => /(?:^|\/)__tests__\//.test(rel) || /\.(?:test|itest)\.[tj]sx?$/.test(rel);
+
+/**
+ * Files that write the server key's setting name anywhere (code, comments, scripts, docs), other than the allowed ones. A file that
+ * only needs a server-side client must call createServiceRoleClient() from lib/supabase/service-role.ts, never read the key itself:
+ * the name turning up elsewhere is how a second reader of the key (or a copy of it) would start. Test files may set it (a test has to
+ * give the client something to read), so `*.test.*`, `*.itest.*` and `__tests__/` are not looked at.
+ */
+export function findServiceRoleKeyNameUses(root: string): string[] {
+  const found: string[] = [];
+  const visit = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name);
+      const st = statSync(full);
+      if (st.isDirectory()) {
+        if (!KEY_SCAN_SKIP_DIRS.has(name)) visit(full);
+        continue;
+      }
+      const rel = path.relative(root, full).split(path.sep).join("/");
+      if (!KEY_SCAN_TEXT_FILE.test(rel) || isPrivateSettingsFile(rel) || isTestFile(rel) || SERVICE_ROLE_KEY_NAME_ALLOWED.includes(rel) || st.size > 2_000_000) continue;
+      if (readFileSync(full, "utf8").includes(SERVICE_ROLE_KEY_NAME)) found.push(rel);
+    }
+  };
+  visit(root);
+  return found.sort();
 }

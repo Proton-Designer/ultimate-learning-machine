@@ -49,6 +49,9 @@ export function WeeklyRecapCard({ recap }: { recap: WeeklyRecap | null }) {
       <p className="text-sm text-muted-foreground">
         {plural(recap.reviews, "review", "reviews")} on {plural(recap.daysStudied, "day", "days")} of 7. <span data-testid="weekly-recap-change">{change}</span>
       </p>
+      <p data-testid="weekly-recap-definition" className="text-xs text-muted-foreground">
+        Remembered means you didn&apos;t rate it Again.
+      </p>
       {recap.strongestBook && recap.weakestBook ? (
         <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
           <span data-testid="weekly-recap-strongest">Strongest: {recap.strongestBook.title} ({recap.strongestBook.rememberedPct}%)</span>

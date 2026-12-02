@@ -100,6 +100,10 @@ function argsFor(name: string): unknown[] {
       return [[ID]];
     case "searchMyLibrary":
       return ["a question"];
+    case "promoteLesson":
+      return [{ lessonId: ID, acceptedText: "walk after lunch" }];
+    case "recordVerdict":
+      return [{ promotionId: ID, verdict: "adopted", reason: "" }];
     case "removeApiKey":
     case "testStoredKey":
       return ["openai"];
@@ -153,6 +157,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/personal/self-mastery-session-actions.ts": () => import("@/app/(app)/personal/self-mastery-session-actions"),
       "app/(app)/personal/teach-back-actions.ts": () => import("@/app/(app)/personal/teach-back-actions"),
       "app/(app)/personal/answer-feedback-actions.ts": () => import("@/app/(app)/personal/answer-feedback-actions"),
+      "app/(app)/personal/promotion-actions.ts": () => import("@/app/(app)/personal/promotion-actions"),
       "app/(app)/library/search-actions.ts": () => import("@/app/(app)/library/search-actions"),
       "app/(app)/settings/api-key-actions.ts": () => import("@/app/(app)/settings/api-key-actions"),
       "app/(app)/settings/review-settings-actions.ts": () => import("@/app/(app)/settings/review-settings-actions"),
