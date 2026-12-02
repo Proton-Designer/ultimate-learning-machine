@@ -9,7 +9,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { classifyPath, OPEN_STATUS_ROUTES, SECRET_GUARDED_ROUTES, SESSION_CREATING_ROUTES } from "./route-access";
+import { classifyPath, OAUTH_ROUTES, OPEN_STATUS_ROUTES, SECRET_GUARDED_ROUTES, SESSION_CREATING_ROUTES } from "./route-access";
 
 export const SESSION_CHECK = /\b(?:requireUser|getAuthedUser|requirePageUser)\s*\(/;
 export const HANDLER_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
@@ -244,6 +244,8 @@ export function findAccessProblems(appDir: string): string[] {
         if (imported.some((spec) => spec !== "next/server") || /\bimport\s*\(|\brequire\s*\(/.test(blank(src))) {
           problems.push(`${where}: ${url} may import nothing but next/server`);
         }
+      } else if (OAUTH_ROUTES.includes(url)) {
+        problems.push(...oauthRouteProblems(where, url, src, handlers));
       } else if (!SESSION_CREATING_ROUTES.includes(url)) {
         problems.push(`${where}: ${url} is open without a session but is not one of the named kinds in route-access.ts`);
       }
@@ -277,12 +279,65 @@ export function findAccessProblems(appDir: string): string[] {
   return problems;
 }
 
+/** The first statement of every connector handler: while the connector is off it answers "not found" and does nothing else. */
+const CONNECTOR_GATE = /^\s*\{\s*if\s*\(\s*!\s*connectorEnabled\s*\(\s*\)\s*\)\s*return\s+connectorOffResponse\s*\(\s*\)\s*;/;
+
+/**
+ * The AI connector's open routes (OAUTH_ROUTES in route-access.ts), one wall each:
+ *  - discovery documents (/.well-known/...): GET (and a plain OPTIONS) only, read no cookie, no database, no session;
+ *  - register, token: POST only, read no cookie and no person's session, and count failed tries (token) / hash the address (register);
+ *  - authorize: GET and POST, reads the cookie session itself, and POST checks it came from this site BEFORE it reads the form.
+ * Every handler (except a discovery OPTIONS) starts with the "is the connector on?" gate.
+ */
+function oauthRouteProblems(where: string, url: string, rawSrc: string, handlers: ExportedFunction[]): string[] {
+  const problems: string[] = [];
+  const code = blank(rawSrc);
+  const kind = url.startsWith("/.well-known/") ? "discovery" : url.endsWith("/authorize") ? "consent" : "machine";
+  const allowed: readonly string[] = kind === "discovery" ? ["GET", "OPTIONS"] : kind === "consent" ? ["GET", "POST"] : ["POST"];
+
+  for (const h of handlers) {
+    if (!allowed.includes(h.name)) problems.push(`${where}: ${url} may only answer ${allowed.join("/")} (found ${h.name})`);
+    if (kind === "discovery" && h.name === "OPTIONS") continue;
+    if (!CONNECTOR_GATE.test(h.body)) {
+      problems.push(`${where}: ${h.name} on ${url} must start with \`if (!connectorEnabled()) return connectorOffResponse();\``);
+    }
+  }
+
+  const imported = [...rawSrc.matchAll(/\bfrom\s*["']([^"']+)["']/g)].map((m) => m[1]);
+  if (kind === "discovery") {
+    if (/createClient|createServiceRoleClient|\bcookies\b|\bheaders\s*\(|\bsupabase\b|getAuthedUser|requireUser/.test(code)) {
+      problems.push(`${where}: ${url} is a static document: it must not touch a database, a cookie or a session`);
+    }
+  } else if (kind === "machine") {
+    if (/\bcookies\b|getAuthedUser|requireUser|requirePageUser/.test(code) || imported.some((spec) => /lib\/supabase\/(server|auth)$/.test(spec))) {
+      problems.push(`${where}: ${url} is called by an outside app: it must not read a cookie or a person's session`);
+    }
+    const needed = url.endsWith("/token") ? /\bnoteAuthFailure\s*\(/ : /\bhashRegistrationIp\s*\(/;
+    if (!needed.test(code)) problems.push(`${where}: ${url} must keep its limit (${needed.source})`);
+  } else {
+    if (!/\bgetAuthedUser\s*\(/.test(code)) problems.push(`${where}: ${url} must read the person's cookie session itself (getAuthedUser)`);
+    const post = handlers.find((h) => h.name === "POST");
+    if (post) {
+      const same = post.body.search(/\bisSameOriginRequest\s*\(/);
+      const form = post.body.search(/\bformData\s*\(/);
+      if (same < 0) problems.push(`${where}: POST on ${url} must check isSameOriginRequest`);
+      else if (form >= 0 && form < same) problems.push(`${where}: POST on ${url} must check isSameOriginRequest BEFORE it reads the form`);
+    }
+  }
+  return problems;
+}
+
 /**
  * Route handlers that may use the RLS-bypassing client, by path: only machine routes that are guarded by their own secret
  * (see SECRET_GUARDED_ROUTES in route-access.ts). The processing route reads and advances every person's jobs, which no
  * signed-in client could.
  */
-export const SERVICE_ROLE_ROUTE_FILES: readonly string[] = Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`);
+export const SERVICE_ROLE_ROUTE_FILES: readonly string[] = [
+  ...Object.keys(SECRET_GUARDED_ROUTES),
+  "/api/mcp/oauth/register",
+  "/api/mcp/oauth/token",
+  "/api/mcp/oauth/authorize",
+].map((url) => `app${url}/route.ts`);
 
 /** Files that import the RLS-bypassing client from user-facing code (app/ or components/), except the named secret-guarded route files. */
 export function findServiceRoleImports(dirs: string[], allowedFiles: readonly string[] = []): string[] {
@@ -312,13 +367,15 @@ export function findUseServerOutsideApp(dirs: string[]): string[] {
 /** The ONE file that may use the server key to delete an account, and the ONE file that may call it. Paths are from the repo root. */
 export const ACCOUNT_SERVER_FILE = "lib/account/delete-account-server.ts";
 export const ACCOUNT_ACTION_FILE = "app/(app)/settings/account-actions.ts";
+/** The connector's "is this person still active?" check: the only other file that may touch the auth service's admin interface, and only its getUserById read. */
+export const ACTIVE_USER_FILE = "lib/mcp/active-user.ts";
 
 /**
  * Keeps account deletion small and tied to the session. Reads app/, components/ and lib/ (tests excluded) under `root` and names:
  *  - any file other than the action file that calls or imports the server-key module (accountServerOps),
  *  - an action that passes anything but the session's own id (`user.id`, from getAuthedUser()) to it,
  *  - an action with a parameter that could carry an id (only `_prev` and `form` are allowed),
- *  - any other file that calls purge_user_data or the auth service's admin interface,
+ *  - any other file that calls purge_user_data or the auth service's admin interface (lib/mcp/active-user.ts may call getUserById and nothing else of it),
  *  - a server-key module that does not start with `import "server-only"`, or another file in lib/account/ that touches the server key.
  */
 export function findAccountDeletionProblems(root: string): string[] {
@@ -344,7 +401,11 @@ export function findAccountDeletionProblems(root: string): string[] {
       if (/\baccountServerOps\s*\(/.test(code) && rel !== ACCOUNT_ACTION_FILE) problems.push(`${rel}: only ${ACCOUNT_ACTION_FILE} may call accountServerOps`);
       if (/delete-account-server/.test(stripComments(raw)) && rel !== ACCOUNT_ACTION_FILE) problems.push(`${rel}: only ${ACCOUNT_ACTION_FILE} may import the account server-key module`);
       if (/\.rpc\(\s*["'`]purge_user_data["'`]/.test(stripComments(raw))) problems.push(`${rel}: purge_user_data may only be called from ${ACCOUNT_SERVER_FILE}`);
-      if (/\.auth\.admin\b|\badmin\.(?:deleteUser|signOut|getUserById|listUsers)\b/.test(code)) problems.push(`${rel}: the auth service's admin interface may only be used from ${ACCOUNT_SERVER_FILE}`);
+      if (rel === ACTIVE_USER_FILE) {
+        // the connector's "is this person still active?" check: ONE read (getUserById) and nothing else of the admin interface
+        const uses = [...code.matchAll(/\.auth\.admin\.(\w+)|\badmin\.(\w+)/g)].map((m) => m[1] ?? m[2]);
+        if (uses.some((name) => name !== "getUserById")) problems.push(`${rel}: may use only auth.admin.getUserById, nothing else of the auth service's admin interface`);
+      } else if (/\.auth\.admin\b|\badmin\.(?:deleteUser|signOut|getUserById|listUsers)\b/.test(code)) problems.push(`${rel}: the auth service's admin interface may only be used from ${ACCOUNT_SERVER_FILE}`);
       if (rel.startsWith("lib/account/") && /service-role/.test(stripComments(raw))) problems.push(`${rel}: only ${ACCOUNT_SERVER_FILE} in lib/account/ may use the server key`);
     } else if (!/^\s*(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/\s*)*import\s+["']server-only["']/.test(raw)) {
       problems.push(`${rel}: must start with import "server-only"`);

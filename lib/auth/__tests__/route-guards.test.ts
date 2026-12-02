@@ -278,10 +278,15 @@ export default function H() { return null; }
   });
 });
 
-describe("the files allowed to use the RLS-bypassing client come from the secret-guarded route list", () => {
-  it("is exactly the route file of each secret-guarded path, and nothing else", () => {
-    expect(SERVICE_ROLE_ROUTE_FILES).toEqual(["app/api/self-mastery/ingestion/step/route.ts"]);
-    expect(SERVICE_ROLE_ROUTE_FILES).toEqual(Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`));
+describe("the files allowed to use the RLS-bypassing client are named one by one", () => {
+  it("is the route file of each secret-guarded path plus the three connector sign-in routes, and nothing else", () => {
+    expect(SERVICE_ROLE_ROUTE_FILES).toEqual([
+      "app/api/self-mastery/ingestion/step/route.ts",
+      "app/api/mcp/oauth/register/route.ts",
+      "app/api/mcp/oauth/token/route.ts",
+      "app/api/mcp/oauth/authorize/route.ts",
+    ]);
+    expect(SERVICE_ROLE_ROUTE_FILES.slice(0, 1)).toEqual(Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`));
   });
 });
 
@@ -448,5 +453,80 @@ describe("the health address: open on purpose, and it may say nothing but that t
   it("does not exempt a lookalike path: a route under the health path needs a session like any private route", () => {
     const p = problemsOf({ "api/health/details/route.ts": GOOD });
     expect(p[0]).toMatch(/must call requireUser\(\) or getAuthedUser\(\) itself/);
+  });
+});
+
+describe("the connector's open sign-in routes: each one is its own wall", () => {
+  const GATE = `  if (!connectorEnabled()) return connectorOffResponse();\n`;
+  const DOC = `import { NextResponse } from "next/server";\nexport async function GET(request: Request) {\n${GATE}  return NextResponse.json({ ok: true });\n}\nexport async function OPTIONS() { return new Response(null, { status: 204 }); }\n`;
+  const REGISTER = `import { hashRegistrationIp } from "@/lib/mcp/oauth";\nexport async function POST(request: Request) {\n${GATE}  const h = hashRegistrationIp("x");\n  return Response.json({});\n}\n`;
+  const TOKEN = `import { noteAuthFailure } from "@/lib/mcp/auth-failure-limit";\nexport async function POST(request: Request) {\n${GATE}  await noteAuthFailure(null, request);\n  return Response.json({});\n}\n`;
+  const AUTHORIZE = `import { getAuthedUser } from "@/lib/supabase/auth";\nimport { isSameOriginRequest } from "@/lib/mcp/authorize-guards";\nexport async function GET(request: Request) {\n${GATE}  const u = await getAuthedUser();\n  return Response.json({});\n}\nexport async function POST(request: Request) {\n${GATE}  if (!isSameOriginRequest(request.headers, [])) return Response.json({}, { status: 403 });\n  const form = await request.formData();\n  const u = await getAuthedUser();\n  return Response.json({});\n}\n`;
+  const DISCOVERY = ".well-known/oauth-authorization-server/route.ts";
+  const REGISTER_FILE = "api/mcp/oauth/register/route.ts";
+  const TOKEN_FILE = "api/mcp/oauth/token/route.ts";
+  const AUTHORIZE_FILE = "api/mcp/oauth/authorize/route.ts";
+  const ALL: Record<string, string> = { [DISCOVERY]: DOC, [REGISTER_FILE]: REGISTER, [TOKEN_FILE]: TOKEN, [AUTHORIZE_FILE]: AUTHORIZE };
+
+  it("passes the shapes that are meant", () => {
+    expect(problemsOf(ALL)).toEqual([]);
+  });
+
+  it.each([DISCOVERY, REGISTER_FILE, TOKEN_FILE, AUTHORIZE_FILE])("catches %s without the first-statement gate", (file) => {
+    const src = ALL[file].replace(GATE, "");
+    expect(problemsOf({ ...ALL, [file]: src }).join("\n")).toMatch(/must start with `if \(!connectorEnabled\(\)\) return connectorOffResponse\(\);`/);
+  });
+
+  it("catches a gate that is not first (work done before it)", () => {
+    const src = REGISTER.replace(GATE, `  const early = hashRegistrationIp("x");\n${GATE}`);
+    expect(problemsOf({ ...ALL, [REGISTER_FILE]: src }).join("\n")).toMatch(/must start with/);
+  });
+
+  it("catches a gate that does not return", () => {
+    const src = TOKEN.replace(GATE, `  if (!connectorEnabled()) connectorOffResponse();\n`);
+    expect(problemsOf({ ...ALL, [TOKEN_FILE]: src }).join("\n")).toMatch(/must start with/);
+  });
+
+  it.each([
+    ["a database client", `import { createServiceRoleClient } from "@/lib/supabase/service-role";\n` + DOC.replace("return NextResponse", "const db = createServiceRoleClient(); return NextResponse")],
+    ["a cookie", DOC.replace("return NextResponse", "cookies(); return NextResponse")],
+    ["a person's session", `import { getAuthedUser } from "@/lib/supabase/auth";\n` + DOC.replace("return NextResponse", "await getAuthedUser(); return NextResponse")],
+  ])("catches a discovery document that touches %s", (_n, src) => {
+    expect(problemsOf({ ...ALL, [DISCOVERY]: src }).join("\n")).toMatch(/is a static document/);
+  });
+
+  it("catches a discovery document that answers POST", () => {
+    expect(problemsOf({ ...ALL, [DISCOVERY]: DOC + `export async function POST() {\n${GATE}  return Response.json({});\n}\n` }).join("\n")).toMatch(/may only answer GET\/OPTIONS/);
+  });
+
+  it("catches register or token that read a cookie or a person's session", () => {
+    expect(problemsOf({ ...ALL, [REGISTER_FILE]: REGISTER.replace("const h", "cookies(); const h") }).join("\n")).toMatch(/must not read a cookie or a person's session/);
+    expect(problemsOf({ ...ALL, [TOKEN_FILE]: `import { getAuthedUser } from "@/lib/supabase/auth";\n` + TOKEN.replace("await noteAuthFailure", "await getAuthedUser(); await noteAuthFailure") }).join("\n")).toMatch(/must not read a cookie or a person's session/);
+    expect(problemsOf({ ...ALL, [TOKEN_FILE]: `import { createClient } from "@/lib/supabase/server";\n` + TOKEN }).join("\n")).toMatch(/must not read a cookie or a person's session/);
+  });
+
+  it("catches register without its address hash and token without its failure counter", () => {
+    expect(problemsOf({ ...ALL, [REGISTER_FILE]: REGISTER.replace("hashRegistrationIp(\"x\")", "\"x\"") }).join("\n")).toMatch(/must keep its limit/);
+    expect(problemsOf({ ...ALL, [TOKEN_FILE]: TOKEN.replace("await noteAuthFailure(null, request);", "") }).join("\n")).toMatch(/must keep its limit/);
+  });
+
+  it("catches register or token that answer GET", () => {
+    expect(problemsOf({ ...ALL, [TOKEN_FILE]: TOKEN + `export async function GET() {\n${GATE}  return Response.json({});\n}\n` }).join("\n")).toMatch(/may only answer POST/);
+  });
+
+  it("catches authorize that does not read the cookie session itself", () => {
+    expect(problemsOf({ ...ALL, [AUTHORIZE_FILE]: AUTHORIZE.replace(/getAuthedUser\(\)/g, "null") }).join("\n")).toMatch(/must read the person's cookie session itself/);
+  });
+
+  it("catches authorize POST without the same-origin check, or with it after the form is read", () => {
+    expect(problemsOf({ ...ALL, [AUTHORIZE_FILE]: AUTHORIZE.replace(/  if \(!isSameOriginRequest[^\n]*\n/, "") }).join("\n")).toMatch(/POST on .* must check isSameOriginRequest/);
+    const late = AUTHORIZE.replace(/(  if \(!isSameOriginRequest[^\n]*\n)(  const form = [^\n]*\n)/, "$2$1");
+    expect(problemsOf({ ...ALL, [AUTHORIZE_FILE]: late }).join("\n")).toMatch(/BEFORE it reads the form/);
+  });
+
+  it("does not exempt a lookalike path: a longer path under a connector path needs a session like any private route", () => {
+    for (const where of ["api/mcp/oauth/token/extra/route.ts", "api/mcp/oauth/authorize/x/route.ts", ".well-known/oauth-authorization-server/x/route.ts", "api/mcp/oauth/route.ts", "api/mcp/route.ts"]) {
+      expect(problemsOf({ [where]: DOC })[0]).toMatch(/must call requireUser\(\) or getAuthedUser\(\) itself/);
+    }
   });
 });

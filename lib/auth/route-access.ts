@@ -23,13 +23,29 @@ export const SIGNED_OUT_ONLY_PAGES: readonly string[] = ["/login", "/signup", "/
  *     request or any database (the source guard checks that).
  *   - SECRET_GUARDED_ROUTES: machine callers with no person to sign in (the database timer). Every method of the handler must call the
  *     named check FIRST and return its refusal; the check compares a shared secret and refuses everything while the secret is unset.
+ *   - OAUTH_ROUTES: the AI connector's sign-in (card 14a). Callers are outside AI apps and a browser that may not be signed in yet, so
+ *     the proxy cannot ask for a ULM session. Each one is its own wall (the source guard checks, per path): every handler first asks
+ *     "is the connector on?" and answers "not found" while it is off; the discovery documents read nothing; register and token
+ *     read no cookie and count failed tries; authorize reads the cookie session itself, needs a same-origin click and a registered redirect.
  */
 export const SESSION_CREATING_ROUTES: readonly string[] = ["/auth/confirm"];
 export const OPEN_STATUS_ROUTES: readonly string[] = ["/api/health"];
 export const SECRET_GUARDED_ROUTES: Readonly<Record<string, RegExp>> = {
   "/api/self-mastery/ingestion/step": /\brequireIngestionSecret\s*\(/,
 };
-export const PUBLIC_ROUTE_HANDLERS: readonly string[] = [...SESSION_CREATING_ROUTES, ...OPEN_STATUS_ROUTES, ...Object.keys(SECRET_GUARDED_ROUTES)];
+export const OAUTH_ROUTES: readonly string[] = [
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+  "/api/mcp/oauth/register",
+  "/api/mcp/oauth/token",
+  "/api/mcp/oauth/authorize",
+];
+export const PUBLIC_ROUTE_HANDLERS: readonly string[] = [
+  ...SESSION_CREATING_ROUTES,
+  ...OPEN_STATUS_ROUTES,
+  ...Object.keys(SECRET_GUARDED_ROUTES),
+  ...OAUTH_ROUTES,
+];
 
 /** Where a signed-in person lands by default. */
 export const HOME_PATH = "/home";
