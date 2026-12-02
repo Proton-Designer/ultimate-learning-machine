@@ -1870,20 +1870,35 @@ CREATE FUNCTION public.match_source_chunks(p_query_embedding vector, p_embedding
   limit greatest(least(p_match_count, 50), 0);
 $$;
 
-CREATE FUNCTION public.purge_user_data(p_user_id uuid) RETURNS void
+CREATE FUNCTION public.purge_user_data(p_user_id uuid, p_paths text[] DEFAULT '{}') RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'pg_temp'
     AS $$
+declare
+  v_path text;
 begin
   if auth.uid() is not null and auth.uid() <> p_user_id then
     raise exception 'purge_user_data: caller may only purge their own account';
   end if;
 
+  -- p_paths: the stored files the server found in this person's folder. They go on the clean-up list in THIS transaction, the one that
+  -- deletes the account: if anything fails the whole call is rolled back and the list is not touched (a live account never has its files
+  -- queued for deletion). Every path must lie inside the person's own folder.
+  if coalesce(cardinality(p_paths), 0) > 50000 then
+    raise exception 'purge_user_data: too many file paths (limit 50000)';
+  end if;
+  foreach v_path in array coalesce(p_paths, '{}') loop
+    if v_path is null or length(v_path) > 1024 or not starts_with(v_path, p_user_id::text || '/') or position('..' in v_path) > 0 then
+      raise exception 'purge_user_data: a file path is not inside the account''s own folder';
+    end if;
+  end loop;
+
   insert into public.pending_storage_deletions (storage_path, user_id)
-    select distinct b.file_path, p_user_id
-    from public.books b
-    where b.user_id = p_user_id and b.file_path is not null
-      and not exists (select 1 from public.pending_storage_deletions d where d.storage_path = b.file_path and d.user_id = p_user_id);
+    select distinct f.path, p_user_id
+    from (select b.file_path as path from public.books b where b.user_id = p_user_id and b.file_path is not null
+          union
+          select unnest(coalesce(p_paths, '{}'))) f
+    where not exists (select 1 from public.pending_storage_deletions d where d.storage_path = f.path and d.user_id = p_user_id);
 
   alter table public.reviews disable trigger reviews_no_update;
   alter table public.reviews disable trigger reviews_no_delete;

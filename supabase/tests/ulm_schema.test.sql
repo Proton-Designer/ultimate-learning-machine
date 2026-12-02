@@ -82,10 +82,10 @@ begin
   end if;
   -- account purge is server-only: a signed-in person (or a stolen session) cannot delete the account by calling it directly, so the
   -- password check in front of the app's delete button cannot be bypassed
-  if has_function_privilege('authenticated', 'public.purge_user_data(uuid)', 'execute') then
+  if has_function_privilege('authenticated', 'public.purge_user_data(uuid, text[])', 'execute') then
     raise exception 'authenticated can execute purge_user_data';
   end if;
-  if not has_function_privilege('service_role', 'public.purge_user_data(uuid)', 'execute') then
+  if not has_function_privilege('service_role', 'public.purge_user_data(uuid, text[])', 'execute') then
     raise exception 'service_role cannot execute purge_user_data';
   end if;
   -- every SECURITY DEFINER function pins its search path (empty, pg_catalog, or ending in pg_temp)
@@ -1013,10 +1013,29 @@ select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-0000000
 do $$ begin perform ulm_test.expect_err($q$select public.purge_user_data('bbbbbbbb-0000-0000-0000-00000000000b')$q$, '%caller may only purge their own account%'); end $$;
 commit;
 do $$ begin if not exists (select 1 from auth.users where id = 'bbbbbbbb-0000-0000-0000-00000000000b') then raise exception 'B was purged by a refused call'; end if; end $$;
--- the server key purges A (no caller on the request)
+-- a path outside the person's own folder (another person's, a ".." climb, an empty one, a non-text one) is refused, and then NOTHING happens:
+-- the account stays and not even the valid path in the same list is queued (the list and the delete are one transaction)
 begin;
 set local role service_role;
-select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a');
+do $$
+declare before bigint;
+begin
+  select count(*) into before from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['aaaaaaaa-0000-0000-0000-00000000000a/new.pdf', 'bbbbbbbb-0000-0000-0000-00000000000b/stolen.pdf'])$q$, '%not inside the account%');
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['aaaaaaaa-0000-0000-0000-00000000000a/../bbbbbbbb-0000-0000-0000-00000000000b/x.pdf'])$q$, '%not inside the account%');
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['x.pdf'])$q$, '%not inside the account%');
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array[null]::text[])$q$, '%not inside the account%');
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['aaaaaaaa-0000-0000-0000-00000000000a/' || repeat('x', 1100)])$q$, '%not inside the account%');
+  if (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> before then raise exception 'a refused purge changed the clean-up list'; end if;
+  if exists (select 1 from public.pending_storage_deletions where storage_path like '%/stolen.pdf' or storage_path like '%/new.pdf') then raise exception 'a path of a refused purge was queued'; end if;
+  if not exists (select 1 from auth.users where id = 'aaaaaaaa-0000-0000-0000-00000000000a') then raise exception 'a refused purge removed the account'; end if;
+  if not exists (select 1 from public.books where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') then raise exception 'a refused purge removed the data'; end if;
+end $$;
+commit;
+-- the server key purges A (no caller on the request), with the files it found in A's folder (one is already known from a book, one is new)
+begin;
+set local role service_role;
+select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['aaaaaaaa-0000-0000-0000-00000000000a/second.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/extra.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/extra.pdf']);
 commit;
 delete from public.pending_storage_deletions where user_id = 'bbbbbbbb-0000-0000-0000-00000000000b' and storage_path like '%/hidden.pdf';
 alter table public.pending_storage_deletions add constraint pending_storage_deletions_path_own_folder
@@ -1033,13 +1052,14 @@ begin
     if n <> 0 and r.relname <> 'pending_storage_deletions' then raise exception '% rows of A left in %', n, r.relname; end if;
   end loop;
   -- the clean-up list outlives the account: exactly one row per stored file (the old.pdf row from section 5, the book.pdf row that was already
-  -- listed, hidden.pdf, which another user's row tried to hide, and second.pdf, which is shared by two books and listed once)
-  if (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 4 then
-    raise exception 'expected 4 clean-up rows for A, found %', (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a');
+  -- listed, hidden.pdf, which another user's row tried to hide, second.pdf, which is shared by two books and also in the list passed in, listed once,
+  -- and extra.pdf, passed in twice by the server and listed once)
+  if (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 5 then
+    raise exception 'expected 5 clean-up rows for A, found %', (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a');
   end if;
   if (select array_agg(storage_path order by storage_path) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a')
-       is distinct from array['aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/hidden.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/old.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf'] then
-    raise exception 'clean-up rows are not exactly the four stored files';
+       is distinct from array['aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/extra.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/hidden.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/old.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf'] then
+    raise exception 'clean-up rows are not exactly the five stored files';
   end if;
   if exists (select 1 from public.pending_storage_deletions group by storage_path having count(*) > 1) then raise exception 'a file is listed twice'; end if;
   if not exists (select 1 from auth.users where id = 'bbbbbbbb-0000-0000-0000-00000000000b') then raise exception 'B was removed'; end if;
