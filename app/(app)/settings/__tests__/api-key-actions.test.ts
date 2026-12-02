@@ -126,6 +126,16 @@ describe("testStoredKey", () => {
 
 const USER_KEY = "sk-the-users-own-real-key-12345";
 
+/** The key travels in a FormData (see saveApiKey): build one the way the Settings form does. */
+function keyForm(provider: string, key: string, label?: string, modelTier?: string): FormData {
+  const form = new FormData();
+  form.set("provider", provider);
+  form.set("key", key);
+  if (label !== undefined) form.set("label", label);
+  if (modelTier !== undefined) form.set("modelTier", modelTier);
+  return form;
+}
+
 describe("every action checks the session first, before anything else happens", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -140,7 +150,7 @@ describe("every action checks the session first, before anything else happens", 
   it("a signed-out caller cannot cause an outside key check, a stored key or a limiter call", async () => {
     requireUserMock.mockRejectedValue(new Error("not signed in"));
     const { saveApiKey, testStoredKey, removeApiKey, getApiKeyStatuses } = await import("../api-key-actions");
-    await expect(saveApiKey("deepseek", USER_KEY)).rejects.toThrow("not signed in");
+    await expect(saveApiKey(keyForm("deepseek", USER_KEY))).rejects.toThrow("not signed in");
     await expect(testStoredKey("deepseek")).rejects.toThrow("not signed in");
     await expect(removeApiKey("deepseek")).rejects.toThrow("not signed in");
     await expect(getApiKeyStatuses()).rejects.toThrow("not signed in");
@@ -168,7 +178,7 @@ describe("the limit on key checks", () => {
 
   it("a check is counted BEFORE the outside call is made (saving)", async () => {
     const { saveApiKey } = await import("../api-key-actions");
-    await saveApiKey("deepseek", USER_KEY);
+    await saveApiKey(keyForm("deepseek", USER_KEY));
     expect(callOrder).toEqual(["consume_key_check", "verifyKey"]);
   });
 
@@ -183,7 +193,7 @@ describe("the limit on key checks", () => {
   it("past the limit: no outside call, nothing stored, and the person is told when to try again (saving)", async () => {
     rpcMock.mockResolvedValue({ data: { allowed: false, retry_after_seconds: 340 }, error: null });
     const { saveApiKey } = await import("../api-key-actions");
-    const result = await saveApiKey("deepseek", USER_KEY);
+    const result = await saveApiKey(keyForm("deepseek", USER_KEY));
     expect(result).toEqual({ ok: false, message: "Too many key checks. Try again in about 6 minutes." });
     expect(verifyKeyMock).not.toHaveBeenCalled();
     expect(currentChain.upsert).not.toHaveBeenCalled();
@@ -204,20 +214,20 @@ describe("the limit on key checks", () => {
     const { saveApiKey } = await import("../api-key-actions");
     for (const reply of [{ data: null, error: { message: "function does not exist" } }, { data: null, error: null }, { data: "yes", error: null }]) {
       rpcMock.mockResolvedValueOnce(reply);
-      const result = await saveApiKey("deepseek", USER_KEY);
+      const result = await saveApiKey(keyForm("deepseek", USER_KEY));
       expect(result.ok).toBe(false);
       expect(result.message).toMatch(/paused/i);
     }
     rpcMock.mockRejectedValueOnce(new Error("network"));
-    expect((await saveApiKey("deepseek", USER_KEY)).ok).toBe(false);
+    expect((await saveApiKey(keyForm("deepseek", USER_KEY))).ok).toBe(false);
     expect(verifyKeyMock).not.toHaveBeenCalled();
   });
 
   it("a key that is obviously malformed, an unknown provider or a bogus tier does not use up a try or reach the outside", async () => {
     const { saveApiKey, testStoredKey } = await import("../api-key-actions");
-    expect((await saveApiKey("deepseek", "short")).ok).toBe(false);
-    expect((await saveApiKey("nope", USER_KEY)).message).toBe("Unknown provider.");
-    expect((await saveApiKey("deepseek", USER_KEY, undefined, "premium" as never)).message).toBe("Unknown model tier.");
+    expect((await saveApiKey(keyForm("deepseek", "short"))).ok).toBe(false);
+    expect((await saveApiKey(keyForm("nope", USER_KEY))).message).toBe("Unknown provider.");
+    expect((await saveApiKey(keyForm("deepseek", USER_KEY, undefined, "premium"))).message).toBe("Unknown model tier.");
     expect((await testStoredKey("deepseek", "premium" as never)).message).toBe("Unknown model tier.");
     expect(rpcMock).not.toHaveBeenCalled();
     expect(verifyKeyMock).not.toHaveBeenCalled();
@@ -239,7 +249,7 @@ describe("a saved key is never shown or logged", () => {
 
   it("stores it encrypted with only the last four characters in the clear, and the reply carries neither", async () => {
     const { saveApiKey } = await import("../api-key-actions");
-    const result = await saveApiKey("deepseek", `  ${USER_KEY}  `, "  my key  ");
+    const result = await saveApiKey(keyForm("deepseek", `  ${USER_KEY}  `, "  my key  "));
     expect(result).toEqual({ ok: true, message: "Key saved and verified." });
     const row = (currentChain.upsert as ReturnType<typeof vi.fn>).mock.calls[0]![0] as Record<string, unknown>;
     expect(row.user_id).toBe("user-1");
@@ -254,7 +264,7 @@ describe("a saved key is never shown or logged", () => {
 
   it("a label is cut to 60 characters", async () => {
     const { saveApiKey } = await import("../api-key-actions");
-    await saveApiKey("deepseek", USER_KEY, "x".repeat(500));
+    await saveApiKey(keyForm("deepseek", USER_KEY, "x".repeat(500)));
     const row = (currentChain.upsert as ReturnType<typeof vi.fn>).mock.calls[0]![0] as { label: string };
     expect(row.label).toHaveLength(60);
   });
@@ -263,7 +273,7 @@ describe("a saved key is never shown or logged", () => {
     const spies = (["log", "error", "warn", "info"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
     verifyKeyMock.mockResolvedValueOnce({ ok: false, message: `Incorrect API key provided: ${USER_KEY}. Also seen as sk-the-users-own****2345.` } as never);
     const { saveApiKey } = await import("../api-key-actions");
-    const result = await saveApiKey("deepseek", USER_KEY);
+    const result = await saveApiKey(keyForm("deepseek", USER_KEY));
     expect(result.ok).toBe(false);
     expect(result.message).not.toContain(USER_KEY);
     expect(result.message).not.toContain("sk-the-users");
@@ -289,5 +299,25 @@ describe("a saved key is never shown or logged", () => {
     const statuses = await getApiKeyStatuses();
     expect(statuses).toEqual([{ provider: "deepseek", last4: "2345", label: null, addedAt: "2026-12-01T00:00:00Z" }]);
     expect((currentChain.select as ReturnType<typeof vi.fn>).mock.calls[0]![0]).not.toMatch(/encrypted_key/);
+  });
+
+  it("takes the key inside a FormData, never as a plain string argument (the dev server prints plain arguments to its log)", async () => {
+    const { saveApiKey } = await import("../api-key-actions");
+    expect(saveApiKey.length).toBe(1);
+    const form = keyForm("deepseek", USER_KEY);
+    expect(JSON.stringify(form)).toBe("{}"); // how it is printed
+    expect(await saveApiKey(form)).toEqual({ ok: true, message: "Key saved and verified." });
+  });
+
+  it("a missing, non-text or wrong-typed field reads as empty: nothing is checked or stored", async () => {
+    const { saveApiKey } = await import("../api-key-actions");
+    expect((await saveApiKey(new FormData())).message).toBe("Unknown provider.");
+    const withFile = new FormData();
+    withFile.set("provider", "deepseek");
+    withFile.set("key", new Blob(["sk-a-key-inside-a-file-0123456789"]), "key.txt");
+    expect((await saveApiKey(withFile)).ok).toBe(false);
+    expect((await saveApiKey("deepseek" as unknown as FormData)).ok).toBe(false);
+    expect(verifyKeyMock).not.toHaveBeenCalled();
+    expect(currentChain.upsert).not.toHaveBeenCalled();
   });
 });

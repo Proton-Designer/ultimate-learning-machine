@@ -54,7 +54,10 @@ export function ApiKeySettings({
   function handleSave(id: string) {
     const key = drafts[id] ?? "";
     startTransition(async () => {
-      const res = await attempt(() => saveApiKey(id, key));
+      const form = new FormData();
+      form.set("provider", id);
+      form.set("key", key);
+      const res = await attempt(() => saveApiKey(form));
       setResult((r) => ({ ...r, [id]: res }));
       if (res.ok) {
         setDrafts((d) => ({ ...d, [id]: "" }));

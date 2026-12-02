@@ -82,7 +82,10 @@ describe("ApiKeySettings keeps the key out of sight", () => {
     await user.type(input, FULL_KEY);
     await user.click(screen.getByRole("button", { name: "Connect" }));
     expect(await screen.findByText(/connected · ····9876/)).toBeInTheDocument();
-    expect(saveApiKeyMock).toHaveBeenCalledWith("deepseek", FULL_KEY);
+    const sent = saveApiKeyMock.mock.calls[0]![0] as FormData;
+    expect(sent).toBeInstanceOf(FormData); // not a plain string: the dev server logs plain arguments
+    expect(sent.get("provider")).toBe("deepseek");
+    expect(sent.get("key")).toBe(FULL_KEY);
     expect(document.body.textContent).not.toContain(FULL_KEY);
     expect(document.body.innerHTML).not.toContain(FULL_KEY);
   });

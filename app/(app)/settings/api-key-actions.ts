@@ -16,6 +16,12 @@ function resolveVerifyModel(provider: ProviderId, modelTier: ModelTier): string 
   return PROVIDERS[provider].models[modelTier];
 }
 
+/** A form field as text; anything that is not text (a missing field, a file) reads as empty. */
+function formString(form: FormData, name: string): string {
+  const value = form instanceof FormData ? form.get(name) : null;
+  return typeof value === "string" ? value : "";
+}
+
 function isModelTier(value: unknown): value is ModelTier {
   return value === "cheap" || value === "capable";
 }
@@ -70,9 +76,15 @@ export async function getApiKeyStatuses(): Promise<KeyStatus[]> {
  * Verify the key with the provider BEFORE storing it. Storing first and discovering later is the worse order by a wide
  * margin: a mistyped key would sit there looking configured while the feature it unlocks silently never appears.
  */
-export async function saveApiKey(provider: string, rawKey: string, label?: string, modelTier: ModelTier = "cheap"): Promise<KeyActionResult> {
+export async function saveApiKey(form: FormData): Promise<KeyActionResult> {
   const { supabase, userId } = await requireUser();
 
+  // The key travels inside a FormData on purpose: the Next.js dev server prints the arguments of a server action to its
+  // log, and a FormData prints as an empty object, so a pasted key never lands in a terminal or a log file.
+  const provider = formString(form, "provider");
+  const rawKey = formString(form, "key");
+  const label = formString(form, "label");
+  const modelTier = formString(form, "modelTier") || "cheap";
   if (!isProviderId(provider)) return { ok: false, message: "Unknown provider." };
   if (!isModelTier(modelTier)) return { ok: false, message: "Unknown model tier." };
   if (!isKeyStorageConfigured()) {
@@ -82,7 +94,7 @@ export async function saveApiKey(provider: string, rawKey: string, label?: strin
     };
   }
 
-  const key = typeof rawKey === "string" ? rawKey.trim() : "";
+  const key = rawKey.trim();
   const shapeError = validateKeyShape(provider, key);
   if (shapeError) return { ok: false, message: shapeError };
 
@@ -103,7 +115,7 @@ export async function saveApiKey(provider: string, rawKey: string, label?: strin
       provider,
       encrypted_key: encryptSecret(key),
       key_last4: last4(key),
-      label: typeof label === "string" ? label.trim().slice(0, MAX_LABEL_LENGTH) || null : null,
+      label: label.trim().slice(0, MAX_LABEL_LENGTH) || null,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "user_id,provider" },
