@@ -93,7 +93,7 @@ export interface EntailmentCheckInput {
  * see this, only meaning can). This is the final provenance check, run once
  * per surviving (post-merge) lesson, never per raw candidate.
  *
- * Stateless by design (confirmed with ow9rlnds, 2026-09-02, re: 109's new
+ * Stateless by design (confirmed with ow9rlnds, re: 109's new
  * `verifying_grounding` chunked stage): this function is a pure
  * (claim, quote) -> verdict leaf. Chunk position, retry count, and the
  * backfill-next-candidate loop on a non-SUPPORTS verdict are the future
@@ -129,7 +129,7 @@ export interface SummarizeSectionResult {
 }
 
 /**
- * P2-14: batch-mode ingestion's combined-call variants of `extractLessons`/
+ * batch-mode ingestion's combined-call variants of `extractLessons`/
  * `generateCards` -- OPTIONAL on the interface, deliberately, because only a
  * provider with a real gateway-routed transport (`GatewayLlmProvider`) has
  * anything to gain from combining N passages/lessons into one call; the dev

@@ -16,14 +16,14 @@ import { isProviderId, type ProviderId, type ModelTier } from "./providers";
  * already had before multi-provider existed.
  *
  * A READ FAILURE IS NOT THE SAME THING AS "NO ROW", and this distinction
- * is load-bearing, not pedantic (found live, 2026-09-15, the Lead): if a
+ * is load-bearing, not pedantic (found in live use): if a
  * genuine read error or thrown exception silently degraded to deepseek/
  * cheap the same way an absent row does, that would REOPEN the cross-
  * provider fallback the whole multi-provider design makes impossible by
  * construction -- just through a side door. Walk it through: a user chose
  * Claude, the preferences read hits a transient DB error, "degrades
  * safely" to deepseek/cheap, and their content goes to DeepSeek -- on
- * Ayman's shared key if they're allowlisted, or their own DeepSeek key if
+ * a shared key if they're allowlisted, or their own DeepSeek key if
  * they have one -- a provider they explicitly didn't choose. So the two
  * cases return DIFFERENT shapes: `{ok:true, preference}` for a real
  * choice OR a genuinely absent one (both legitimate), `{ok:false, reason}`

@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { untypedFrom } from "@/lib/self-mastery/untyped-from";
 
 /**
- * Empties the `pending_storage_deletions` queue (migration 075): paths of stored files that something wanted gone and could
+ * Empties the `pending_storage_deletions` queue: paths of stored files that something wanted gone and could
  * not delete at the time (`book-pdf-gc` after a failed direct delete, `purge_user_data` for a deleted account). Nothing ever
  * drained it, so every one of those files was orphaned for good. The ingestion step route calls this once per poll, in the
  * same housekeeping slot as the stuck-book sweep.

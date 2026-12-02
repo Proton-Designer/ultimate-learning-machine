@@ -5,7 +5,7 @@ import { getDefaultUsageStore, type UsageStore } from "./usage-log";
 import { estimateWorstCaseEmbeddingCostUsd, type EmbeddingProvider } from "./embeddings-pricing";
 
 /**
- * Pre-flight monthly-spend gate for embeddings (P2-13). Mirrors
+ * Pre-flight monthly-spend gate for embeddings. Mirrors
  * `checkTranscriptionSpendCap`'s (lib/ai/transcription-spend.ts) own shape
  * and reasoning exactly, itself mirroring `checkMonthlySpendCap`'s
  * discriminated result and fail-closed posture (lib/ai/monthly-spend-cap.ts)
@@ -16,9 +16,8 @@ import { estimateWorstCaseEmbeddingCostUsd, type EmbeddingProvider } from "./emb
  * ceiling + timezone) and `UsageStore.monthlySpendUsdForUser` (what's
  * already been spent this month, across EVERY feature -- embeddings spend
  * counts toward the SAME ceiling as chat and transcription spend, never a
- * separate pool a user could blow past without realizing, per Sonnet ENG 1's
- * explicit guidance). Coordinated with ENG 1 (lib/ai owner) and the Lead
- * before writing this rather than editing monthly-spend-cap.ts itself.
+ * separate pool a user could blow past without realizing, by design).
+ * It is kept here rather than edited into monthly-spend-cap.ts itself.
  */
 
 export type EmbeddingSpendResult =

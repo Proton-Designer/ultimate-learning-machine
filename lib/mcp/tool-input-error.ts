@@ -2,8 +2,7 @@ import "server-only";
 
 /**
  * A validation failure caused by the CALLER's own input — a missing/blank
- * required field, a value outside an enum, the wrong type. Opus Lead's
- * ruling (2026-09-14, #37 follow-up): MCP input errors must reach the AI
+ * required field, a value outside an enum, the wrong type. By design, MCP input errors must reach the AI
  * client so it can actually correct its call, instead of every thrown
  * error — including a plain "patch.kind must be one of: ..." — collapsing
  * into `tool-wrapper.ts`'s generic "Something went wrong running that
@@ -41,7 +40,7 @@ export class ToolInputError extends Error {
  * user (or it is outside the entity's allowlist filters). A SUBCLASS of
  * `ToolInputError`, so `runMcpTool`'s one `instanceof ToolInputError` check
  * passes it through verbatim with no second branch; the separate class
- * exists so a transport that has status codes (P4-02's REST adapter) can
+ * exists so a transport that has status codes can
  * tell "not found" (404) apart from "invalid input" (400).
  *
  * Same safety property as the parent: the message may echo only the

@@ -1,10 +1,9 @@
 /**
- * Embedding pricing (P2-13). Kept separate from `lib/ai/pricing.ts`'s
+ * Embedding pricing. Kept separate from `lib/ai/pricing.ts`'s
  * `estimateMultiProviderWorstCaseCostUsd` -- that function is shaped for
  * chat calls (promptChars/maxTokens, prompt+completion tokens); an
- * embeddings call is input-tokens-only, no completion side. Coordinated
- * with Sonnet ENG 1 (lib/ai owner) before writing this file rather than
- * editing pricing.ts directly -- same "own file, don't touch theirs"
+ * embeddings call is input-tokens-only, no completion side. Kept in its
+ * own file rather than added to pricing.ts, the same "own file"
  * boundary `lib/ai/transcription-pricing.ts` already established for
  * audio, itself following P2-20's Canvas precedent.
  *

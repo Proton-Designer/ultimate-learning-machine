@@ -1,5 +1,5 @@
 /**
- * The ingestion LLM provider adapter. L9/R6's engine, EXTENDED (2026-09-13, Phase 1 item 3): R6's original
+ * The ingestion LLM provider adapter. L9/R6's engine, EXTENDED: R6's original
  * ruling drew a hard line at "DeepSeek is the bulk-text summarization
  * engine, not a second lesson-extraction backend" -- true when this file
  * had no funded key and no spend-controlled gateway to call through. The
@@ -45,7 +45,7 @@
  * copied-not-restated claim, a title that drifted topic), which no amount
  * of network-level retry can fix.
  *
- * PROVIDER-AGNOSTIC (renamed from `DeepSeekProvider`, 2026-10-25, to say what it already did): this class talks to
+ * PROVIDER-AGNOSTIC (renamed from `DeepSeekProvider`, to say what it already did): this class talks to
  * `gatewayChat`, which resolves the BOOK OWNER'S own saved provider preference (lib/ai/preferences.ts) and that provider's
  * key whenever a call site here omits `provider`, which every call site in this file does. So a book is processed by
  * whichever of DeepSeek, Claude, OpenAI, Gemini, Kimi or Grok its owner chose, on their own key. Only `tier` is pinned,
@@ -91,7 +91,7 @@ const DEAD_METHOD =
   "not implemented -- verified dead for this provider: no call site in this repo invokes it on a real (non-heuristic) LlmProvider. See this file's own header before implementing it -- confirm a real caller first.";
 
 const MAX_TOKENS_SUMMARIZE = 400;
-// Right-sized 2026-09-14 (BUG-1's layer 2), from real data, not intuition:
+// Right-sized (BUG-1's layer 2), from real data, not intuition:
 // across all 182 successful production extractLessons calls logged in
 // ai_usage_log, completion_tokens p50=348, p90=412, p99=446, max=458. 600
 // is ~30% headroom above the observed max -- comfortable for legitimate
@@ -133,10 +133,10 @@ const MAX_TOKENS_CARDS_BATCH = MAX_TOKENS_CARDS * BATCH_SIZE_CARDS;
 const INGESTION_BATCH_TIMEOUT_MS = 100_000;
 
 /**
- * FOUND LIVE (2026-09-14, Phase 1 #5's first real production book): every
+ * FOUND LIVE: every
  * gatewayChat call defaulted to client.ts's global 20s TIMEOUT_MS, and a
  * real extractLessons call over a 2-4k-token chunk does not finish in 20s
- * from Vercel -- confirmed failing twice with errorKind:"timeout" against
+ * from the hosting platform -- confirmed failing twice with errorKind:"timeout" against
  * a real book (ingestion_job_stage_attempts), never against the local dev
  * shim or a mocked test, which is why this went unnoticed until a real
  * production run existed to find it.
@@ -162,7 +162,7 @@ const INGESTION_BATCH_TIMEOUT_MS = 100_000;
  * timeout that repeats under real load is more likely CORRELATED (the same
  * slow moment) than independent, so a same-request retry is the least
  * likely retry to actually help. The ingestion cursor's own stage-level
- * retry (`ingestion_jobs.max_attempts`, 3, migration 074) already covers
+ * retry (`ingestion_jobs.max_attempts`, 3) already covers
  * genuine persistence across SEPARATE cron invocations a minute apart --
  * a real "try again later," not a same-request retry. `errorKind:"timeout"`
  * stays in retry.ts's RETRYABLE_KINDS unchanged (still correct for short
@@ -217,7 +217,7 @@ export const ENTAILMENT_SYSTEM_PROMPT =
   "You are checking whether a source passage backs up a claim that was derived from it as a paraphrase or generalization. The claim is normally NOT a verbatim restatement of the passage. Only mark it down if the passage's actual point is a DIFFERENT specific idea than the claim, or the OPPOSITE of the claim.";
 
 /**
- * BUG-1 layer 1 (2026-09-14). Thrown by `chatJson` in place of a plain
+ * BUG-1 layer 1. Thrown by `chatJson` in place of a plain
  * `Error` so a caller several frames up (route.ts's exhausted-attempts
  * handling) can tell WHY the gateway call failed without string-matching a
  * message. A plain `Error` loses `result.errorKind`/`result.capBlocked`
@@ -333,7 +333,7 @@ Respond with ONLY a JSON object: {"passage_point": "<one short sentence>", "verd
    * ingestion needs hidden chain-of-thought the visible JSON answer
    * doesn't already carry. If real-book calibration shows extraction/card/
    * entailment QUALITY measurably degrading without reasoning, that is a
-   * genuine cost-vs-quality trade-off for the Lead to decide -- report it,
+   * genuine cost-vs-quality trade-off for the owner to decide -- report it,
    * do not silently flip this back to `true`.
    *
    * FAIL-CLOSED ON A GENUINE CALL FAILURE (`ok:false`): no key, spend-cap
@@ -364,15 +364,14 @@ Respond with ONLY a JSON object: {"passage_point": "<one short sentence>", "verd
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
       ],
-      // tier explicitly "cheap" (Phase 1 multi-provider, Addition A, the
-      // Lead): bulk ingestion runs hundreds of calls per book -- it must
+      // tier explicitly "cheap" (multi-provider rule): bulk ingestion runs hundreds of calls per book -- it must
       // NEVER silently ride a user's chosen "capable"/flagship tier, which
       // would spend several real dollars of THEIR money per book. This was
       // already gatewayChat's default before this line existed; made
       // explicit here so it survives a future change to that default
       // without ingestion cost silently changing with it. The grounding
       // quality gate (verifyGroundingStage), not model size, is what
-      // protects extraction quality -- see the Lead's own reasoning.
+      // protects extraction quality -- see the reasoning above.
       { maxTokens, thinking: false, effort: "minimal", tier: "cheap", json: true, timeoutMs: callOpts?.timeoutMs, retry: callOpts?.retry },
     );
     if (result.usage) {
@@ -453,12 +452,12 @@ Respond with ONLY a JSON object: {"passage_point": "<one short sentence>", "verd
    * substring firewall, grounding.ts), `passesLanguageSanity`,
    * `passesClaimNotQuote`. NOT applied here, same as DevShim: `
    * passesTitleClaimRelevance` and the merge-time claim/provenance cosine
-   * floor both need an embedding this repo doesn't have (ADR-003).
+   * floor both need an embedding this repo doesn't have.
    * `evidenceStrength` is classified from the chunk's own source text,
    * never the model's self-label -- same reasoning as every other provider.
    */
   /**
-   * Shared by `extractLessons` and P2-14's `extractLessonsBatch` -- the
+   * Shared by `extractLessons` and the batch `extractLessonsBatch` -- the
    * per-candidate shape check + `isGrounded`/language-sanity write-time
    * gates + `passesClaimNotQuote` filter are identical regardless of
    * whether the raw `lessons` array came from a single-passage call or one
@@ -629,7 +628,7 @@ Return ONLY strict JSON: {"results": [{"lessons": [{"title": "...", "core_claim"
    * needs an embedding this repo doesn't have; anti-leak and
    * card-text-sanity, which don't need one, both are.
    */
-  /** Shared by `generateCards` and P2-14's `generateCardsBatch`. */
+  /** Shared by `generateCards` and the batch `generateCardsBatch`. */
   static buildCardCandidates(
     fields: Record<string, string>,
     lesson: CandidateLesson,
@@ -645,7 +644,7 @@ Return ONLY strict JSON: {"results": [{"lessons": [{"title": "...", "core_claim"
     return { candidateCards, passing };
   }
 
-  /** Shared by `generateCards` and P2-14's `generateCardsBatch` -- the
+  /** Shared by `generateCards` and the batch `generateCardsBatch` -- the
    * free_recall guarantee + cloze append apply uniformly regardless of
    * whether the passing cards came from a single-lesson call, one slot of
    * a combined batch call, or a per-lesson fallback after a malformed

@@ -87,7 +87,7 @@ export class OllamaProvider implements LlmProvider {
   }
 
   /**
-   * ULM L6 §3 finding: this fetch previously had NO timeout at all — only
+   * This fetch previously had NO timeout at all — only
    * `isOllamaReachable`'s separate reachability probe did. Confirmed live
    * against a server that accepts the connection and never responds: the
    * call hung indefinitely. That's the worst failure mode for a leased
@@ -363,7 +363,7 @@ Return ONLY strict JSON: {"free_recall_prompt": "...", "application_prompt": "..
    * — cosine measures topical closeness, not agreement. This is the final
    * provenance check, run once per surviving (post-merge) lesson — the
    * `verifying_grounding` chunked stage under the resumable-worker cursor
-   * model (tracking-app migration `109`); see `../llm/types.ts`'s
+   * model; see `../llm/types.ts`'s
    * `EntailmentCheckResult` doc for why this function stays stateless and
    * unaware of chunk position/backfill either way.
    *

@@ -1,14 +1,6 @@
-// Self-Mastery's own row/view types. The `books`/`lessons`/`cards`/
-// `card_states`/`source_chunks` tables live only in the scratch DB right
-// now (Lead: "I'll take the migrations to production with the next
-// deploy") — lib/supabase/database.types.ts hasn't been regenerated
-// against them yet, so queries against these tables can't lean on the
-// generated `Database` type the way every other query in this repo does.
-// These are hand-written to match the schema verified directly via psql
-// against the scratch DB (`postgresql://postgres:scratch@localhost:55444/
-// postgres`) — replace with generated types once Supabase regenerates
-// them; the shapes below should match exactly, so that swap should be
-// close to a no-op.
+// Row and view types for the learning tables (`books`, `lessons`, `cards`, `card_states`, `source_chunks`). They are written by
+// hand to match the schema; once `lib/supabase/database.types.ts` is regenerated from it they can be swapped for the generated
+// ones, which should be close to a no-op.
 
 export type BookStatus = "uploading" | "processing" | "ready" | "failed";
 

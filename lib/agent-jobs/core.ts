@@ -4,7 +4,7 @@ import { ToolInputError, ToolNotFoundError } from "@/lib/mcp/tool-input-error";
 import { AGENT_JOB_KIND_DEFS, ApplyRejected, JOB_INPUT_IS_DATA, isAgentJobKind, type AgentJobKind } from "./kinds";
 
 /**
- * The agent work queue's server side (migration 277). Every state change is an RPC that acts as the caller (auth.uid()), so a
+ * The agent work queue's server side. Every state change is an RPC that acts as the caller (auth.uid()), so a
  * person's jobs are only ever visible to and movable by their own tokens. See kinds.ts for what each kind validates and applies.
  */
 

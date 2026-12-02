@@ -51,7 +51,7 @@ export async function sweepStuckBooks(supabase: SupabaseClient, now: Date = new 
       // poll, so a book uploaded behind a multi-hour book sits 'queued' with an untouched updated_at. Only a job that was
       // claimed once (it has a lease) can have stopped moving.
       .or("stage.neq.queued,leased_until.not.is.null")
-      // A job PARKED for the owner's agent (book ingestion with no key, migration 281) is waiting on work that takes hours; its updated_at does not move
+      // A job PARKED for the owner's agent (book ingestion with no key) is waiting on work that takes hours; its updated_at does not move
       // while it waits. Step 3 below decides when a parked job has nothing left to wait for.
       .is("waiting_on_agent_since", null)
       .lt("updated_at", stalledCutoff)

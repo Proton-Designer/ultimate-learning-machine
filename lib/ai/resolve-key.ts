@@ -6,8 +6,8 @@ import { PROVIDERS, type ProviderId } from "./providers";
 /**
  * Resolve the key to use for a provider, for one user: THEIR OWN, or null.
  *
- * There is no shared, operator-funded fallback (removed 2026-10-25, Ayman's ruling "no shared key, every user brings their
- * own"). It used to be an allowlist (`AI_SHARED_KEY_POLICY` / `AI_SHARED_KEY_ALLOWED_USER_IDS` + `<PROVIDER>_API_KEY`); no
+ * There is no shared, operator-funded fallback (removed: no shared key, every user brings their
+ * own). It used to be an allowlist (`AI_SHARED_KEY_POLICY` / `AI_SHARED_KEY_ALLOWED_USER_IDS` + `<PROVIDER>_API_KEY`); no
  * code reads those env vars any more, so setting them does nothing.
  *
  * NULL IS A COMPLETELY NORMAL RESULT and never an error. It means "this enhancement is off for this user" (they have not
@@ -90,7 +90,7 @@ export async function resolveApiKeyWithSource(
  * button is a client-side-only guard, not a server-side one) could trigger
  * a real, uncapped, unlogged call against the shared DeepSeek balance
  * simply by invoking this server action for a provider they had no key
- * for. Found in an adversarial verification pass, 2026-09-13. Fixed by
+ * for. Found in an adversarial verification pass. Fixed by
  * giving `testStoredKey` a function that cannot return the server key at
  * all, rather than trusting every future caller to remember not to use
  * `resolveApiKey` here -- see `lib/ai/__tests__/resolve-key.test.ts` for

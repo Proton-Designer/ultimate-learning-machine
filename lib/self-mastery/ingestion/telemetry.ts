@@ -1,6 +1,6 @@
 /**
  * Per-stage-attempt telemetry (R9 item 5, A5 gate 2). Writes to
- * `ingestion_job_stage_attempts` (migration 107) — one row per attempt,
+ * `ingestion_job_stage_attempts` — one row per attempt,
  * `started_at` set the moment work begins, `finished_at`/`succeeded`/
  * `tokens_in`/`tokens_out`/`error` set the moment it ends.
  *

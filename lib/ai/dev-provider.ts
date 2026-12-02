@@ -8,7 +8,7 @@
  *
  * DELIBERATELY NOT IN `PROVIDERS` (./providers.ts), and never will be:
  * `user_api_keys.provider` is `check (provider in ('deepseek'))` and must
- * stay that way (R22) — a user must never be able to NAME this provider from
+ * stay that way — a user must never be able to NAME this provider from
  * the BYO-key UI. Keeping it structurally outside `ProviderId` means there is
  * nothing in that table's type or the resolve-key code path that could ever
  * select it, rather than a selectable entry someone has to remember to guard.

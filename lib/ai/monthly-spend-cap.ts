@@ -16,12 +16,11 @@ import type { ProviderId } from "./providers";
  * calendar month in the USER'S OWN timezone, not UTC.
  *
  * DEFAULT-BY-ABSENCE, NEVER UNLIMITED: `profiles.ai_monthly_spend_cap_usd`
- * (migration 181) is nullable, and NULL means "use
+ *  is nullable, and NULL means "use
  * DEFAULT_MONTHLY_SPEND_CAP_USD," not "no ceiling" — matching this app's
  * founding rule that every opt-in AI setting degrades to a safe default.
  *
- * ABSENCE VS. FAILURE, same discipline as preferences.ts (the Lead's fix,
- * 2026-09-15, this same session): a profile row that genuinely can't be
+ * ABSENCE VS. FAILURE, same discipline as preferences.ts: a profile row that genuinely can't be
  * read is NOT the same as one with a null cap. A null cap is the normal,
  * safe default. A read that errors is a failure to answer the question at
  * all, and this IS a spend cap — the exact class of check spend-cap.ts's

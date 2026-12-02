@@ -1,13 +1,12 @@
 // Ported from ULM's packages/core/src/ingestion/ + src/llm/ (R9 item 5 /
-// boss-handoff assignment, 2026-09-02). Pure, no I/O, no schema dependency
+// boss-handoff assignment). Pure, no I/O, no schema dependency
 // beyond the two enum types pulled from the generated Database type
 // (llm/types.ts) — nothing here touches Supabase, a filesystem, or a network
 // call except the two LlmProvider implementations' own model calls.
 //
 // NOT PORTED, on purpose: the worker's process/transport layer
-// (apps/worker/src/pipeline.ts in ULM's reference implementation — the
-// resumable/cursor-shaped orchestration is tracking-app's own, evolving
-// design per migration `109`, not something to import wholesale). This
+// (the resumable, cursor-shaped orchestration is this app's own design,
+// not something to import wholesale). This
 // directory is the pipeline's pure logic; wiring it into a real worker,
 // chunk by chunk, under the cursor model is a separate task.
 //

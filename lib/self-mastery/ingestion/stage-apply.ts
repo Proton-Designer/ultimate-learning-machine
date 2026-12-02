@@ -133,7 +133,7 @@ export async function applyGeneratedCards(
   // D-018: promote iff at least one card survived; a denied lesson keeps
   // its pre-promotion ('archived') status, never touched further here.
   //
-  // SCOPING FIX (the Boss's finding): this update was unconditional on
+  // SCOPING FIX: this update was unconditional on
   // `id` alone -- every other write in this file that touches a specific
   // lesson row scopes by `status='archived'` too (extractingLessonsStage's
   // delete, mergingStage's reset), so a promotion here that isn't similarly

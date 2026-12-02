@@ -6,7 +6,7 @@ import type { IngestStage } from "./types";
  * app/api/self-mastery/ingestion/step/route.ts right after a successful
  * `advance_ingestion_cursor` call.
  *
- * WHY THIS EXISTS (S6, 2026-09-14, "no way to upload a book" investigation).
+ * WHY THIS EXISTS (S6, "no way to upload a book" investigation).
  * Two bugs, found together, both invisible from the outside because nothing
  * ever exercised a real multi-stage run against production before now:
  *
@@ -37,8 +37,7 @@ import type { IngestStage } from "./types";
  * call that advances the cursor, so the two can never drift apart by more
  * than one stage transition.
  *
- * REVISION (2026-09-15, found by the Lead watching a real book run all
- * evening): the "earlier draft" this header used to describe as rejected --
+ * REVISION (found by watching a real book run): the "earlier draft" this header used to describe as rejected --
  * a mathematically precise `position / true total` climb -- turned out to
  * be necessary, not merely nice to have. The static PCT_PER_CHUNK curve
  * below saturates at a stage's ceiling after a small, fixed chunk count
@@ -105,7 +104,7 @@ const STAGE_SPAN_PCT: Partial<Record<IngestStage, number>> = {
   generating_cards: 22, // 75 -> 97 (finalizing's base)
 };
 
-// FALLBACK ONLY, as of the 2026-09-15 revision (see file header) -- the
+// FALLBACK ONLY, as of the revision (see file header) -- the
 // per-chunk climb rate used only when the real caller-supplied `total` is
 // unavailable. A round number picked so a typical book (dozens to a couple
 // hundred chunks/lessons, per worker-stages.ts's own measured comments)

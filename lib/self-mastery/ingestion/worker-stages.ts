@@ -1,13 +1,13 @@
 /**
  * Stage dispatch for the ingestion worker's per-chunk route handler (A5
  * gates 3-4, item 7b). One handler function per `ingest_stage`, generic
- * over stage per the Lead's explicit instruction: "build the handler
+ * over stage by design: "build the handler
  * generic over stage rather than one handler per stage, and gate 4 becomes
  * configuration instead of a second implementation." This file is that
  * configuration table; app/api/self-mastery/ingestion/step/route.ts is the
  * one handler that reads it.
  *
- * Every `ingest_stage` has a handler below. `embedding` (P2-13 Slice C) was
+ * Every `ingest_stage` has a handler below. `embedding` was
  * the one exception until a real embedder existed (ADR-003/R43's local-
  * model deferral) -- `embeddingStage` now persists real BYOK embeddings
  * (`lib/ai/embeddings.ts`) into `source_chunks.embedding`, and
@@ -28,7 +28,7 @@
  * degrading and annotating; this stage now matches that discipline rather
  * than being the one place the firewall quietly downgrades itself.
  *
- * PROVIDER SELECTION (Phase 1 item 3, 2026-09-13, superseding the version of
+ * PROVIDER SELECTION (Phase 1 item 3, superseding the version of
  * this comment that said "throws if no dev provider is configured"):
  * `resolveIngestionProvider()` below now ALWAYS returns something real to
  * call, ABSENCE NOT A GUARDED PRESENCE, same pattern as
@@ -123,7 +123,7 @@ export function resolveIngestionProvider(ctx: StageContext): DevShimProvider | G
 }
 
 /**
- * P2-14: per-book batch-mode selector (migration 187, `books.ingestion_mode`).
+ * per-book batch-mode selector (`books.ingestion_mode`).
  * Read fresh every invocation, never cached on `ctx.job` -- each stage
  * handler is its own HTTP request, and the column is a plain `text` CHECK,
  * not a Postgres enum, so the generated type is `string`; narrowed
@@ -145,7 +145,7 @@ async function getIngestionMode(ctx: StageContext): Promise<"standard" | "batch"
 }
 
 /**
- * PERF-1 (2026-09-19, BRIEF-perf-concurrency.md): bounded concurrency for
+ * Bounded concurrency for
  * the two per-item LLM stages below (`extractingLessonsStage`,
  * `generatingCardsStage` only -- NOT `mergingStage`/`verifyGroundingStage`,
  * which are whole-book/heuristic, not per-item LLM calls). Every concurrent
@@ -246,7 +246,7 @@ async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: 
  * `MAX_PAGE_COUNT`. This trades finer-grained resumability on this segment
  * for simplicity: a crash mid-invocation redoes PDF parsing from scratch on
  * retry, not partial chunking -- an explicit, deliberate scope decision,
- * not an oversight (flagged to the Lead when built, not discovered later).
+ * not an oversight (flagged when built, not discovered later).
  *
  * Whole-book (chunk_index null in, chunk_index 0 out into `embedding`, the next
  * stage). The embedding stage writes `source_chunks.embedding` only when the
@@ -255,7 +255,7 @@ async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: 
  *
  * IDEMPOTENT: delete-then-insert of this book's `source_chunks`, keyed by
  * `book_id` -- a retried attempt overwrites its own prior output rather
- * than duplicating it, per migration 109's own stated worker obligation.
+ * than duplicating it, per the schema's own stated worker obligation.
  *
  * L9/R6: ALSO persists `book_sections` from `sections` and links
  * `source_chunks.section_id`, both new as of this pass. Not new work --
@@ -347,7 +347,7 @@ async function chunkingStage(ctx: StageContext): Promise<StageWorkResult> {
       if (e instanceof TooManyPagesError) return failBookForFile(tooManyPagesMessage(e.pageCount, MAX_PAGE_COUNT));
       throw e;
     }
-    // text-repair.ts's own header (ULM L6 §3 finding): a NUL byte (U+0000) in
+    // text-repair.ts's own header: a NUL byte (U+0000) in
     // extracted PDF text makes Postgres reject the insert outright
     // ("unsupported Unicode escape sequence") on EVERY source_chunks/
     // book_sections/lessons/cards row that contains it, identically, every
@@ -451,8 +451,8 @@ async function chunkingStage(ctx: StageContext): Promise<StageWorkResult> {
 }
 
 /**
- * P2-13 Slice C: persist real embeddings for a book's chunks
- * (`source_chunks.embedding`/`embedding_model`, migrations 063/193).
+ * persist real embeddings for a book's chunks
+ * (`source_chunks.embedding`/`embedding_model`).
  * CHUNK-scoped -- `IngestStage`'s own enum ordering places `embedding`
  * between `chunking` and `extracting_lessons`, before any `lessons` row
  * exists, so only `source_chunks` is touched here.
@@ -561,7 +561,7 @@ async function extractingLessonsStage(ctx: StageContext): Promise<StageWorkResul
     for (const row of sectionRows ?? []) sectionTitles.set(row.id as string, row.title as string);
   }
 
-  // section_id selected alongside the rest (item 8): chunkingStage already
+  // section_id selected alongside the rest: chunkingStage already
   // writes it onto every source_chunks row (see buildSectionInsertPlan
   // above) -- this stage just wasn't reading it back, so every lesson
   // extracted from a chunk lost its chapter/section provenance the moment
@@ -573,7 +573,7 @@ async function extractingLessonsStage(ctx: StageContext): Promise<StageWorkResul
     // EXACT original query/shape (standard mode, concurrency=1) --
     // byte-for-byte unchanged so an existing book's cost/call pattern never
     // moves when concurrency is left at its safest, most conservative
-    // setting (PERF-1, 2026-09-19, BRIEF-perf-concurrency.md).
+    // setting.
     const { data: chunkRow, error: chunkError } = await ctx.supabase
       .from("source_chunks")
       .select("id, text, page_start, page_end, section_id")
@@ -584,12 +584,12 @@ async function extractingLessonsStage(ctx: StageContext): Promise<StageWorkResul
     if (chunkError) throw chunkError;
     chunkRows = chunkRow ? [chunkRow] : [];
   } else {
-    // PERF-1: fetch up to `batchSize * concurrency` rows -- `concurrency`
+    // fetch up to `batchSize * concurrency` rows -- `concurrency`
     // independent calls in flight at once, each covering `batchSize` chunks
     // (1 in standard mode, BATCH_SIZE_EXTRACT in batch mode -- "in batch
     // mode each unit of work is already a 4-chunk combined call; run
     // several of THOSE concurrently", per the brief). At concurrency=1 this
-    // range is identical to the pre-PERF-1 batch-mode fetch above (batchSize
+    // range is identical to the previous batch-mode fetch above (batchSize
     // * 1 = batchSize); only the array-vs-maybeSingle client-side shape
     // differs for standard mode, never the query itself.
     const { data, error: chunkError } = await ctx.supabase
@@ -607,7 +607,7 @@ async function extractingLessonsStage(ctx: StageContext): Promise<StageWorkResul
     return { nextStage: "merging", nextChunkIndex: null };
   }
 
-  // PERF-1: one "unit of work" per group -- a lone chunk in standard mode, a
+  // one "unit of work" per group -- a lone chunk in standard mode, a
   // combined extractLessonsBatch call for up to BATCH_SIZE_EXTRACT chunks in
   // batch mode. Groups run with at most `concurrency` in flight at once;
   // mapWithConcurrency both bounds that and reassembles results back into
@@ -642,7 +642,7 @@ async function extractingLessonsStage(ctx: StageContext): Promise<StageWorkResul
 
     const groupCandidates: CandidateLesson[][] = [];
     if (batchSize > 1 && chunkGroup.length > 1 && provider instanceof GatewayLlmProvider) {
-      // P2-14: ONE combined call for the whole group. A `null` slot (a
+      // ONE combined call for the whole group. A `null` slot (a
       // malformed or wrong-length response, per extractLessonsBatch's own
       // header) falls back to the single-item call for exactly that chunk --
       // never silently dropped. This fallback stays sequential within the
@@ -699,7 +699,7 @@ async function extractingLessonsStage(ctx: StageContext): Promise<StageWorkResul
 /**
  * Whole-book. Selects the surviving lessons out of every `archived`
  * candidate `extractingLessonsStage` wrote, via `HeuristicProvider`'s
- * embedding-less `mergeLessons` path -- the Lead's own traced design
+ * embedding-less `mergeLessons` path -- by design
  * (`heuristic-provider.ts:217-219`: no `embed` function passed means every
  * candidate gets `embedding: []`, `cos([],[]) = 0 < 0.86`, so nothing
  * clusters). SELECTION works (top-N by `scoreActionability`, spread across
@@ -777,7 +777,7 @@ async function mergingStage(ctx: StageContext): Promise<StageWorkResult> {
   }));
 
   const targetCount = computeTargetLessonCount(book.page_count ?? pairs.length * 8);
-  // P2-13: a REAL embedder when the user has an embeddings-capable key
+  // a REAL embedder when the user has an embeddings-capable key
   // (lib/ai/embeddings.ts, BYOK OpenAI/Google) -- degrades to the exact
   // SAME embedding-less behavior this file's own header already documents
   // ("DEDUPLICATION does not [work]... a defined, expected degradation")
@@ -854,7 +854,7 @@ async function generatingCardsStage(ctx: StageContext): Promise<StageWorkResult>
     // EXACT original query/shape (standard mode, concurrency=1) --
     // byte-for-byte unchanged so an existing book's cost/call pattern never
     // moves when concurrency is left at its safest, most conservative
-    // setting (PERF-1, 2026-09-19, BRIEF-perf-concurrency.md).
+    // setting (PERF-1, BRIEF-perf-concurrency.md).
     const { data: lessonRow, error: lessonError } = await ctx.supabase
       .from("lessons")
       .select("id, title, core_claim, mechanism, action_template, evidence_strength, provenance_quote, page_ref, source_chunk_id")
@@ -866,10 +866,10 @@ async function generatingCardsStage(ctx: StageContext): Promise<StageWorkResult>
     if (lessonError) throw lessonError;
     lessonRows = lessonRow ? [lessonRow] : [];
   } else {
-    // PERF-1: fetch up to `batchSize * concurrency` rank-ordered lessons --
+    // fetch up to `batchSize * concurrency` rank-ordered lessons --
     // `concurrency` independent calls in flight at once, each covering
     // `batchSize` lessons (1 in standard mode, BATCH_SIZE_CARDS in batch
-    // mode). At concurrency=1 this range is identical to the pre-PERF-1
+    // mode). At concurrency=1 this range is identical to the previous
     // batch-mode fetch above (batchSize * 1 = batchSize); only the
     // array-vs-maybeSingle client-side shape differs for standard mode,
     // never the query itself.
@@ -888,7 +888,7 @@ async function generatingCardsStage(ctx: StageContext): Promise<StageWorkResult>
     return { nextStage: "finalizing", nextChunkIndex: null };
   }
 
-  // PERF-1: one "unit of work" per group -- a lone lesson in standard mode,
+  // one "unit of work" per group -- a lone lesson in standard mode,
   // a combined generateCardsBatch call for up to BATCH_SIZE_CARDS lessons in
   // batch mode. See extractingLessonsStage's own PERF-1 comment (identical
   // reasoning, mirrored here) for why groups run through mapWithConcurrency
@@ -918,7 +918,7 @@ async function generatingCardsStage(ctx: StageContext): Promise<StageWorkResult>
 
     const groupCards: GeneratedCard[][] = [];
     if (batchSize > 1 && lessonGroup.length > 1 && provider instanceof GatewayLlmProvider) {
-      // P2-14: ONE combined call for the whole group. A `null` slot falls
+      // ONE combined call for the whole group. A `null` slot falls
       // back to the single-item call (with its own free_recall/cloze
       // guarantee) for exactly that lesson -- never silently dropped. This
       // fallback stays sequential within the group, same reasoning as
@@ -981,17 +981,16 @@ async function generatingCardsStage(ctx: StageContext): Promise<StageWorkResult>
  * real `book_status` terminal value, not just an `ingestion_jobs.stage` no
  * one but the worker reads.
  *
- * ZERO SURVIVING LESSONS FAILS THE BOOK -- found by the Lead reading this
+ * ZERO SURVIVING LESSONS FAILS THE BOOK -- found by reading this
  * handler, not designed here originally: a book where every candidate was
  * rejected (empty source, or the firewall genuinely dropping everything)
  * must not read as `ready`/`progress_pct: 100`/`lesson_count: 0` -- that is
- * the emptiest possible success, on the exact run (item 7) whose purpose is
+ * the emptiest possible success, on the exact run whose purpose is
  * measuring whether the firewall actually drops anything. Ported behaviour,
  * not a new design choice: ULM's reference `apps/worker/src/pipeline.ts`
  * throws `HumanReadableFailure("We couldn't find teachable lessons in this
- * file.")` in this exact case, and it is a documented row in
- * `docs/specs/L2-ingestion.md`'s failure matrix (`ULM/docs/specs/
- * L2-ingestion.md:154`) -- carrying the same user-facing text forward.
+ * file.")` in this exact case, and it is a documented failure case --
+ * carrying the same user-facing text forward.
  *
  * TERMINAL ON FIRST OCCURRENCE, NOT ROUTED THROUGH max_attempts: this
  * failure is deterministic, not transient -- a book that produced zero
@@ -1032,18 +1031,18 @@ async function finalizingStage(ctx: StageContext): Promise<StageWorkResult> {
     .single();
   if (updateError) throw updateError;
 
-  // #6: "your book is ready" push. NON-FATAL BY DESIGN (Opus Lead
-  // requirement, 2026-09-14) -- a book becoming ready matters more than the
+  // #6: "your book is ready" push. NON-FATAL BY DESIGN (a deliberate decision
+  // requirement) -- a book becoming ready matters more than the
   // notification about it, so a push failure here must never fail or roll
   // back this stage. See lib/notifications/book-ready-notification.ts for
-  // the claim-first exactly-once design (migration 177/178).
+  // the claim-first exactly-once design.
   try {
     await notifyBookReady(ctx.supabase, ctx.job.user_id, ctx.job.book_id);
   } catch (notifyError) {
     console.error(`notifyBookReady failed for book ${ctx.job.book_id}:`, notifyError);
   }
 
-  // BRIEF-pdf-gc.md: the PDF is a transient input, not durable data --
+  // The PDF is a transient input, not durable data --
   // reaching THIS branch (book.status just durably set to "ready") is the
   // pipeline's own genuinely terminal success state, well past chunking's
   // own retry window (see book-pdf-gc.ts's header for the full argument).
@@ -1072,7 +1071,7 @@ async function verifyGroundingStage(ctx: StageContext): Promise<StageWorkResult>
 
   // One lesson per chunk_index ordinal, restricted to `rank is not null` --
   // FIX (found while scoping item 7's remaining handlers, applied now
-  // rather than left for later per the Lead): without this filter, this
+  // rather than left for later): without this filter, this
   // already-shipped stage iterates every `archived` candidate
   // `extractingLessonsStage` ever wrote, not just the subset `mergingStage`
   // actually selected -- wasted model spend on rejected candidates, and a
@@ -1097,7 +1096,7 @@ async function verifyGroundingStage(ctx: StageContext): Promise<StageWorkResult>
     return { nextStage: "generating_cards", nextChunkIndex: null };
   }
 
-  // FAIL CLOSED (R43) is enforced by `resolveIngestionProvider` + the
+  // FAIL CLOSED is enforced by `resolveIngestionProvider` + the
   // provider itself now, not by a pre-flight null check here: there is no
   // "no real provider" case left to guard against (dev shim, or
   // gateway-routed GatewayLlmProvider, always). What R43 actually forbids --
@@ -1123,7 +1122,7 @@ async function verifyGroundingStage(ctx: StageContext): Promise<StageWorkResult>
     quote: lesson.provenance_quote,
   });
 
-  // ACT ON THE VERDICT (item 7). `checkEntailment` itself stays the pure,
+  // ACT ON THE VERDICT. `checkEntailment` itself stays the pure,
   // stateless (claim, quote) -> verdict leaf types.ts documents -- this
   // stage is the "future worker" that interface's own comment names as
   // where verdict orchestration belongs, so acting here doesn't duplicate
@@ -1149,7 +1148,7 @@ async function verifyGroundingStage(ctx: StageContext): Promise<StageWorkResult>
   //
   // D-018 PRECEDENT (generatingCardsStage below): a lesson that fails a
   // gate gets a RECOVERABLE status, never a delete. Same instinct here --
-  // `rejected` (lesson_status, migration 060) has existed in the schema
+  // `rejected` (lesson_status) has existed in the schema
   // since this table was created but no code path has ever written it
   // until now; it is exactly the "a real check disqualified this,
   // distinct from 'archived' meaning only 'the merge didn't pick it'"
@@ -1175,8 +1174,7 @@ async function verifyGroundingStage(ctx: StageContext): Promise<StageWorkResult>
   // severities so CONTRADICTS is the one that draws attention. A
   // persisted, queryable per-lesson reason (a real audit trail beyond a
   // log line) is a natural follow-up, not silently dropped -- it needs a
-  // new column and therefore a migration number from the Lead, which is
-  // out of this item's "surgically small" scope.
+  // new column, which is out of this item's "surgically small" scope.
   await applyEntailmentVerdict(ctx.supabase, { lessonId: lesson.id, result });
 
   return {

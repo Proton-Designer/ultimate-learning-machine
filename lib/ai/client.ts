@@ -10,12 +10,12 @@ import type { ReasoningEffort } from "./reasoning";
 export type { ChatResult } from "./adapters/types";
 
 /**
- * The multi-provider dispatcher (2026-09-14, slices 3-4). Every caller of
+ * The multi-provider dispatcher (slices 3-4). Every caller of
  * `chat()` keeps the exact same signature it had when this file WAS the
  * DeepSeek-only OpenAI-wire client.
  *
  * TWO DIFFERENT IMPLEMENTATIONS SHARE `wireProtocol: "openai-compatible"`,
- * by design (the Lead's explicit ruling, slice 4): DeepSeek alone keeps its
+ * by design : DeepSeek alone keeps its
  * original raw-fetch path (adapters/openai-compatible.ts — moved verbatim
  * in slice 3, confirmed byte-for-byte by client.test.ts passing unchanged)
  * because "leave the existing DeepSeek path byte-for-byte working" and
@@ -27,7 +27,7 @@ export type { ChatResult } from "./adapters/types";
  * a wireProtocol value that would imply more uniformity than actually
  * exists between the four.
  *
- * anthropic.ts (slice 5) and google.ts (slice 6, this one) each get their
+ * anthropic.ts  and google.ts (slice 6, this one) each get their
  * own branch here rather than folding into either "openai-compatible"
  * path: neither Claude's Messages API nor Gemini's `generateContent` is
  * wire-compatible with chat/completions (no "system" role, `contents`
@@ -83,7 +83,7 @@ export async function chat(
  * never appears — indistinguishable from not having enabled it. That is the
  * silent-absence failure this codebase has hit repeatedly.
  *
- * FIXED 2026-09-13 (E1, LLM gateway build): this used to call with
+ * FIXED: this used to call with
  * `maxTokens: 5` and DeepSeek's reasoning models by default spend most (in
  * one measured case, 24 of 26) of a small token budget on hidden
  * `reasoning_content` before ever reaching the visible answer -- so a
@@ -105,7 +105,7 @@ export async function chat(
  * support yet, so it's silently unsent for them) — each provider gets
  * whichever of the two its own adapter reads, the other is simply ignored.
  *
- * `model` (multi-provider, 2026-09-14, the Lead's requirement): omitted,
+ * `model` (multi-provider): omitted,
  * this verifies PROVIDERS[provider].defaultModel (the budget model) as it
  * always has. api-key-actions.ts passes the user's actually-SELECTED
  * catalog model tier explicitly instead, so "Test key"/"Connect" verify

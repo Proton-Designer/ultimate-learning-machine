@@ -9,13 +9,13 @@ import { planReasoning, sendsReasoningEffort, type ReasoningEffort } from "../re
  * The official `openai` npm SDK (v7.15.0, pinned), for OpenAI itself and
  * the two other OpenAI-wire-compatible providers whose exact request/
  * response quirks were NOT already proven against DeepSeek's raw-fetch
- * path (Kimi/Moonshot, Grok/xAI) — see the Lead's explicit instruction:
+ * path (Kimi/Moonshot, Grok/xAI) — by design:
  * DeepSeek keeps its existing byte-for-byte raw-fetch path
  * (adapters/openai-compatible.ts) untouched; this file is for the OTHER
  * three, on the real SDK, so a wire-shape mismatch surfaces as a typed
  * compile error or a typed exception, never a silent malformed request.
  *
- * THE CONCRETE RISK THIS SIDESTEPS (the Lead's own example, verified
+ * THE CONCRETE RISK THIS SIDESTEPS (verified
  * against the installed SDK's own types before writing this file):
  * OpenAI's current reasoning-model families reject `max_tokens` and
  * require `max_completion_tokens` instead (confirmed:
@@ -26,7 +26,7 @@ import { planReasoning, sendsReasoningEffort, type ReasoningEffort } from "../re
  * still needs its own small QUIRKS entry below; the SDK does not
  * automatically know which shape a given non-OpenAI endpoint wants.
  *
- * maxRetries: 0 on every client (the Lead's requirement #1) — the gateway
+ * maxRetries: 0 on every client — the gateway
  * (lib/ai/gateway.ts's withRetry) already owns retry. The SDK's own
  * default is 2; stacking SDK retries under gateway retries would multiply
  * a failing call's wall-clock time (3 SDK attempts x gateway maxAttempts x
@@ -46,7 +46,7 @@ import { planReasoning, sendsReasoningEffort, type ReasoningEffort } from "../re
 interface ProviderQuirks {
   /** Which token-limit param this endpoint expects. OpenAI moved to max_completion_tokens; Kimi/Moonshot and Grok/xAI are assumed to still accept the classic max_tokens shape (NOT independently verified — see this file's own header). */
   tokenLimitParam: "max_completion_tokens" | "max_tokens";
-  /** Whether to send `temperature` at all. OpenAI's reasoning-model family handles it differently enough that omitting it entirely is the safe default (per the Lead's own caution) rather than guessing which values it tolerates. */
+  /** Whether to send `temperature` at all. OpenAI's reasoning-model family handles it differently enough that omitting it entirely is the safe default (by design) rather than guessing which values it tolerates. */
   sendTemperature: boolean;
   /** `reasoning_effort` is OpenAI's own confirmed param name (Shared.ReasoningEffort in the installed SDK's types). Unconfirmed for Kimi/xAI -- left false so this file never sends a param name it hasn't verified. */
   supportsReasoningEffort: boolean;
@@ -84,7 +84,7 @@ function clientFor(provider: "openai" | "moonshot" | "xai", apiKey: string, time
     apiKey,
     baseURL: baseUrl,
     timeout: timeoutMs,
-    // Requirement #1 (the Lead) -- see this file's own header.
+    // Requirement #1 -- see this file's own header.
     maxRetries: 0,
   });
 }

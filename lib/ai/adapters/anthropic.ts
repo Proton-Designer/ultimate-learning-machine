@@ -7,7 +7,7 @@ import { planReasoning, type ReasoningEffort } from "../reasoning";
 
 /**
  * Claude, via the official `@anthropic-ai/sdk` (v0.125.0, pinned) — required,
- * no OpenAI-compatible shim (the Lead's explicit instruction; Anthropic's
+ * no OpenAI-compatible shim (Anthropic's
  * Messages API is not wire-compatible with chat/completions at all, see
  * below). Every field/param name in this file was checked against the
  * INSTALLED SDK's own types before being used, not assumed from general
@@ -36,15 +36,15 @@ import { planReasoning, type ReasoningEffort } from "../reasoning";
  *    caller that actually needs temperature control on Claude has no lever
  *    here; none of today's callers ask for one.
  *
- * REASONING CONTROL is `output_config.effort` (the Lead's own note,
- * confirmed in the SDK's types — `OutputConfig.effort`), NOT the separate
+ * REASONING CONTROL is `output_config.effort`
+ * (confirmed in the SDK's types — `OutputConfig.effort`), NOT the separate
  * `thinking` param: `thinking` still exists and still defaults to enabled
- * for Opus 5, but explicitly DISABLING it has documented failure modes per
- * the Lead, so this file never touches `thinking` at all — `effort: "low"`
+ * for Opus 5, but explicitly DISABLING it has documented failure modes,
+ * so this file never touches `thinking` at all — `effort: "low"`
  * is the lever for "make this call cheap/fast," leaving thinking at
  * whatever Claude's own default does with that effort level.
  *
- * NO ASSISTANT PREFILL (the Lead's note): every caller in this codebase
+ * NO ASSISTANT PREFILL: every caller in this codebase
  * already only ever sends `system`/`user` messages, never a trailing
  * `assistant` message to prime the response — so the 400 this would
  * otherwise cause structurally can't happen from any current call site.
@@ -131,7 +131,7 @@ export async function anthropicChat(
   const client = new Anthropic({
     apiKey,
     timeout: timeoutMs,
-    // Requirement #1 (the Lead) -- see this file's own header.
+    // Requirement #1 -- see this file's own header.
     maxRetries: 0,
   });
   const { system, userMessages } = splitMessages(messages);

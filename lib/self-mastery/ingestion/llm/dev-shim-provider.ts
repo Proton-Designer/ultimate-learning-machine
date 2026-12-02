@@ -1,5 +1,5 @@
 /**
- * A5 item 7b/7 (item 7's stage-handler build): an LlmProvider backed by the
+ * A5 item 7b/7: an LlmProvider backed by the
  * tools-disabled dev shim (A5 gate 1, scripts/dev-provider-shim.mjs).
  * `checkEntailment` was 7b's original scope. `extractLessons` and
  * `generateCards` were added for item 7 (the real-book run) — the prompts
@@ -184,7 +184,7 @@ export class DevShimProvider implements LlmProvider {
    * shape, same write-time gates applied here (grounding, language sanity,
    * claim-not-quote). NOT applied here: `passesTitleClaimRelevance` (needs
    * an embedding this repo doesn't have — ADR-003) and the merge-time
-   * claim/provenance cosine floor (`relevance_floor`, migration 117,
+   * claim/provenance cosine floor (`relevance_floor`,
    * deferred for the same reason). `evidence_strength` is classified from
    * the chunk's own text, never the model's self-label — same reasoning as
    * the Ollama path.

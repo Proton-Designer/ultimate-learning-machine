@@ -35,7 +35,7 @@ export function normalizeForGroundingCheck(text: string): string {
  * the database, regardless of which LlmProvider produced it. This is one of
  * two independent enforcement points on the merged platform — the other is
  * `lessons.provenance_quote NOT NULL CHECK(length(btrim(...))>0)`
- * (tracking-app migration `064_ulm_lessons.sql`).
+ * (the schema's lessons table).
  */
 export function isGrounded(candidate: CandidateLesson, sourceChunkText: string): boolean {
   const normalizedQuote = normalizeForGroundingCheck(candidate.provenanceQuote);
