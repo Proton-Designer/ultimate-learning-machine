@@ -17,7 +17,7 @@ export type { ChatResult } from "./adapters/types";
  * TWO DIFFERENT IMPLEMENTATIONS SHARE `wireProtocol: "openai-compatible"`,
  * by design : DeepSeek alone keeps its
  * original raw-fetch path (adapters/openai-compatible.ts — moved verbatim
- * in slice 3, confirmed byte-for-byte by client.test.ts passing unchanged)
+ * confirmed byte-for-byte by client.test.ts passing unchanged)
  * because "leave the existing DeepSeek path byte-for-byte working" and
  * "OpenAI/Kimi/Grok on the real `openai` SDK" are both real requirements
  * that can't both be satisfied by ONE shared implementation — DeepSeek was
@@ -27,7 +27,7 @@ export type { ChatResult } from "./adapters/types";
  * a wireProtocol value that would imply more uniformity than actually
  * exists between the four.
  *
- * anthropic.ts  and google.ts (slice 6, this one) each get their
+ * anthropic.ts  and google.ts  each get their
  * own branch here rather than folding into either "openai-compatible"
  * path: neither Claude's Messages API nor Gemini's `generateContent` is
  * wire-compatible with chat/completions (no "system" role, `contents`

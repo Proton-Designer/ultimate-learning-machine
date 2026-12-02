@@ -1,36 +1,21 @@
 /**
- * Stage dispatch for the ingestion worker's per-chunk route handler (A5
- * gates 3-4, item 7b). One handler function per `ingest_stage`, generic
- * over stage by design: "build the handler
- * generic over stage rather than one handler per stage, and gate 4 becomes
- * configuration instead of a second implementation." This file is that
- * configuration table; app/api/self-mastery/ingestion/step/route.ts is the
- * one handler that reads it.
+ * Stage dispatch for the ingestion worker's per-chunk route handler. One handler function per `ingest_stage`, generic over
+ * stage by design: the route is one handler that reads this table, so adding or changing a stage is configuration, not a
+ * second implementation. This file is that configuration table; app/api/self-mastery/ingestion/step/route.ts is the one
+ * handler that reads it.
  *
- * Every `ingest_stage` has a handler below. `embedding` was
- * the one exception until a real embedder existed (ADR-003/R43's local-
- * model deferral) -- `embeddingStage` now persists real BYOK embeddings
- * (`lib/ai/embeddings.ts`) into `source_chunks.embedding`, and
- * `chunkingStage` transitions into it instead of skipping straight to
- * `extracting_lessons`. A route hitting a genuinely unhandled stage still
- * returns 501 with the stage named, not a silent no-op -- that discipline
- * is unchanged, there's just nothing left to hit it.
+ * Every `ingest_stage` has a handler below. `embeddingStage` persists real embeddings made with the person's own key
+ * (`lib/ai/embeddings.ts`) into `source_chunks.embedding`, and `chunkingStage` transitions into it. A route hitting a
+ * genuinely unhandled stage still returns 501 with the stage named, not a silent no-op.
  *
- * ⚠️ FAIL CLOSED WHEN NO REAL PROVIDER IS AVAILABLE — R43, and it reverses
- * this file's own earlier behaviour. The first version of this stage ran
- * `HeuristicProvider.checkEntailment` as a fallback when no real model was
- * configured, and recorded the attempt as a normal success. That was
- * wrong: `HeuristicProvider.checkEntailment` is trivially always SUPPORTS
- * by construction — it never actually evaluates the claim/quote pair — so
- * running it and marking the row is admitting an ungated lesson with an
- * asterisk. R12.3 already ruled the firewall's OTHER semantic arm (the
- * embedding-relevance floor) fails closed on unavailability rather than
- * degrading and annotating; this stage now matches that discipline rather
- * than being the one place the firewall quietly downgrades itself.
+ * FAIL CLOSED WHEN NO REAL PROVIDER IS AVAILABLE. An early version of this stage ran `HeuristicProvider.checkEntailment` as
+ * a fallback when no real model was configured, and recorded the attempt as a normal success. That was wrong:
+ * `HeuristicProvider.checkEntailment` is trivially always SUPPORTS by construction (it never evaluates the claim/quote
+ * pair), so running it and marking the row admits an ungated lesson with an asterisk. The firewall's other semantic arm (the
+ * embedding-relevance floor) already fails closed on unavailability rather than degrading and annotating; this stage
+ * matches that discipline rather than being the one place the firewall quietly downgrades itself.
  *
- * PROVIDER SELECTION (Phase 1 item 3, superseding the version of
- * this comment that said "throws if no dev provider is configured"):
- * `resolveIngestionProvider()` below now ALWAYS returns something real to
+ * PROVIDER SELECTION: `resolveIngestionProvider()` below now ALWAYS returns something real to
  * call, ABSENCE NOT A GUARDED PRESENCE, same pattern as
  * `getDevProviderBaseUrl()`/`isIngestionAvailable()` elsewhere in this repo
  * -- dev keeps preferring `DevShimProvider` when `SELF_MASTERY_DEV_PROVIDER_URL`
@@ -112,7 +97,7 @@ export type StageHandler = (ctx: StageContext) => Promise<StageWorkResult>;
  *
  * Typed as the concrete union, not the `LlmProvider` interface: both
  * concrete classes expose their own `lastUsage` (DevShimProvider's
- * long-standing convention; GatewayLlmProvider's new one, Phase 1 item 3) for
+ * long-standing convention; GatewayLlmProvider's new one, the gateway's) for
  * real-call telemetry, but `LlmProvider` itself declares no such member --
  * every call site below reads `provider.lastUsage` for `StageWorkResult`'s
  * `tokensIn`/`tokensOut`, which only typechecks against the union of the
@@ -257,7 +242,7 @@ async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: 
  * `book_id` -- a retried attempt overwrites its own prior output rather
  * than duplicating it, per the schema's own stated worker obligation.
  *
- * L9/R6: ALSO persists `book_sections` from `sections` and links
+ * ALSO persists `book_sections` from `sections` and links
  * `source_chunks.section_id`, both new as of this pass. Not new work --
  * `parseStructure` (structure.ts) already ran on every ingest, already
  * decided chunk boundaries from it (`chunkBook` below), and until now
@@ -354,7 +339,7 @@ async function chunkingStage(ctx: StageContext): Promise<StageWorkResult> {
     // retry -- a poison pill that burns all of max_attempts before failing.
     // `repairExtractedPages` was written and unit-tested for exactly this
     // (plus ligature/hyphenation cleanup) but had never actually been wired
-    // into this real worker path -- confirmed live, running Phase 1 item 3's
+    // into this real worker path -- confirmed live, running the gateway's
     // real book, the first real PDF whose extracted text has ever reached
     // this INSERT. Applied here, once, before structure parsing and
     // chunking both see the same repaired text (so section titles/chunk text
@@ -468,11 +453,11 @@ async function chunkingStage(ctx: StageContext): Promise<StageWorkResult> {
  * `EMBEDDING_BATCH_SIZE` is chosen conservatively: OpenAI's embeddings
  * endpoint documents up to 2048 inputs per request, but Google's
  * `batchEmbedContents` per-call ceiling was not stated plainly in the docs
- * fetched for Slice A -- 20 stays well under either plausible limit while
+ * fetched when this was written -- 20 stays well under either plausible limit while
  * still cutting the call count meaningfully versus one chunk at a time.
  *
  * GRACEFUL DEGRADATION, same posture as `mergingStage`'s own `embed`
- * closure (Slice B): `no_key`/`unavailable` writes NOTHING for this batch
+ * closure: `no_key`/`unavailable` writes NOTHING for this batch
  * and the stage still advances -- embeddings are an enhancement (semantic
  * dedupe/search), never a pipeline gate. A provider success writes
  * `embedding` + `embedding_model` (`"provider:model"`, the SAME hardcoded
@@ -515,7 +500,7 @@ async function embeddingStage(ctx: StageContext): Promise<StageWorkResult> {
     }
   }
   // no_key/unavailable: write nothing for this batch, same graceful
-  // degradation as Slice B -- this stage never blocks the pipeline.
+  // degradation as the merge stage -- this stage never blocks the pipeline.
 
   return { nextStage: "embedding", nextChunkIndex: chunkIndex + chunkRows.length };
 }
@@ -523,7 +508,7 @@ async function embeddingStage(ctx: StageContext): Promise<StageWorkResult> {
 /**
  * One `source_chunks` row per invocation, in `sort_order` -- same
  * deterministic-ordering-for-idempotent-retry reasoning as
- * `verifyGroundingStage` below. FAILS CLOSED on a provider failure (R43,
+ * `verifyGroundingStage` below. FAILS CLOSED on a provider failure (
  * matching `verifyGroundingStage`'s own posture) -- extraction is
  * content-generation, not a firewall check, but this pipeline's entire
  * point is exercising real-model behaviour end to end; `HeuristicProvider`
@@ -535,7 +520,7 @@ async function embeddingStage(ctx: StageContext): Promise<StageWorkResult> {
  * ported identically into both) -- not duplicated here.
  * `passesTitleClaimRelevance` and the merge-time claim/provenance cosine
  * floor are NOT applied anywhere in this run (both need an embedding this
- * repo doesn't have -- the same ADR-003/R43 deferral `relevance_floor`,
+ * repo doesn't have -- the same deferral `relevance_floor`,
  * migration 117, already records explicitly for the latter).
  *
  * Survivors land in `lessons` with `status: 'archived'`, `rank: null` --
@@ -705,7 +690,7 @@ async function extractingLessonsStage(ctx: StageContext): Promise<StageWorkResul
  * clusters). SELECTION works (top-N by `scoreActionability`, spread across
  * the book by page position); DEDUPLICATION does not -- near-duplicate
  * lessons survive as separate lessons. That is a defined, expected
- * degradation, not a bug: duplicates in item 7's output are the
+ * degradation, not a bug: duplicates in the real-book run's output are the
  * degradation behaving as designed, not evidence extraction went wrong.
  *
  * IDEMPOTENT, but not by delete-then-insert (this stage doesn't insert
@@ -785,7 +770,7 @@ async function mergingStage(ctx: StageContext): Promise<StageWorkResult> {
   // not just "no key" specifically: an ingestion job must never hard-fail
   // merely because embeddings hit a transient problem, the same
   // "degradation behaving as designed" posture this stage already commits
-  // to for the pre-P2-13 no-embedder case.
+  // to for the earlier no-embedder case.
   const embed: Embedder = async (texts) => {
     const result = await getUserEmbeddings(ctx.supabase, ctx.job.user_id, texts);
     return result.status === "ok" ? result.embeddings : texts.map(() => []);
@@ -1070,12 +1055,12 @@ async function verifyGroundingStage(ctx: StageContext): Promise<StageWorkResult>
   const chunkIndex = ctx.job.cursor_chunk_index ?? 0;
 
   // One lesson per chunk_index ordinal, restricted to `rank is not null` --
-  // FIX (found while scoping item 7's remaining handlers, applied now
+  // FIX (found while scoping the real-book run's remaining handlers, applied now
   // rather than left for later): without this filter, this
   // already-shipped stage iterates every `archived` candidate
   // `extractingLessonsStage` ever wrote, not just the subset `mergingStage`
   // actually selected -- wasted model spend on rejected candidates, and a
-  // wrong denominator for item 7's entailment drop-rate prediction (12-ITEM-
+  // wrong denominator for the real-book run's entailment drop-rate prediction (12-ITEM-
   // 7-PREDICTION.md's §2a is a rate over merge-survivors, not over every
   // candidate that was ever extracted). Ordered by `rank` (not created_at/id
   // as before) so this stage and `generatingCardsStage` iterate the exact
@@ -1099,7 +1084,7 @@ async function verifyGroundingStage(ctx: StageContext): Promise<StageWorkResult>
   // FAIL CLOSED is enforced by `resolveIngestionProvider` + the
   // provider itself now, not by a pre-flight null check here: there is no
   // "no real provider" case left to guard against (dev shim, or
-  // gateway-routed GatewayLlmProvider, always). What R43 actually forbids --
+  // gateway-routed GatewayLlmProvider, always). What the fail-closed rule actually forbids --
   // silently falling back to a trivially-always-SUPPORTS check -- still
   // cannot happen: `HeuristicProvider` is never in this call path at all.
   const provider = resolveIngestionProvider(ctx);
@@ -1137,7 +1122,7 @@ async function verifyGroundingStage(ctx: StageContext): Promise<StageWorkResult>
   // a quote that is present verbatim but does not actually support (or
   // actively contradicts) the claim built on top of it.
   //
-  // R12.3's backfill-on-failure loop (retry the NEXT-ranked archived
+  // the backfill-on-failure loop (retry the NEXT-ranked archived
   // candidate in a rejected lesson's place) stays explicitly out of scope
   // -- that is a bigger orchestration feature this item was never asked to
   // build, and the comment this replaces already flagged it as future

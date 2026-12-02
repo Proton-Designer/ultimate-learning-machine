@@ -1,15 +1,10 @@
 /**
- * A5 item 7b/7: an LlmProvider backed by the
- * tools-disabled dev shim (A5 gate 1, scripts/dev-provider-shim.mjs).
- * `checkEntailment` was 7b's original scope. `extractLessons` and
- * `generateCards` were added for item 7 (the real-book run) — the prompts
- * are ported near-verbatim from `ollama-provider.ts`'s own (already
- * measured-against-real-books) versions, adapted from Ollama's raw
- * `format:"json"` completion to this shim's tool-forced JSON-schema shape.
- * `triageChunk`, `mergeLessons`, and `gradeAnswer` remain unimplemented —
- * triage stays heuristic everywhere (HeuristicProvider, free/zero-latency),
- * merging runs through HeuristicProvider's embedding-less degrade path (see
- * worker-stages.ts's `mergingStage`), and grading is out of item 7's scope.
+ * An LlmProvider backed by the tools-disabled dev shim (scripts/dev-provider-shim.mjs), for local development only.
+ * `checkEntailment`, `extractLessons` and `generateCards` are implemented: the prompts are the same as
+ * `ollama-provider.ts`'s own (already measured against real books), adapted from Ollama's raw `format:"json"` completion to
+ * this shim's tool-forced JSON-schema shape. `triageChunk`, `mergeLessons` and `gradeAnswer` are not implemented: triage
+ * stays heuristic everywhere (HeuristicProvider, free and zero latency), merging runs through HeuristicProvider's
+ * embedding-less path (see worker-stages.ts's `mergingStage`), and grading is out of scope.
  *
  * Speaks the wire shape the shim documents (08-DEV-PROVIDER-SCOPE.md /
  * dev-provider-shim.mjs): POST {model, messages, tools, tool_choice,
@@ -183,7 +178,7 @@ export class DevShimProvider implements LlmProvider {
    * against real books) — same rules text, same retry-with-strictness-note
    * shape, same write-time gates applied here (grounding, language sanity,
    * claim-not-quote). NOT applied here: `passesTitleClaimRelevance` (needs
-   * an embedding this repo doesn't have — ADR-003) and the merge-time
+   * an embedding this repo doesn't have) and the merge-time
    * claim/provenance cosine floor (`relevance_floor`,
    * deferred for the same reason). `evidence_strength` is classified from
    * the chunk's own text, never the model's self-label — same reasoning as

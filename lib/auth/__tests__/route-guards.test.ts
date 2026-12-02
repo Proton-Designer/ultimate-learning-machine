@@ -12,6 +12,7 @@ import {
   isPageFile,
   isRouteFile,
 } from "../source-guards";
+import { SECRET_GUARDED_ROUTES } from "../route-access";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const APP = path.join(ROOT, "app");
@@ -209,6 +210,13 @@ export default function H() { return null; }
   it("catches an (app) layout that stopped checking", () => {
     const dir = plant({ "(app)/layout.tsx": `export default function L({ children }) { return children; }\n` });
     expect(findAccessProblems(dir).join("\n")).toMatch(/the \(app\) layout must check the session/);
+  });
+});
+
+describe("the files allowed to use the RLS-bypassing client come from the secret-guarded route list", () => {
+  it("is exactly the route file of each secret-guarded path, and nothing else", () => {
+    expect(SERVICE_ROLE_ROUTE_FILES).toEqual(["app/api/self-mastery/ingestion/step/route.ts"]);
+    expect(SERVICE_ROLE_ROUTE_FILES).toEqual(Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`));
   });
 });
 

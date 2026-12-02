@@ -4,6 +4,14 @@ import type { LibraryBook } from "@/lib/self-mastery/types";
 
 const getLibrary = vi.fn();
 const getDueSummary = vi.fn();
+const ingestionAvailable = vi.fn();
+vi.mock("@/lib/self-mastery/ingestion-availability", () => ({
+  isIngestionAvailable: () => ingestionAvailable(),
+  INGESTION_UNAVAILABLE_MESSAGE: "Adding books isn't available right now: the service that turns a book into lesson cards isn't running. Your library and your reviews still work.",
+}));
+vi.mock("@/components/upload/upload-book-dialog", () => ({
+  UploadBookDialog: () => <button type="button" data-testid="add-book-trigger">Add a book</button>,
+}));
 vi.mock("@/lib/self-mastery/get-library", () => ({ getSelfMasteryLibrary: () => getLibrary() }));
 vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({ getDueSummary: () => getDueSummary() }));
 vi.mock("@/app/(app)/library/book-actions", () => ({ renameBook: vi.fn(), deleteBook: vi.fn() }));
@@ -26,6 +34,8 @@ const summary = { dueCount: 3, newCount: 0, sessionDueCount: 3, sessionNewCount:
 beforeEach(() => {
   getLibrary.mockReset();
   getDueSummary.mockReset();
+  ingestionAvailable.mockReset();
+  ingestionAvailable.mockResolvedValue(true);
 });
 
 describe("SelfMasteryLibrary", () => {
@@ -74,5 +84,36 @@ describe("SelfMasteryLibrary", () => {
     getDueSummary.mockResolvedValue(null);
     render(await SelfMasteryLibrary());
     expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
+  });
+
+  describe("the Add a book button", () => {
+    it("shows in the empty library: once next to the title and once in the empty state", async () => {
+      getLibrary.mockResolvedValue([]);
+      getDueSummary.mockResolvedValue({ ...summary, dueCount: 0, sessionDueCount: 0, hasBooks: false });
+      render(await SelfMasteryLibrary());
+      expect(screen.getAllByRole("button", { name: "Add a book" })).toHaveLength(2);
+      expect(within(screen.getByTestId("library-empty")).getByRole("button", { name: "Add a book" })).toBeInTheDocument();
+      expect(screen.queryByTestId("adding-unavailable")).not.toBeInTheDocument();
+    });
+
+    it("shows once, next to the title, on a library with books", async () => {
+      getLibrary.mockResolvedValue([book({})]);
+      getDueSummary.mockResolvedValue(summary);
+      render(await SelfMasteryLibrary());
+      expect(screen.getAllByRole("button", { name: "Add a book" })).toHaveLength(1);
+      expect(screen.queryByTestId("adding-unavailable")).not.toBeInTheDocument();
+    });
+
+    it("when processing is not running, shows the plain message and no button, on an empty and on a full library", async () => {
+      ingestionAvailable.mockResolvedValue(false);
+      getDueSummary.mockResolvedValue(summary);
+      for (const books of [[], [book({})]]) {
+        getLibrary.mockResolvedValue(books);
+        const { unmount } = render(await SelfMasteryLibrary());
+        expect(screen.queryByRole("button", { name: "Add a book" })).not.toBeInTheDocument();
+        expect(screen.getByTestId("adding-unavailable")).toHaveTextContent("Adding books isn't available right now");
+        unmount();
+      }
+    });
   });
 });

@@ -415,8 +415,7 @@ Respond with ONLY a JSON object: {"passage_point": "<one short sentence>", "verd
   }
 
   summarizeSection(_input: SummarizeSectionInput): Promise<SummarizeSectionResult> {
-    // Out of scope by ruling, not by oversight: R6 (PROGRAM-PLAN.md) assigns
-    // batch summarization to DeepSeek specifically -- "high-volume,
+    // Out of scope by design, not by oversight: batch summarization is assigned to DeepSeek specifically -- "high-volume,
     // low-value-per-token work that a subscription cannot serve," the
     // opposite of what a local research model is for here. Same
     // established pattern DevShimProvider already uses for methods

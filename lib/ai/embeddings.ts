@@ -22,8 +22,8 @@ import { recordUsage, getDefaultUsageStore, type UsageStore } from "./usage-log"
  * 384 DIMENSIONS, DELIBERATELY, TO MATCH EXISTING STORAGE: both
  * `source_chunks.embedding` and `lessons.embedding` are `vector(384)`
  *  -- already applied, already there, chosen for a
- * local sentence-transformer model this repo never shipped (security
- * reasons, ADR-003/R43). OpenAI's `text-embedding-3-small` and Google's
+ * local sentence-transformer model this app never shipped (a security
+ * decision). OpenAI's `text-embedding-3-small` and Google's
  * `gemini-embedding-001` BOTH support requesting a smaller output size
  * (Matryoshka Representation Learning -- the model is trained so the most
  * important information sits toward the front of the vector, so
