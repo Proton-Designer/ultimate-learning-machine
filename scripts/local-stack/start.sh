@@ -43,7 +43,9 @@ sign_jwt() { # role -> HS256 token (ten years), signed with the local secret
     process.stdout.write(h+"."+p+"."+c.createHmac("sha256",process.env.JWT_SECRET).update(h+"."+p).digest("base64url"));' "$1"
 }
 ANON=$(sign_jwt anon); SERVICE=$(sign_jwt service_role)
-GW_URL="http://127.0.0.1:$GW_PORT"; APP_URL="http://127.0.0.1:$APP_PORT"
+# The app is opened as "localhost": a dev server bound to 127.0.0.1 builds its own redirect addresses (the emailed links) with the host "localhost",
+# so the browser must use that same name or the sign-in cookie would belong to another host.
+GW_URL="http://127.0.0.1:$GW_PORT"; APP_URL="http://localhost:$APP_PORT"
 
 echo "== 1/6 database (Postgres with every migration)"
 docker network create "$NET" >/dev/null || die "could not create the network"
@@ -145,7 +147,7 @@ python3 scripts/local-stack/make-sample-book.py "$STATE" > /dev/null && echo "  
 cat <<DONE
 
 The stack is up.
-  App:        $APP_URL            (use exactly this address, not "localhost")
+  App:        $APP_URL            (use exactly this address, not 127.0.0.1)
   Mail:       $GW_URL/mail        (every email the sign-in service "sent", with clickable links)
   People:     $STATE/people.json  (two made-up test people, already confirmed; a new sign-up needs the emailed link unless ULM_LS_AUTOCONFIRM=1)
   Sample book: $STATE/sample-book.pdf (and .txt): a small invented book to upload
