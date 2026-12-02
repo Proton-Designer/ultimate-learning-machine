@@ -2,18 +2,20 @@
 # Upload + timer, together, on a LOCAL throwaway database (Postgres from the Supabase image + PostgREST, both in Docker).
 # Needs Docker. Never touches a real project: the app code runs in this process against fakes for Storage and for AI.
 #
-#   agent-job test -- scripts/test-ingestion-timer.sh
+#   agent-job test -- scripts/test-ingestion-timer.sh [path of one integration test, to run only that one]
 #
-# What it proves: a person uploads a file (the real upload actions), the database timer's own SQL calls the real processing route
+# Two test files run: the reader (two people, newest position wins, row security) and the upload + timer test.
+# What the second proves: a person uploads a file (the real upload actions), the database timer's own SQL calls the real processing route
 # over the network (pg_net), the job moves from stage to stage, a job that keeps failing stops after its attempts, and two calls at
 # once do not run the same step twice.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 export PATH="$HOME/.local/node/node-v24.23.0-darwin-arm64/bin:$PATH"
 
-NET=ulm-it-net
-DB=ulm-it-db
-REST=ulm-it-rest
+SUF=${ULM_IT_SUFFIX:-}   # a different suffix (and ports) lets two copies of this script run side by side
+NET=ulm-it-net$SUF
+DB=ulm-it-db$SUF
+REST=ulm-it-rest$SUF
 DB_PORT=${ULM_IT_DB_PORT:-54532}
 REST_PORT=${ULM_IT_REST_PORT:-54592}
 JWT_SECRET="local-only-jwt-secret-for-the-timer-test-0123456789"
@@ -46,7 +48,7 @@ docker run -d --name "$REST" --network "$NET" -p "127.0.0.1:$REST_PORT:3000" \
 for _ in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$REST_PORT/" && break; sleep 1; done
 
 ULM_IT_DB_CONTAINER="$DB" ULM_IT_REST_PORT="$REST_PORT" ULM_IT_JWT_SECRET="$JWT_SECRET" \
-  npx vitest run --config vitest.integration.config.ts --reporter=verbose
+  npx vitest run --config vitest.integration.config.ts --reporter=verbose "$@"
 r=$?
 echo "TIMER-TEST-EXIT $r"
 exit $r

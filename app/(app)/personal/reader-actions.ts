@@ -25,7 +25,7 @@ import {
 // import is "ready" the moment its document is built.
 
 function refreshLibrary() {
-  revalidatePath("/personal/self_mastery");
+  revalidatePath("/library");
   revalidatePath("/");
 }
 

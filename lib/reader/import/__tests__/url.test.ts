@@ -42,6 +42,18 @@ describe("fetchUrl against a local server", () => {
       if (u === "/loop") return void res.writeHead(302, { location: "/loop" }).end();
       if (u === "/to-private") return void res.writeHead(302, { location: "http://169.254.169.254/latest/meta-data" }).end();
       if (u === "/big") return void res.writeHead(200, { "content-type": "text/html" }).end(big);
+      if (u === "/declared-huge") {
+        // says it is a gigabyte, sends ten bytes, and keeps the connection open: the declared size alone must refuse it
+        res.writeHead(200, { "content-type": "text/html", "content-length": String(1024 * 1024 * 1024) });
+        res.write("0123456789");
+        return;
+      }
+      if (u === "/chunked-huge") {
+        // no declared size at all: six one-megabyte chunks, so only the count of bytes actually received can refuse it
+        res.writeHead(200, { "content-type": "text/html", "transfer-encoding": "chunked" });
+        for (let i = 0; i < 6; i++) res.write(Buffer.alloc(1024 * 1024, 98));
+        return void res.end();
+      }
       if (u === "/slow") return; // never answers
       if (u === "/404") return void res.writeHead(404).end("nope");
       res.writeHead(200).end("x");
@@ -80,6 +92,8 @@ describe("fetchUrl against a local server", () => {
 
   it("enforces the byte cap (declared and streamed) and the timeout, and reports non-2xx", async () => {
     await expect(fetchUrl(`${base}/big`, { isAddressAllowed: open })).rejects.toMatchObject({ code: "too_large" });
+    await expect(fetchUrl(`${base}/declared-huge`, { isAddressAllowed: open })).rejects.toMatchObject({ code: "too_large" });
+    await expect(fetchUrl(`${base}/chunked-huge`, { isAddressAllowed: open })).rejects.toMatchObject({ code: "too_large" });
     await expect(fetchUrl(`${base}/slow`, { isAddressAllowed: open, timeoutMs: 200 })).rejects.toMatchObject({ code: "fetch_failed", message: expect.stringMatching(/too long/) });
     await expect(fetchUrl(`${base}/404`, { isAddressAllowed: open })).rejects.toMatchObject({ code: "fetch_failed", message: expect.stringMatching(/404/) });
   });

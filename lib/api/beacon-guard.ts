@@ -24,12 +24,35 @@ export function refuseUnsafeBeacon(request: NextRequest, maxBytes: number): Beac
   return null;
 }
 
-/** The JSON body, read as text (sendBeacon sends text/plain to stay a "simple" request) and size-checked on the real byte count. */
+/**
+ * The JSON body, size-checked on the bytes actually received (sendBeacon sends text/plain to stay a "simple" request).
+ * The body is read piece by piece and the read stops as soon as it passes the limit, so a body with no declared length
+ * (chunked) cannot make the server hold an oversized body in memory.
+ */
 export async function readBeaconJson(request: NextRequest, maxBytes: number): Promise<{ body: unknown } | BeaconRefusal> {
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > maxBytes) return refuse("Request too large.", 413);
+  const reader = request.body?.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  if (reader) {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return refuse("Request too large.", 413);
+      }
+      parts.push(value);
+    }
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.byteLength;
+  }
   try {
-    return { body: JSON.parse(text) };
+    return { body: JSON.parse(new TextDecoder().decode(bytes)) };
   } catch {
     return refuse("That request isn't valid.", 400);
   }
