@@ -53,7 +53,7 @@ out=$(run_tests) || { echo "THE CLEAN RUN FAILED"; echo "$out" | tail -20; exit 
 echo "clean run: passes"
 
 # settings check: one plant per rule
-plant url_any_scheme "$C" 'if ((u.protocol !== "http:" && u.protocol !== "https:") || u.hostname === "")' 'if (u.hostname === "")'
+plant url_any_scheme "$C" 'if (u.protocol !== "http:" && u.protocol !== "https:") return' 'if (false) return'
 plant empty_counts_as_present "$C" 'return v === undefined || v === "" ? null : v;' 'return v === undefined ? null : v;'
 plant spaces_allowed "$C" 'if (/\s/.test(v)) return { name, kind: "has_spaces" };
   if (PLACEHOLDERS' 'if (PLACEHOLDERS'
