@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { checkInDueAt } from "./check-in";
+import { GENERIC_MESSAGE, PromotionMessage } from "./messages";
 import type { Verdict } from "./types";
 
 /**
@@ -13,7 +14,7 @@ import type { Verdict } from "./types";
  * Every query is filtered by the caller's own id. Messages are fixed text: nothing the database says is ever shown.
  */
 
-const GENERIC = "Something went wrong. Nothing was saved. Please try again.";
+const GENERIC = GENERIC_MESSAGE;
 const UNIQUE_VIOLATION = "23505";
 const FK_VIOLATION = "23503";
 const CHECK_VIOLATION = "23514";
@@ -40,7 +41,7 @@ export interface PromoteLessonInput {
 /** Starts trying one lesson. The check-in time is set HERE (CHECK_IN_DAYS days, in the person's own time zone), never left to the table's default. */
 export async function promoteLessonCore(supabase: SupabaseClient<Database>, userId: string, timezone: string, input: PromoteLessonInput, now: Date = new Date()): Promise<{ promotionId: string }> {
   const acceptedText = input.acceptedText.trim();
-  if (!acceptedText) throw new Error(NO_ACTION_MESSAGE);
+  if (!acceptedText) throw new PromotionMessage(NO_ACTION_MESSAGE);
 
   // The lesson must be the caller's own, still active, and its book must not be hidden (a hidden book is gone from the person's view).
   const { data: lesson, error: lessonError } = await supabase
@@ -50,11 +51,11 @@ export async function promoteLessonCore(supabase: SupabaseClient<Database>, user
     .eq("user_id", userId)
     .eq("status", "active")
     .maybeSingle();
-  if (lessonError) throw new Error(GENERIC);
-  if (!lesson) throw new Error("That lesson isn't there any more. Reload and try again.");
+  if (lessonError) throw new PromotionMessage(GENERIC);
+  if (!lesson) throw new PromotionMessage("That lesson isn't there any more. Reload and try again.");
   const book = (lesson as unknown as { books: { deleted_at: string | null } | { deleted_at: string | null }[] }).books;
   const deletedAt = Array.isArray(book) ? book[0]?.deleted_at : book?.deleted_at;
-  if (deletedAt) throw new Error("That book is hidden, so its lessons can't be tried. Restore the book first.");
+  if (deletedAt) throw new PromotionMessage("That book is hidden, so its lessons can't be tried. Restore the book first.");
 
   const { data, error } = await supabase
     .from("lesson_promotions")
@@ -70,16 +71,16 @@ export async function promoteLessonCore(supabase: SupabaseClient<Database>, user
   if (error) {
     switch (pgCode(error)) {
       case UNIQUE_VIOLATION:
-        throw new Error("You're already trying this lesson. Give that run its answer first.");
+        throw new PromotionMessage("You're already trying this lesson. Give that run its answer first.");
       case FK_VIOLATION:
-        throw new Error("That lesson isn't there any more. Reload and try again.");
+        throw new PromotionMessage("That lesson isn't there any more. Reload and try again.");
       case CHECK_VIOLATION:
-        throw new Error(NO_ACTION_MESSAGE);
+        throw new PromotionMessage(NO_ACTION_MESSAGE);
       default:
-        throw new Error(GENERIC);
+        throw new PromotionMessage(GENERIC);
     }
   }
-  if (!data) throw new Error("That didn't save. You may have been signed out. Reload and try again.");
+  if (!data) throw new PromotionMessage("That didn't save. You may have been signed out. Reload and try again.");
   return { promotionId: data.id };
 }
 
@@ -92,7 +93,7 @@ export interface RecordVerdictInput {
 
 export async function recordVerdictCore(supabase: SupabaseClient<Database>, userId: string, input: RecordVerdictInput): Promise<{ verdictId: string }> {
   const reason = input.reason.trim();
-  if (input.verdict === "abandoned" && !reason) throw new Error(NO_REASON_MESSAGE);
+  if (input.verdict === "abandoned" && !reason) throw new PromotionMessage(NO_REASON_MESSAGE);
 
   // A promotion that already has its final answer takes no more: the database's own trigger is the guarantee (it is caught below);
   // this read only gives the common case a clear message without a database error.
@@ -102,9 +103,9 @@ export async function recordVerdictCore(supabase: SupabaseClient<Database>, user
     .eq("id", input.promotionId)
     .eq("user_id", userId)
     .maybeSingle();
-  if (readError) throw new Error(GENERIC);
-  if (!promotion) throw new Error("That one isn't there any more. Reload to see what is still open.");
-  if (promotion.retired_at) throw new Error(ALREADY_ANSWERED);
+  if (readError) throw new PromotionMessage(GENERIC);
+  if (!promotion) throw new PromotionMessage("That one isn't there any more. Reload to see what is still open.");
+  if (promotion.retired_at) throw new PromotionMessage(ALREADY_ANSWERED);
 
   const { data, error } = await supabase
     .from("lesson_verdicts")
@@ -115,15 +116,15 @@ export async function recordVerdictCore(supabase: SupabaseClient<Database>, user
   if (error) {
     switch (pgCode(error)) {
       case NOT_IN_PREREQUISITE_STATE:
-        throw new Error(ALREADY_ANSWERED);
+        throw new PromotionMessage(ALREADY_ANSWERED);
       case CHECK_VIOLATION:
-        throw new Error(NO_REASON_MESSAGE);
+        throw new PromotionMessage(NO_REASON_MESSAGE);
       case FK_VIOLATION:
-        throw new Error("That one isn't there any more. Reload to see what is still open.");
+        throw new PromotionMessage("That one isn't there any more. Reload to see what is still open.");
       default:
-        throw new Error(GENERIC);
+        throw new PromotionMessage(GENERIC);
     }
   }
-  if (!data) throw new Error("That didn't save. You may have been signed out. Reload and try again.");
+  if (!data) throw new PromotionMessage("That didn't save. You may have been signed out. Reload and try again.");
   return { verdictId: data.id };
 }

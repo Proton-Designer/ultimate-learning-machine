@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // The order matters: the session is checked FIRST; then every value from the browser is made safe; then the core runs with the
 // caller's own id and time zone. Everything the actions hand on is recorded here.
 const order: string[] = [];
+const getProfileFails = vi.hoisted(() => ({ value: false }));
 let signedIn = true;
 vi.mock("@/lib/supabase/auth", () => ({
   requireUser: async () => {
@@ -12,6 +13,7 @@ vi.mock("@/lib/supabase/auth", () => ({
   },
   getProfile: async () => {
     order.push("getProfile");
+    if (getProfileFails.value) throw new Error("SECRET profile table detail");
     return { timezone: "America/Chicago" };
   },
 }));
@@ -30,12 +32,15 @@ vi.mock("@/lib/promotions/actions-core", () => ({
 }));
 
 const { promoteLesson, recordVerdict } = await import("../promotion-actions");
+const { PromotionMessage } = await import("@/lib/promotions/messages");
+
 
 const LESSON = "22222222-2222-4222-8222-222222222222";
 const PROMOTION = "33333333-3333-4333-8333-333333333333";
 const USER = "11111111-1111-4111-8111-111111111111";
 
 beforeEach(() => {
+  getProfileFails.value = false;
   order.length = 0;
   signedIn = true;
   promoteCore.mockClear();
@@ -81,8 +86,21 @@ describe("promoteLesson", () => {
     }
   });
 
+  it("ONLY PLANNED SENTENCES ARE SHOWN: an error that is not one of ours (a database error, a bug) becomes the generic sentence, whatever it says", async () => {
+    for (const bad of [new Error("SECRET database detail: relation lesson_promotions"), new TypeError("x is undefined"), "boom", { message: "SECRET" }, null]) {
+      promoteCore.mockRejectedValueOnce(bad);
+      expect(await promoteLesson({ lessonId: LESSON, acceptedText: "x" })).toEqual({ ok: false, message: "Something went wrong. Nothing was saved. Please try again." });
+    }
+  });
+
+  it("the profile read is inside the same safety net: when it fails the person gets the generic sentence, not a thrown error, and nothing is written", async () => {
+    getProfileFails.value = true;
+    expect(await promoteLesson({ lessonId: LESSON, acceptedText: "x" })).toEqual({ ok: false, message: "Something went wrong. Nothing was saved. Please try again." });
+    expect(promoteCore).not.toHaveBeenCalled();
+  });
+
   it("a core refusal comes back as a message, not an error; a thing that is not an Error gets the plain generic sentence", async () => {
-    promoteCore.mockRejectedValueOnce(new Error("That book is hidden, so its lessons can't be tried. Restore the book first."));
+    promoteCore.mockRejectedValueOnce(new PromotionMessage("That book is hidden, so its lessons can't be tried. Restore the book first."));
     expect(await promoteLesson({ lessonId: LESSON, acceptedText: "x" })).toEqual({ ok: false, message: "That book is hidden, so its lessons can't be tried. Restore the book first." });
     promoteCore.mockRejectedValueOnce("boom");
     expect(await promoteLesson({ lessonId: LESSON, acceptedText: "x" })).toEqual({ ok: false, message: "Something went wrong. Nothing was saved. Please try again." });
@@ -127,7 +145,14 @@ describe("recordVerdict", () => {
   });
 
   it("the plain 'already answered' sentence comes back as a message", async () => {
-    verdictCore.mockRejectedValueOnce(new Error("You already gave this one its final answer. An answer is saved once and can't be changed."));
+    verdictCore.mockRejectedValueOnce(new PromotionMessage("You already gave this one its final answer. An answer is saved once and can't be changed."));
     expect(await recordVerdict({ promotionId: PROMOTION, verdict: "adopted", reason: "" })).toEqual({ ok: false, message: "You already gave this one its final answer. An answer is saved once and can't be changed." });
+  });
+
+  it("only planned sentences are shown for a verdict too: any other error becomes the generic sentence", async () => {
+    for (const bad of [new Error("SECRET database detail"), "boom", null]) {
+      verdictCore.mockRejectedValueOnce(bad);
+      expect(await recordVerdict({ promotionId: PROMOTION, verdict: "adopted", reason: "" })).toEqual({ ok: false, message: "Something went wrong. Nothing was saved. Please try again." });
+    }
   });
 });

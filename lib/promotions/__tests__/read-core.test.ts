@@ -68,12 +68,25 @@ describe("what is being tried in a book", () => {
   it("maps lesson id to its active promotion with the due day written in the person's time zone", async () => {
     const { db, queries } = fakeDb(answer({ promotions: [promo(PROMOTION, LESSON, { verdict_due_at: "2026-12-05T03:00:00Z" })], lessons: [], visibleBooks: [] }));
     expect(await getActivePromotionsByBookCore(db, USER, "America/Chicago", [LESSON])).toEqual({ [LESSON]: { id: PROMOTION, acceptedText: "walk after lunch", dueLabel: "Friday, December 4" } });
-    expect(queries[0]!.filters).toEqual(expect.arrayContaining([["eq", "user_id", USER], ["is", "retired_at", null], ["in", "lesson_id", [LESSON]]]));
+    expect(queries[0]!.filters).toEqual(expect.arrayContaining([["eq", "user_id", USER], ["is", "retired_at", null]]));
   });
 
   it("no lessons: no question at all", async () => {
     const { db, queries } = fakeDb(answer({ promotions: [], lessons: [], visibleBooks: [] }));
     expect(await getActivePromotionsByBookCore(db, USER, "UTC", [])).toEqual({});
     expect(queries).toEqual([]);
+  });
+});
+
+describe("a long book", () => {
+  it("SEVERAL HUNDRED lesson ids never go into the request address: the caller's active promotions are read once, without an id filter, and picked in memory", async () => {
+    const lessonIds = Array.from({ length: 600 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const mine = [promo(PROMOTION, lessonIds[450]!), promo(PROMOTION_2, "99999999-9999-4999-8999-999999999999")]; // one in this book, one of another book
+    const { db, queries } = fakeDb(answer({ promotions: mine, lessons: [], visibleBooks: [] }));
+    const out = await getActivePromotionsByBookCore(db, USER, "UTC", lessonIds);
+    expect(Object.keys(out)).toEqual([lessonIds[450]]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]!.filters.some(([method]) => method === "in")).toBe(false);
+    expect(JSON.stringify(queries[0]!.filters).length).toBeLessThan(500); // the request does not grow with the book
   });
 });

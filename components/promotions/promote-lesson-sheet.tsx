@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sprout } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,8 +37,23 @@ export function PromoteLessonSheet({
   const [open, setOpen] = useState(false);
   const [acceptedText, setAcceptedText] = useState(actionTemplate ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
-  const sentFor = useRef<string | null>(null);
+  // Which lesson a save is running for. Saving belongs to ONE lesson: another lesson given to this component is not 'saving'.
+  const [savingFor, setSavingFor] = useState<string | null>(null);
+  const isPending = savingFor === lessonId;
+  // The lesson on screen RIGHT NOW. If this component is given another lesson while a save is running, the reply of the first save is for a
+  // lesson that is no longer shown: it must not touch what is shown now (the page is still refreshed, because the data did change).
+  const shownLesson = useRef(lessonId);
+  useEffect(() => {
+    shownLesson.current = lessonId;
+  }, [lessonId]);
+  // Given another lesson: start from that lesson's own wording, with the form closed and no message left over.
+  const [formLesson, setFormLesson] = useState(lessonId);
+  if (formLesson !== lessonId) {
+    setFormLesson(lessonId);
+    setAcceptedText(actionTemplate ?? "");
+    setError(null);
+    setOpen(false);
+  }
 
   if (!hasAction(actionTemplate)) return null;
 
@@ -48,27 +63,28 @@ export function PromoteLessonSheet({
     if (!next) setError(null); // what was typed stays: opening it again shows it
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     setError(null);
     const forLesson = lessonId;
-    sentFor.current = forLesson;
-    startTransition(async () => {
+    setSavingFor(forLesson);
+    try {
       let result;
       try {
         result = await promoteLesson({ lessonId: forLesson, acceptedText });
       } catch {
-        if (sentFor.current !== forLesson) return;
-        setError("That didn't go through. What you wrote is still here: try again.");
+        if (shownLesson.current === forLesson) setError("That didn't go through. What you wrote is still here: try again.");
         return;
       }
-      if (sentFor.current !== forLesson) return;
+      if (result.ok) router.refresh(); // the data changed, whichever lesson is on screen now
+      if (shownLesson.current !== forLesson) return;
       if (!result.ok) {
         setError(result.message);
         return;
       }
       setOpen(false);
-      router.refresh();
-    });
+    } finally {
+      setSavingFor((current) => (current === forLesson ? null : current));
+    }
   }
 
   if (existingPromotion) {
@@ -115,7 +131,7 @@ export function PromoteLessonSheet({
           <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)} disabled={isPending}>
             Not now
           </Button>
-          <Button type="button" onClick={handleSubmit} disabled={isPending || acceptedText.trim().length === 0} data-testid="promote-submit">
+          <Button type="button" onClick={() => void handleSubmit()} disabled={isPending || acceptedText.trim().length === 0} data-testid="promote-submit">
             {isPending ? "Saving…" : "Start trying it"}
           </Button>
         </DialogFooter>

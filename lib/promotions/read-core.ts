@@ -9,18 +9,25 @@ import type { DuePromotion, PromotionOfLesson } from "./types";
  * wall; the explicit filter is the first guard). Nothing the database says is passed on as text.
  */
 
+/** The most active promotions one person can have read at once (there is at most one per lesson). */
+export const ACTIVE_PROMOTIONS_LIMIT = 5000;
+
 /** The active promotions of a book's lessons, by lesson id (for the book page: "you're trying this" instead of the button). */
 export async function getActivePromotionsByBookCore(supabase: SupabaseClient<Database>, userId: string, timezone: string, lessonIds: string[]): Promise<Record<string, PromotionOfLesson>> {
   if (lessonIds.length === 0) return {};
+  // The caller's active promotions (at most one per lesson), picked by lesson IN MEMORY: putting every lesson id of a long book into the
+  // address of the request could make it too long to be accepted, and the book page would break.
   const { data, error } = await supabase
     .from("lesson_promotions")
     .select("id, lesson_id, accepted_text, verdict_due_at")
     .eq("user_id", userId)
     .is("retired_at", null)
-    .in("lesson_id", lessonIds);
+    .limit(ACTIVE_PROMOTIONS_LIMIT);
   if (error) throw error;
+  const wanted = new Set(lessonIds);
   const out: Record<string, PromotionOfLesson> = {};
   for (const p of data ?? []) {
+    if (!wanted.has(p.lesson_id)) continue;
     out[p.lesson_id] = { id: p.id, acceptedText: p.accepted_text, dueLabel: dayLabel(new Date(p.verdict_due_at), timezone) };
   }
   return out;

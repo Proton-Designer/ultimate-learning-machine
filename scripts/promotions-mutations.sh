@@ -53,8 +53,8 @@ plant unit verdict_promotion_not_the_callers "$AC" '    .eq("id", input.promotio
 plant unit abandoned_without_reason "$AC" 'if (input.verdict === "abandoned" && !reason) throw new Error(NO_REASON_MESSAGE);' ""
 plant unit answered_twice_allowed "$AC" "if (promotion.retired_at) throw new Error(ALREADY_ANSWERED);" ""
 plant unit database_text_shown "$AC" "      default:
-        throw new Error(GENERIC);" "      default:
-        throw new Error((error as { message: string }).message);"
+        throw new PromotionMessage(GENERIC);" "      default:
+        throw new PromotionMessage((error as { message: string }).message);"
 plant unit hidden_books_ask_for_check_in "$RC" '.is("deleted_at", null)' ""
 plant unit still_testing_asked_again_at_once "$RC" "if (last && !dueAgain(" "if (false && !dueAgain("
 plant unit due_list_not_the_callers "$RC" '    .eq("user_id", userId)
@@ -77,10 +77,35 @@ plant unit failed_save_clears_the_text "$SH" "        setError(result.message);
         setAcceptedText("");
         return;'
 plant unit abandoned_saved_without_asking "$VC" 'if (verdict === "abandoned" && !showReason) {' "if (false) {"
-plant unit failed_verdict_not_shown "$VC" "        setError(result.message);
-        return;" "        return;"
+plant unit failed_verdict_not_shown "$VC" "      if (!result.ok) setError(result.message);
+    } finally" "      void result;
+    } finally"
 plant unit try_this_not_on_the_lesson "components/self-mastery/lesson-card.tsx" "      <PromoteLessonSheet lessonId={lesson.id} lessonTitle={lesson.title} actionTemplate={lesson.actionTemplate} existingPromotion={promotion} />" ""
 plant unit check_ins_not_on_the_library_page "components/self-mastery/self-mastery-library.tsx" "      <CheckInList promotions={checkIns} />" ""
+plant unit active_read_puts_every_lesson_in_the_address "$RC" '    .is("retired_at", null)
+    .limit(ACTIVE_PROMOTIONS_LIMIT);' '    .is("retired_at", null)
+    .in("lesson_id", lessonIds)
+    .limit(ACTIVE_PROMOTIONS_LIMIT);'
+plant unit active_read_not_picked_by_lesson "$RC" "    if (!wanted.has(p.lesson_id)) continue;
+" ""
+plant unit every_error_text_shown "$PA" "e instanceof PromotionMessage ? e.message : GENERIC_MESSAGE" "e instanceof Error ? e.message : GENERIC_MESSAGE"
+plant unit profile_read_outside_the_safety_net "$PA" "  try {
+    const profile = await getProfile();
+    result = await promoteLessonCore(" "  const profile = await getProfile();
+  try {
+    result = await promoteLessonCore("
+plant unit sheet_shows_the_reply_for_another_lesson "$SH" "      if (shownLesson.current !== forLesson) return;
+      if (!result.ok) {" "      if (!result.ok) {"
+plant unit sheet_late_success_does_not_refresh "$SH" "      if (result.ok) router.refresh(); // the data changed, whichever lesson is on screen now
+" ""
+plant unit sheet_keeps_the_old_lessons_form "$SH" '    setAcceptedText(actionTemplate ?? "");
+    setError(null);
+    setOpen(false);
+  }' '  }'
+plant unit sheet_forgets_which_lesson_is_shown "$SH" "    shownLesson.current = lessonId;
+" ""
+plant unit card_shows_the_reply_for_another_promotion "$VC" "      if (shownPromotion.current !== forPromotion) return;
+      if (!result.ok) setError(result.message);" "      if (!result.ok) setError(result.message);"
 plant stack stack_check_in_time_not_set "$AC" "      verdict_due_at: checkInDueAt(now, timezone).toISOString(),
 " ""
 plant unit hidden_book_join_removed "$AC" '.select("id, books!inner(deleted_at)")' '.select("id")'

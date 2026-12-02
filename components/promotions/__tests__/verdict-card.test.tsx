@@ -121,4 +121,36 @@ describe("VerdictCard", () => {
     await waitFor(() => expect(cardA).toHaveTextContent("Message for A only"));
     expect(cardB).not.toHaveTextContent("Message for A only");
   });
+
+  describe("the promotion changes while a save is running", () => {
+    it("the reply for promotion A does not touch promotion B on screen now: no message, no leftover reason; the page is still refreshed after a success", async () => {
+      const user = userEvent.setup();
+      let resolveA!: (v: { ok: boolean; message?: string }) => void;
+      recordVerdictMock.mockImplementation(() => new Promise((r) => { resolveA = r as typeof resolveA; }));
+      const { rerender } = render(<VerdictCard promotion={due(P1, { lessonTitle: "Lesson A" })} />);
+      await user.click(screen.getByTestId("verdict-abandoned"));
+      await user.type(screen.getByLabelText("What didn’t work?"), "reason for A");
+      await user.click(screen.getByTestId("verdict-abandoned")); // A is saving
+      rerender(<VerdictCard promotion={due(P2, { lessonTitle: "Lesson B" })} />);
+      expect(screen.queryByLabelText("What didn’t work?")).not.toBeInTheDocument(); // B starts clean
+      resolveA({ ok: false, message: "Message for A only" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByText("Message for A only")).not.toBeInTheDocument();
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it("a late success for A refreshes the page but leaves B's card as it is", async () => {
+      const user = userEvent.setup();
+      let resolveA!: (v: { ok: true }) => void;
+      recordVerdictMock.mockImplementation(() => new Promise((r) => { resolveA = r as typeof resolveA; }));
+      const { rerender } = render(<VerdictCard promotion={due(P1, { lessonTitle: "Lesson A" })} />);
+      await user.click(screen.getByTestId("verdict-adopted"));
+      rerender(<VerdictCard promotion={due(P2, { lessonTitle: "Lesson B" })} />);
+      await user.click(screen.getByTestId("verdict-abandoned")); // B asks for its reason
+      resolveA({ ok: true });
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+      expect(screen.getByLabelText("What didn’t work?")).toBeInTheDocument();
+      expect(screen.queryByTestId("verdict-error")).not.toBeInTheDocument();
+    });
+  });
 });

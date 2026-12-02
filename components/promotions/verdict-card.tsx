@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { recordVerdict } from "@/app/(app)/personal/promotion-actions";
@@ -25,8 +25,41 @@ export function VerdictCard({ promotion }: { promotion: DuePromotion }) {
   const [reason, setReason] = useState("");
   const [showReason, setShowReason] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
-  const sentFor = useRef<string | null>(null);
+  // Which promotion a save is running for (saving belongs to ONE card).
+  const [savingFor, setSavingFor] = useState<string | null>(null);
+  const isPending = savingFor === promotion.id;
+  // The promotion on screen RIGHT NOW (see PromoteLessonSheet): a reply for another promotion never touches what is shown now.
+  const shownPromotion = useRef(promotion.id);
+  useEffect(() => {
+    shownPromotion.current = promotion.id;
+  }, [promotion.id]);
+  const [cardPromotion, setCardPromotion] = useState(promotion.id);
+  if (cardPromotion !== promotion.id) {
+    setCardPromotion(promotion.id);
+    setReason("");
+    setShowReason(false);
+    setError(null);
+  }
+
+  async function save(verdict: Verdict) {
+    setError(null);
+    const forPromotion = promotion.id;
+    setSavingFor(forPromotion);
+    try {
+      let result;
+      try {
+        result = await recordVerdict({ promotionId: forPromotion, verdict, reason });
+      } catch {
+        if (shownPromotion.current === forPromotion) setError("That didn't go through. Nothing was saved, and what you wrote is still here: try again.");
+        return;
+      }
+      if (result.ok) router.refresh(); // the data changed, whichever card is on screen now
+      if (shownPromotion.current !== forPromotion) return;
+      if (!result.ok) setError(result.message);
+    } finally {
+      setSavingFor((current) => (current === forPromotion ? null : current));
+    }
+  }
 
   function submit(verdict: Verdict) {
     if (verdict === "abandoned" && !showReason) {
@@ -34,25 +67,7 @@ export function VerdictCard({ promotion }: { promotion: DuePromotion }) {
       setError(null);
       return;
     }
-    setError(null);
-    const forPromotion = promotion.id;
-    sentFor.current = forPromotion;
-    startTransition(async () => {
-      let result;
-      try {
-        result = await recordVerdict({ promotionId: forPromotion, verdict, reason });
-      } catch {
-        if (sentFor.current !== forPromotion) return;
-        setError("That didn't go through. Nothing was saved, and what you wrote is still here: try again.");
-        return;
-      }
-      if (sentFor.current !== forPromotion) return;
-      if (!result.ok) {
-        setError(result.message);
-        return;
-      }
-      router.refresh();
-    });
+    void save(verdict);
   }
 
   return (
