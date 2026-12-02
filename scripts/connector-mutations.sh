@@ -237,14 +237,14 @@ plant audit_args_unbounded "$AUD" '    args: boundAuditArgs(entry.args),' '    a
 plant audit_long_text_kept "$AUD" 'return value.length > AUDIT_MAX_STRING_CHARS ? `<long text, ${value.length} characters>` : value;' 'return value;'
 plant audit_size_cap_off "$AUD" '  if (json.length <= AUDIT_MAX_ARGS_BYTES) return bounded;' '  return bounded;'
 plant entry_answers_cached "$ENT" '  for (const [name, value] of Object.entries(NO_STORE)) headers.set(name, value);' ''
-plant entry_get_gate_missing "$ENT" 'export async function GET(request: Request) {
-  if (!connectorEnabled()) return connectorOffResponse();' 'export async function GET(request: Request) {'
+plant entry_get_gate_missing "$ENT" 'export async function GET() {
+  if (!connectorEnabled()) return connectorOffResponse();' 'export async function GET() {'
 plant entry_post_gate_missing "$ENT" 'export async function POST(request: Request) {
   if (!connectorEnabled()) return connectorOffResponse();' 'export async function POST(request: Request) {'
-plant entry_delete_gate_missing "$ENT" 'export async function DELETE(request: Request) {
-  if (!connectorEnabled()) return connectorOffResponse();' 'export async function DELETE(request: Request) {'
+plant entry_delete_gate_missing "$ENT" 'export async function DELETE() {
+  if (!connectorEnabled()) return connectorOffResponse();' 'export async function DELETE() {'
 plant entry_failed_tries_not_counted "$ENT" '  const verdict = await noteAuthFailure(createServiceRoleClient(), request);' '  const verdict = { limited: false as const, retryAfterSeconds: 0 };'
-plant entry_token_not_required "$ENT" 'withMcpAuth(handler, verifyToken, { required: true })' 'withMcpAuth(handler, verifyToken, { required: false })'
+plant entry_token_not_required "$ENT" 'verifyToken, { required: true, resourceUrl: origin }' 'verifyToken, { required: false, resourceUrl: origin }'
 plant entry_scope_check_off "$EX" '  if (!tokenAllowsOperation(auth.scopes, requiredScope, operation)) {' '  if (false) {'
 plant entry_rate_limit_off "$EX" '  if (!rateLimit.ok) {' '  if (false) {'
 plant entry_audit_not_failing_the_call "$EX" '    return failure("audit_failed", AUDIT_FAILED_MESSAGE);' '    void 0;'
