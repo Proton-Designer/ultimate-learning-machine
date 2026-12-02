@@ -12,6 +12,9 @@ vi.mock("@/lib/self-mastery/ingestion-availability", () => ({
 vi.mock("@/components/upload/upload-book-dialog", () => ({
   UploadBookDialog: () => <button type="button" data-testid="add-book-trigger">Add a book</button>,
 }));
+const getDueCheckIns = vi.fn();
+vi.mock("@/lib/promotions/read", () => ({ getDueCheckIns: () => getDueCheckIns() }));
+vi.mock("@/app/(app)/personal/promotion-actions", () => ({ promoteLesson: vi.fn(), recordVerdict: vi.fn() }));
 vi.mock("@/lib/self-mastery/get-library", () => ({ getSelfMasteryLibrary: () => getLibrary() }));
 vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({ getDueSummary: () => getDueSummary() }));
 vi.mock("@/app/(app)/library/book-actions", () => ({ renameBook: vi.fn(), deleteBook: vi.fn() }));
@@ -38,6 +41,8 @@ beforeEach(() => {
   getDueSummary.mockReset();
   ingestionAvailable.mockReset();
   ingestionAvailable.mockResolvedValue(true);
+  getDueCheckIns.mockReset();
+  getDueCheckIns.mockResolvedValue([]);
 });
 
 describe("SelfMasteryLibrary", () => {
@@ -144,6 +149,33 @@ describe("SelfMasteryLibrary", () => {
         expect(screen.getByTestId("adding-unavailable")).toHaveTextContent("Adding books isn't available right now");
         unmount();
       }
+    });
+  });
+
+  describe("check-ins", () => {
+    it("shows the check-in cards that are due, above the books", async () => {
+      getLibrary.mockResolvedValue([book({})]);
+      getDueSummary.mockResolvedValue(summary);
+      getDueCheckIns.mockResolvedValue([{ id: "p1", lessonId: "l1", lessonTitle: "Spacing", acceptedText: "Review a card after lunch", startedLabel: "Tuesday, December 1", timesDeferred: 0 }]);
+      render(await SelfMasteryLibrary());
+      expect(screen.getByTestId("verdict-due-list")).toHaveTextContent("Review a card after lunch");
+      expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
+    });
+
+    it("shows nothing when nothing is due", async () => {
+      getLibrary.mockResolvedValue([book({})]);
+      getDueSummary.mockResolvedValue(summary);
+      render(await SelfMasteryLibrary());
+      expect(screen.queryByTestId("verdict-due-list")).not.toBeInTheDocument();
+    });
+
+    it("a failed read of the check-ins does not take the library down", async () => {
+      getLibrary.mockResolvedValue([book({})]);
+      getDueSummary.mockResolvedValue(summary);
+      getDueCheckIns.mockRejectedValue(new Error("db down"));
+      render(await SelfMasteryLibrary());
+      expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
+      expect(screen.queryByTestId("verdict-due-list")).not.toBeInTheDocument();
     });
   });
 

@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { ProvenanceQuote } from "./provenance-quote";
 import { ProvenanceDrillDown } from "./provenance-drill-down";
 import { MemoryStrengthBar } from "./memory-strength-bar";
+import { PromoteLessonSheet } from "@/components/promotions/promote-lesson-sheet";
+import type { PromotionOfLesson } from "@/lib/promotions/types";
 import type { BookDetailLesson, EvidenceStrength } from "@/lib/self-mastery/types";
 
 // DB enum values, not packages/design's stale "strong_research_base"
@@ -24,7 +26,7 @@ const CARD_STATE_LABEL: Record<string, string> = {
 };
 
 // readerHref: the reader page of this book, or null when it cannot be read there (the source-passage dialog then offers no link).
-export function LessonCard({ lesson, readerHref = null }: { lesson: BookDetailLesson; readerHref?: string | null }) {
+export function LessonCard({ lesson, readerHref = null, promotion = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | null }) {
   const [drillDownOpen, setDrillDownOpen] = useState(false);
   const reviewedCount = lesson.cards.filter((c) => c.state !== "new").length;
 
@@ -58,6 +60,8 @@ export function LessonCard({ lesson, readerHref = null }: { lesson: BookDetailLe
           </div>
         </div>
       ) : null}
+
+      <PromoteLessonSheet lessonId={lesson.id} lessonTitle={lesson.title} actionTemplate={lesson.actionTemplate} existingPromotion={promotion} />
 
       <div className="flex items-center justify-between gap-3">
         {lesson.evidenceStrength ? (
