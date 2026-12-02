@@ -136,12 +136,19 @@ set +m
 for _ in $(seq 1 120); do curl -s -o /dev/null "$APP_URL/api/health" && break; sleep 2; done
 curl -s "$APP_URL/api/health" | grep -q ok || die "the app did not answer (see $STATE/app.log)"
 
+# Uploads are offered only while the book-processing timer has recently called the app (a heartbeat, docs/SETUP.md). The database timer does it
+# within a few minutes; one call with the secret now means the upload button is there from the start.
+curl -s -o /dev/null -X POST "$APP_URL/api/self-mastery/ingestion/step" -H "authorization: Bearer $INGEST_SECRET" -H 'content-type: application/json' -d '{}' || true
+
+python3 scripts/local-stack/make-sample-book.py "$STATE" > /dev/null && echo "   made $STATE/sample-book.pdf and sample-book.txt (a small invented book, for the upload check)"
+
 cat <<DONE
 
 The stack is up.
   App:        $APP_URL            (use exactly this address, not "localhost")
   Mail:       $GW_URL/mail        (every email the sign-in service "sent", with clickable links)
   People:     $STATE/people.json  (two made-up test people, already confirmed; a new sign-up needs the emailed link unless ULM_LS_AUTOCONFIRM=1)
+  Sample book: $STATE/sample-book.pdf (and .txt): a small invented book to upload
   Logs:       $STATE/app.log, gateway.log; fake AI calls: $STATE/ai-calls.log; refused outside calls: $STATE/outgoing.log
   Check:      node scripts/local-stack/smoke.mjs
   Stop:       scripts/local-stack/stop.sh

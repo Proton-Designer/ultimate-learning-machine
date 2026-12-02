@@ -21,7 +21,8 @@ if (typeof real === "function") {
       }
       if (!LOCAL.has(u.hostname) && !allowExternal) {
         try {
-          fs.appendFileSync(`${stateDir}/outgoing.log`, `${new Date().toISOString()} REFUSED ${u.protocol}//${u.hostname}${u.pathname}\n`);
+          const where = String(new Error().stack || "").split("\n").slice(2, 6).map((l) => l.trim()).join(" | ");
+          fs.appendFileSync(`${stateDir}/outgoing.log`, `${new Date().toISOString()} REFUSED ${u.protocol}//${u.hostname}${u.pathname} (process ${process.argv[1] || process.title}; from ${where})\n`);
         } catch {}
         return Promise.reject(new TypeError(`local stack: a call to ${u.hostname} was refused (nothing leaves this machine; ULM_LS_ALLOW_EXTERNAL=1 allows it)`));
       }
