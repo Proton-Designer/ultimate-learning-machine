@@ -882,6 +882,63 @@ begin
   delete from public.push_subscriptions where endpoint = 'https://push.example.net/timer-test';
 end $$;
 
+-- 5g (f to j): at most 10 notification devices per person, a DATABASE rule (trigger push_subscriptions_device_limit in the third migration).
+-- (Two saves at the same moment are checked by scripts/device-limit-parallel.sh: one session cannot show a race.)
+do $$
+declare
+  a constant uuid := 'aaaaaaaa-0000-0000-0000-00000000000a';
+  b constant uuid := 'bbbbbbbb-0000-0000-0000-00000000000b';
+  i int; n bigint; m bigint;
+begin
+  delete from public.push_subscriptions where user_id in (a, b);
+  -- (f) ten devices fit; the eleventh is refused with the limit error (sqlstate 53400), and nothing is stored for it
+  for i in 1..10 loop
+    insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values (a, 'https://push.example.net/cap-' || i, repeat('B', 87), repeat('a', 22));
+  end loop;
+  begin
+    insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values (a, 'https://push.example.net/cap-11', repeat('B', 87), repeat('a', 22));
+    raise exception 'an eleventh device of one person was accepted';
+  exception when sqlstate '53400' then null;
+  end;
+  select count(*) into n from public.push_subscriptions where user_id = a;
+  if n <> 10 then raise exception 'person A has % devices after the refused eleventh (wanted 10)', n; end if;
+  -- (g) the limit is per person: someone else can still add a device
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values (b, 'https://push.example.net/cap-b-1', repeat('B', 87), repeat('a', 22));
+  -- (h) a device the person already has can refresh its keys while they are at the limit (also when the update names the owner column, which fires the trigger)
+  update public.push_subscriptions set user_id = a, p256dh = repeat('C', 87), auth_key = repeat('d', 22) where user_id = a and endpoint = 'https://push.example.net/cap-1';
+  get diagnostics m = row_count;
+  if m <> 1 then raise exception 'refreshing the keys of an existing device at the limit changed % rows (wanted 1)', m; end if;
+  -- (i) a device cannot be handed over to a person who is already at the limit
+  begin
+    update public.push_subscriptions set user_id = a where endpoint = 'https://push.example.net/cap-b-1';
+    raise exception 'a device was moved to a person who is at the limit';
+  exception when sqlstate '53400' then null;
+  end;
+  -- (j) turning a device off frees a place
+  delete from public.push_subscriptions where user_id = a and endpoint = 'https://push.example.net/cap-10';
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values (a, 'https://push.example.net/cap-11', repeat('B', 87), repeat('a', 22));
+  -- the trigger function is closed to every role (a trigger needs no caller)
+  if has_function_privilege('anon', 'public.push_subscriptions_device_limit()', 'execute')
+     or has_function_privilege('authenticated', 'public.push_subscriptions_device_limit()', 'execute')
+     or has_function_privilege('service_role', 'public.push_subscriptions_device_limit()', 'execute') then
+    raise exception 'push_subscriptions_device_limit() can be called by a client role';
+  end if;
+  delete from public.push_subscriptions where endpoint like 'https://push.example.net/cap-%';
+end $$;
+-- (k) the same limit holds for a signed-in person through row security: the error is the limit's, not a permission error
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare i int;
+begin
+  for i in 1..10 loop
+    insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.example.net/cap-' || i, repeat('B', 87), repeat('a', 22));
+  end loop;
+  perform ulm_test.expect_err($q$insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.example.net/cap-11', repeat('B', 87), repeat('a', 22))$q$, '53400');
+end $$;
+rollback;
+
 \echo == 6. user B sees and changes nothing of user A (every table)
 begin;
 set local role authenticated;

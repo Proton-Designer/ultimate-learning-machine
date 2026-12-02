@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FakeDb } from "@/lib/reader/server/__tests__/fake-db";
@@ -74,6 +76,25 @@ describe("saveSubscriptionCore", () => {
     // other people's devices do not count against this person
     const { client: c2 } = setup([...Array.from({ length: MAX_SUBSCRIPTIONS_PER_PERSON }, (_, i) => row(OTHER, `o${i}.push.example.net`))]);
     expect((await saveSubscriptionCore(c2, ME, sub("mine.push.example.net"))).ok).toBe(true);
+  });
+  it("when the database's own limit refuses the device (two saves at the same moment), the person gets the same plain answer", async () => {
+    const { db, client } = setup(Array.from({ length: MAX_SUBSCRIPTIONS_PER_PERSON - 1 }, (_, i) => row(ME, `d${i}.push.example.net`)));
+    const real = db.from.bind(db);
+    db.from = ((t: string) => {
+      const q = real(t) as unknown as { insert: (r: Record<string, unknown>) => unknown };
+      if (t === "push_subscriptions") q.insert = () => Promise.resolve({ error: { code: "53400", message: "at most 10 notification devices per person" } });
+      return q;
+    }) as typeof db.from;
+    const r = await saveSubscriptionCore(client, ME, sub("late.push.example.net"));
+    expect(r).toEqual({ ok: false, message: `Notifications are already on for ${MAX_SUBSCRIPTIONS_PER_PERSON} devices. Turn one off first.` });
+    expect(JSON.stringify(r)).not.toContain("at most 10 notification devices per person");
+  });
+  it("the limit in the third database file is the same number as the app's", () => {
+    const sql = readFileSync(path.join(process.cwd(), "supabase/migrations/20261202000200_due_card_timer.sql"), "utf8");
+    const m = /v_max constant integer := (\d+);/.exec(sql);
+    expect(m, "the trigger's limit").not.toBeNull();
+    expect(Number(m![1])).toBe(MAX_SUBSCRIPTIONS_PER_PERSON);
+    expect(sql).toMatch(/errcode = '53400'/);
   });
   it("keys not set up: refused, nothing stored", async () => {
     vi.stubEnv("VAPID_PRIVATE_KEY", "");

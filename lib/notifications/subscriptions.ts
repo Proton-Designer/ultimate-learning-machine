@@ -13,6 +13,9 @@ export type NotificationState = {
 export type SubscriptionResult = { ok: true } | { ok: false; message: string };
 
 const GENERIC = "Couldn't change notifications. Try again.";
+const DEVICE_LIMIT = `Notifications are already on for ${MAX_SUBSCRIPTIONS_PER_PERSON} devices. Turn one off first.`;
+/** The database's own limit (trigger push_subscriptions_device_limit, third migration) refuses the 11th device with this sqlstate. */
+const DEVICE_LIMIT_CODE = "53400";
 
 /** The caller's own notification state. Every query is filtered by the caller. */
 export async function getNotificationStateCore(supabase: SupabaseClient, userId: string): Promise<NotificationState> {
@@ -40,11 +43,13 @@ export async function saveSubscriptionCore(supabase: SupabaseClient, userId: str
     const { error } = await supabase.from("push_subscriptions").update({ p256dh, auth_key: auth }).eq("user_id", userId).eq("endpoint", endpoint);
     return error ? { ok: false, message: GENERIC } : { ok: true };
   }
-  if (rows.length >= MAX_SUBSCRIPTIONS_PER_PERSON) return { ok: false, message: `Notifications are already on for ${MAX_SUBSCRIPTIONS_PER_PERSON} devices. Turn one off first.` };
+  // A quick answer for the common case. The database enforces the same limit when two saves arrive at once (see below).
+  if (rows.length >= MAX_SUBSCRIPTIONS_PER_PERSON) return { ok: false, message: DEVICE_LIMIT };
 
   const { error } = await supabase.from("push_subscriptions").insert({ user_id: userId, endpoint, p256dh, auth_key: auth });
   if (error) {
     const code = (error as { code?: string }).code;
+    if (code === DEVICE_LIMIT_CODE) return { ok: false, message: DEVICE_LIMIT };
     if (code === "23505" || code === "42501") return { ok: false, message: "This device is already receiving another account's notifications. Turn them off there first." };
     return { ok: false, message: GENERIC };
   }

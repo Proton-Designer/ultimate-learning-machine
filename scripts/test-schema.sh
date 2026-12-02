@@ -49,6 +49,8 @@ run_tests() {
   pg_sql < supabase/tests/function_coverage.test.sql
   echo "== 20 simultaneous key checks of one person: exactly 10 allowed (the lock)"
   scripts/key-check-parallel.sh "$NAME"
+  echo "== two saves of a person's 10th notification device at the same moment: exactly one is accepted (the lock)"
+  scripts/device-limit-parallel.sh "$NAME"
 }
 
 echo "######## A. empty database"
