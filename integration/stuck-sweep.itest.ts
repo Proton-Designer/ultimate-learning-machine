@@ -52,12 +52,17 @@ const message = (id: string) => q1(`select coalesce(error_message, '') from publ
 beforeAll(async () => {
   expect(JWT_SECRET, "run this through scripts/test-ingestion-timer.sh").not.toBe("");
   fakes = await startFakes(REST_PORT);
-  psql(`insert into auth.users (id, aud, role, email) values ('${USER_A}', 'authenticated', 'authenticated', 'a@example.test'), ('${USER_B}', 'authenticated', 'authenticated', 'b@example.test')`);
+  psql(`insert into auth.users (id, aud, role, email) values ('${USER_A}', 'authenticated', 'authenticated', 'sweep-c@example.test'), ('${USER_B}', 'authenticated', 'authenticated', 'sweep-d@example.test')`);
   psql(`insert into storage.buckets (id, name) values ('books', 'books') on conflict do nothing`);
   service = createClient(fakes.url, signJwt(JWT_SECRET, { role: "service_role" }), { auth: { persistSession: false, autoRefreshToken: false } });
 });
 afterAll(async () => {
   await fakes?.stop();
+  // This database is shared with the other tests of the run: take every row these two people made away again (their jobs would otherwise count as open work for the timer test).
+  psql(`delete from public.ingestion_jobs where user_id in ('${USER_A}', '${USER_B}')`);
+  psql(`delete from storage.objects where name like '${USER_A}/%' or name like '${USER_B}/%'`);
+  psql(`delete from public.books where user_id in ('${USER_A}', '${USER_B}')`);
+  psql(`delete from auth.users where id in ('${USER_A}', '${USER_B}')`);
 });
 
 describe("sweepStuckBooks step 2b on the real database", () => {
