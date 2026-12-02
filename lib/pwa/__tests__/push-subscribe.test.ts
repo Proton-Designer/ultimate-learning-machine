@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { disablePush, enablePush, hasThisDeviceSubscription, pushSupported } from "../push-subscribe";
+import { disablePush, enablePush, forgetDeviceOnSignOut, hasThisDeviceSubscription, pushSupported } from "../push-subscribe";
 
 const KEY = "B".repeat(87);
 const subJson = { endpoint: "https://a.push.example.net/send/1", keys: { p256dh: "P".repeat(87), auth: "a".repeat(22) } };
@@ -109,5 +109,54 @@ describe("hasThisDeviceSubscription", () => {
     expect(await hasThisDeviceSubscription()).toBe(true);
     getRegistration.mockRejectedValue(new Error("x"));
     expect(await hasThisDeviceSubscription()).toBe(false);
+  });
+});
+
+describe("forgetDeviceOnSignOut", () => {
+  it("tells the server the address, then drops the browser's own subscription", async () => {
+    pm.getSubscription.mockResolvedValue(makeSub());
+    const order: string[] = [];
+    unsubscribe.mockImplementation(async () => (order.push("browser"), true));
+    const remove = vi.fn(async (e: string) => (order.push("server:" + e), { ok: true as const }));
+    await forgetDeviceOnSignOut(remove);
+    expect(order).toEqual(["server:" + subJson.endpoint, "browser"]);
+  });
+  it("the server says no or throws: the browser still lets go (so the first person gets nothing more here), and nothing throws", async () => {
+    pm.getSubscription.mockResolvedValue(makeSub());
+    await forgetDeviceOnSignOut(async () => ({ ok: false, message: "no" }));
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    unsubscribe.mockClear();
+    await expect(forgetDeviceOnSignOut(async () => { throw new Error("down"); })).resolves.toBeUndefined();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+  it("this browser has no subscription, or the browser cannot do push: nothing is called", async () => {
+    const remove = vi.fn();
+    await forgetDeviceOnSignOut(remove);
+    expect(remove).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, "serviceWorker");
+    await forgetDeviceOnSignOut(remove);
+    expect(remove).not.toHaveBeenCalled();
+  });
+  it("a browser error never throws out (signing out must go on)", async () => {
+    getRegistration.mockRejectedValue(new Error("boom"));
+    await expect(forgetDeviceOnSignOut(vi.fn())).resolves.toBeUndefined();
+    getRegistration.mockResolvedValue({ pushManager: { getSubscription: async () => ({ endpoint: subJson.endpoint, unsubscribe: async () => { throw new Error("x"); } }) } });
+    await expect(forgetDeviceOnSignOut(async () => ({ ok: true }))).resolves.toBeUndefined();
+  });
+  it("a server that never answers is given up on after the time limit, and the sign-out goes on", async () => {
+    vi.useFakeTimers();
+    try {
+      pm.getSubscription.mockResolvedValue(makeSub());
+      let finished = false;
+      const p = forgetDeviceOnSignOut(() => new Promise(() => {}), 3000).then(() => (finished = true));
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(finished).toBe(false);
+      await vi.advanceTimersByTimeAsync(2);
+      await p;
+      expect(finished).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

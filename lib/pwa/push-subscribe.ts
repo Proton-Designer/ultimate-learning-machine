@@ -64,3 +64,29 @@ export async function disablePush(remove: (endpoint: string) => Promise<ServerRe
     return { ok: false, message: "Couldn't turn notifications off. Try again." };
   }
 }
+
+/**
+ * Called when a person signs out: this browser stops receiving THEIR notifications, so the next person on it can turn theirs on and the
+ * first person gets nothing more here. The server row goes first (it needs the session, which is still there); the browser's own
+ * subscription is dropped whatever the server said (a row left behind then points at a dead address and is removed on the next push).
+ * Never throws and never waits longer than `timeoutMs`: signing out must always go on.
+ */
+export async function forgetDeviceOnSignOut(remove: (endpoint: string) => Promise<ServerResult>, timeoutMs = 3000): Promise<void> {
+  const work = (async () => {
+    const reg = pushSupported() ? await navigator.serviceWorker.getRegistration("/sw.js") : undefined;
+    const subscription = reg ? await reg.pushManager.getSubscription() : null;
+    if (!subscription) return;
+    try {
+      await remove(subscription.endpoint);
+    } catch {
+      // the server could not be told: the browser still lets go below
+    }
+    await subscription.unsubscribe().catch(() => {});
+  })().catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+  });
+  await Promise.race([work, limit]);
+  clearTimeout(timer);
+}
