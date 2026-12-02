@@ -1,0 +1,27 @@
+/**
+ * P4-13: the `next` a sign-in may return to. Only a same-origin RELATIVE path
+ * survives; anything that a browser could resolve to another origin is
+ * dropped, so `/login?next=` can never be used as an open redirect.
+ *
+ * Rejected: missing/empty, not starting with a single "/", protocol-relative
+ * ("//host"), backslash tricks ("/\host" -- browsers treat "\" like "/"),
+ * absolute URLs and schemes, and any control character or encoded CR/LF.
+ * Pure, dependency-free, safe to import from client or server code.
+ */
+export function safeNextPath(value: string | null | undefined): string | null {
+  if (typeof value !== "string" || value.length === 0 || value.length > 2048) return null;
+  if (!value.startsWith("/")) return null;
+  if (value.startsWith("//") || value.startsWith("/\\")) return null;
+  if (value.includes("\\")) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(value)) return null;
+  if (/%0[ad]/i.test(value)) return null;
+  // Final check: resolving against a dummy origin must stay on that origin.
+  try {
+    const resolved = new URL(value, "https://same-origin.invalid");
+    if (resolved.origin !== "https://same-origin.invalid") return null;
+  } catch {
+    return null;
+  }
+  return value;
+}

@@ -16,6 +16,8 @@
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
     "fflate": "^0.8.3",
     "jose": "^6.1.0",
     "linkedom": "^0.18.15",
