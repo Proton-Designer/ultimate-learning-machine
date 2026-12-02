@@ -1,0 +1,78 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import type { LibraryBook } from "@/lib/self-mastery/types";
+
+const getLibrary = vi.fn();
+const getDueSummary = vi.fn();
+vi.mock("@/lib/self-mastery/get-library", () => ({ getSelfMasteryLibrary: () => getLibrary() }));
+vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({ getDueSummary: () => getDueSummary() }));
+vi.mock("@/app/(app)/library/book-actions", () => ({ renameBook: vi.fn(), deleteBook: vi.fn() }));
+vi.mock("@/app/(app)/personal/self-mastery-actions", () => ({ retryBookIngestion: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), usePathname: () => "/library" }));
+vi.mock("../session/retrieval-session-overlay", () => ({ RetrievalSessionOverlay: () => null }));
+vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing: ({ active }: { active: boolean }) => <span data-testid="auto-refresh" data-active={String(active)} /> }));
+
+const { SelfMasteryLibrary } = await import("../self-mastery-library");
+
+const book = (over: Partial<LibraryBook>): LibraryBook =>
+  ({
+    id: "11111111-1111-4111-8111-111111111111", title: "A Book", author: "An Author", status: "ready", stage: "done", progressPct: 100, lessonCount: 4,
+    coverHue: 200, createdAt: new Date().toISOString(), readyAt: new Date().toISOString(), errorMessage: null, ingestionMode: "standard",
+    readerStatus: "none", readerWordCount: null, readerSource: "pdf", canRead: false, readProgress: null, memoryStrength: 0.5, ...over,
+  }) as unknown as LibraryBook;
+
+const summary = { dueCount: 3, newCount: 0, sessionDueCount: 3, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 2, hasBooks: true };
+
+beforeEach(() => {
+  getLibrary.mockReset();
+  getDueSummary.mockReset();
+});
+
+describe("SelfMasteryLibrary", () => {
+  it("an empty library says so plainly: no grid, no review card, no broken buttons", async () => {
+    getLibrary.mockResolvedValue([]);
+    getDueSummary.mockResolvedValue({ ...summary, dueCount: 0, sessionDueCount: 0, hasBooks: false });
+    render(await SelfMasteryLibrary());
+    expect(screen.getByRole("heading", { level: 1, name: "Library" })).toBeInTheDocument();
+    expect(screen.getByTestId("library-empty")).toHaveTextContent("Your library is empty");
+    expect(screen.queryByRole("list", { name: "Books" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/due/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("auto-refresh")).toHaveAttribute("data-active", "false");
+  });
+
+  it("shows each book as a link to its page, with lesson count and memory strength when ready", async () => {
+    getLibrary.mockResolvedValue([book({ id: "22222222-2222-4222-8222-222222222222", title: "Thinking Fast", lessonCount: 1 })]);
+    getDueSummary.mockResolvedValue(summary);
+    render(await SelfMasteryLibrary());
+    const list = screen.getByRole("list", { name: "Books" });
+    const link = within(list).getByRole("link", { name: /Thinking Fast/ });
+    expect(link).toHaveAttribute("href", "/library/22222222-2222-4222-8222-222222222222");
+    expect(within(list).getByTestId("book-meta")).toHaveTextContent("1 lesson");
+    expect(within(list).getByRole("button", { name: /rename/i })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /delete/i })).toBeInTheDocument();
+  });
+
+  it("offers the review session when cards are due, and keeps refreshing while a book is processing", async () => {
+    getLibrary.mockResolvedValue([book({}), book({ id: "33333333-3333-4333-8333-333333333333", status: "processing", stage: "chunking", progressPct: 30 })]);
+    getDueSummary.mockResolvedValue(summary);
+    render(await SelfMasteryLibrary());
+    expect(screen.getByText("3 cards due, ~2 min")).toBeInTheDocument();
+    expect(screen.getByTestId("auto-refresh")).toHaveAttribute("data-active", "true");
+  });
+
+  it("a failed book shows its error and a retry, never a lesson count", async () => {
+    getLibrary.mockResolvedValue([book({ status: "failed", stage: "failed", errorMessage: "This PDF is password-protected." })]);
+    getDueSummary.mockResolvedValue({ ...summary, dueCount: 0, sessionDueCount: 0 });
+    render(await SelfMasteryLibrary());
+    expect(screen.getByTestId("book-error")).toHaveTextContent("password-protected");
+    expect(screen.getByText("Couldn't process")).toBeInTheDocument();
+    expect(screen.queryByTestId("book-meta")).not.toBeInTheDocument();
+  });
+
+  it("with no due summary (not signed in a way the card can use) it still lists the books", async () => {
+    getLibrary.mockResolvedValue([book({})]);
+    getDueSummary.mockResolvedValue(null);
+    render(await SelfMasteryLibrary());
+    expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
+  });
+});

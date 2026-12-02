@@ -58,4 +58,4 @@ export async function recordIngestionDriverHeartbeat(supabase: SupabaseClient): 
 
 /** Shown wherever the upload affordance would otherwise be. */
 export const INGESTION_UNAVAILABLE_MESSAGE =
-  "Adding books isn't available right now: the service that turns a file into lessons isn't running. Please try again later.";
+  "Adding books isn't available right now: the service that turns a book into lesson cards isn't running. Your library and your reviews still work.";

@@ -36,6 +36,6 @@ export async function saveSelfMasterySettingsCore(
     .eq("user_id", userId)
     .select("user_id");
   if (error) throw error;
-  if (!data || data.length === 0) throw new Error("Your Self-Mastery settings were not saved: this account has no settings row and one could not be created.");
+  if (!data || data.length === 0) throw new Error("Your settings were not saved: this account has no settings row and one could not be created.");
   return { dailyNewLimit: input.dailyNewLimit, sessionTargetMinutes: input.sessionTargetMinutes };
 }

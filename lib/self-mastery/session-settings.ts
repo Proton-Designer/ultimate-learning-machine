@@ -20,7 +20,7 @@ const isWhole = (n: unknown, min: number, max: number): boolean => typeof n === 
 
 /** A readable refusal, or null when both values are acceptable. */
 export function validateSelfMasterySettings(input: SelfMasterySessionSettings): string | null {
-  if (!input || typeof input !== "object") return "Self-Mastery settings are missing.";
+  if (!input || typeof input !== "object") return "Settings are missing.";
   if (!isWhole(input.dailyNewLimit, MIN_DAILY_NEW_LIMIT, MAX_DAILY_NEW_LIMIT)) {
     return `New cards per day must be a whole number from ${MIN_DAILY_NEW_LIMIT} to ${MAX_DAILY_NEW_LIMIT}.`;
   }

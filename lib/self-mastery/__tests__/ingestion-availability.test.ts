@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 /**
- * S6, 2026-09-14. Proves the gate this file's own header argues for: a
+ * Proves the gate this file's own header argues for: a
  * credential (a secret being set) must never satisfy `isIngestionAvailable`
  * on its own — only a RECENT heartbeat write does. See
  * ingestion-availability.ts's header for the full argument this encodes.
@@ -65,7 +65,7 @@ describe("isIngestionAvailable", () => {
     expect(await isIngestionAvailable()).toBe(true);
   });
 
-  // The driver now polls every minute only while a job is open; when idle it pings every 10 minutes. A heartbeat
+  // The driver now polls every minute only while a job is open; when idle it pings every 10 minutes (the timer in the schema migration). A heartbeat
   // up to ~two pings old is therefore a LIVE driver, not a dead one.
   it("is still true for a heartbeat 12 minutes old (an idle driver pings every 10 minutes)", async () => {
     const { createServiceRoleClient } = await import("@/lib/supabase/service-role");
@@ -113,5 +113,14 @@ describe("recordIngestionDriverHeartbeat", () => {
     const { recordIngestionDriverHeartbeat } = await import("../ingestion-availability");
     await expect(recordIngestionDriverHeartbeat(supabase)).resolves.toBe(false);
     errorSpy.mockRestore();
+  });
+});
+
+describe("INGESTION_UNAVAILABLE_MESSAGE", () => {
+  it("says what is unavailable and what still works, without mentioning a starter deck or another app", async () => {
+    const { INGESTION_UNAVAILABLE_MESSAGE } = await import("../ingestion-availability");
+    expect(INGESTION_UNAVAILABLE_MESSAGE).toMatch(/adding books isn't available/i);
+    expect(INGESTION_UNAVAILABLE_MESSAGE).toMatch(/library and your reviews still work/i);
+    expect(INGESTION_UNAVAILABLE_MESSAGE).not.toMatch(/starter deck|self-mastery|life ?os/i);
   });
 });

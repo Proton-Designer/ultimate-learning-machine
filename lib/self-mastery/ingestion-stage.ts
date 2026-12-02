@@ -78,7 +78,7 @@ export function looksUnclaimed(stage: IngestStage, createdAt: Date, now: Date): 
  * anything happened to this job" answer, not a proxy for it.
  *
  * `null` in (no ingestion_jobs row at all — a book that predates the
- * ingestion pipeline, e.g. a seeded starter deck) reads as "not stalled":
+ * ingestion pipeline) reads as "not stalled":
  * there is nothing to have stalled.
  */
 export function looksStalled(stage: IngestStage, jobUpdatedAt: Date | null, now: Date): boolean {
