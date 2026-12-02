@@ -4,8 +4,10 @@ import { PageHeader } from "@/components/shell/page-header";
 import { ApiKeySettings } from "@/components/settings/api-key-settings";
 import { ReviewSettings } from "@/components/settings/review-settings";
 import { DeleteAccount } from "@/components/settings/delete-account";
+import { NotificationSettings } from "@/components/settings/notification-settings";
 import { getApiKeyStatuses } from "@/app/(app)/settings/api-key-actions";
 import { getReviewSettings } from "@/app/(app)/settings/review-settings-actions";
+import { getNotificationState } from "@/app/(app)/settings/notification-actions";
 import { PROVIDERS, PROVIDER_IDS } from "@/lib/ai/providers";
 import { isKeyStorageConfigured } from "@/lib/ai/encryption";
 
@@ -22,10 +24,10 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-/** Account, AI keys and review options. Every section reads only the signed-in person's own data. */
+/** Account, review options, notifications and AI keys. Every section reads only the signed-in person's own data. */
 export default async function SettingsPage() {
   const user = await requirePageUser();
-  const [keyStatuses, reviewSettings] = await Promise.all([getApiKeyStatuses(), getReviewSettings()]);
+  const [keyStatuses, reviewSettings, notificationState] = await Promise.all([getApiKeyStatuses(), getReviewSettings(), getNotificationState()]);
   const providers = PROVIDER_IDS.map((id) => ({ id, label: PROVIDERS[id].label, consoleUrl: PROVIDERS[id].consoleUrl, unlocks: PROVIDERS[id].unlocks }));
 
   return (
@@ -36,6 +38,9 @@ export default async function SettingsPage() {
       </Section>
       <Section id="review-heading" title="Review">
         <ReviewSettings initial={reviewSettings} />
+      </Section>
+      <Section id="notifications-heading" title="Notifications">
+        <NotificationSettings initial={notificationState} />
       </Section>
       <Section id="keys-heading" title="AI keys">
         <ApiKeySettings providers={providers} initialStatuses={keyStatuses} storageConfigured={isKeyStorageConfigured()} />

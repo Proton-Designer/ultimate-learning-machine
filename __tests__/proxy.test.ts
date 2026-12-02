@@ -31,7 +31,7 @@ beforeEach(() => {
 describe("signed out", () => {
   beforeEach(signedOut);
 
-  it.each(["/home", "/reset-password", "/books/1", "/anything-else"])("redirects private page %s to /login", async (path) => {
+  it.each(["/home", "/reset-password", "/books/1", "/anything-else", "/settings", "/sw.js/x", "/a/sw.js"])("redirects private page %s to /login", async (path) => {
     const res = await proxy(req(path));
     expect(res.status).toBe(307);
     const to = new URL(res.headers.get("location")!);
@@ -153,6 +153,12 @@ describe("refreshed session cookies", () => {
 
 describe("matcher", () => {
   const pattern = new RegExp(`^${config.matcher[0]}$`);
+  it("lets the service worker script through by its exact path only (a signed-out browser can still check it for a new version)", () => {
+    expect(pattern.test("/sw.js")).toBe(false);
+    for (const p of ["/sw.js/x", "/sw.jsx", "/sw.js.map", "/a/sw.js", "/api/sw.js", "/settings", "/SW.js", "/sw", "/sw.js/"]) {
+      expect(pattern.test(p), p).toBe(true);
+    }
+  });
   it("covers pages and API routes", () => {
     for (const p of ["/", "/home", "/api/books", "/api/self-mastery/ingestion/step", "/auth/confirm"]) {
       expect(pattern.test(p)).toBe(true);

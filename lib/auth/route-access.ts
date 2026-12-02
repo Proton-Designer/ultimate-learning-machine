@@ -32,6 +32,7 @@ export const SESSION_CREATING_ROUTES: readonly string[] = ["/auth/confirm"];
 export const OPEN_STATUS_ROUTES: readonly string[] = ["/api/health"];
 export const SECRET_GUARDED_ROUTES: Readonly<Record<string, RegExp>> = {
   "/api/self-mastery/ingestion/step": /\brequireIngestionSecret\s*\(/,
+  "/api/notifications/due": /\brequireCronSecret\s*\(/,
 };
 export const OAUTH_ROUTES: readonly string[] = [
   "/.well-known/oauth-authorization-server",

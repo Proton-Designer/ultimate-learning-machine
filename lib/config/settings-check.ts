@@ -6,7 +6,7 @@
  * command line script (scripts/check-settings.ts) can both load it without the rest of the app.
  */
 
-export type ProblemKind = "missing" | "has_spaces" | "too_short" | "not_a_web_address" | "not_a_whole_number" | "must_be_true_or_false" | "same_as_another" | "looks_like_a_placeholder";
+export type ProblemKind = "missing" | "has_spaces" | "too_short" | "not_a_web_address" | "not_a_whole_number" | "must_be_true_or_false" | "same_as_another" | "looks_like_a_placeholder" | "not_a_push_key" | "not_mailto_or_https";
 
 export interface SettingProblem {
   name: string;
@@ -25,6 +25,8 @@ export const PROBLEM_TEXT: Readonly<Record<ProblemKind, string>> = {
   must_be_true_or_false: "must be exactly true or false",
   same_as_another: "must not be the same as",
   looks_like_a_placeholder: "still looks like the example text from the template",
+  not_a_push_key: "does not look like a web push key (20 to 200 letters, digits, - or _)",
+  not_mailto_or_https: "must be a mailto: address or an https:// address",
 };
 
 export const KEY_MIN_LENGTH = 20;
@@ -37,11 +39,26 @@ const ANON_KEY = "NEXT_PUBLIC_SUPABASE_ANON_KEY";
 const SERVICE_KEY = "SUPABASE_SERVICE_ROLE_KEY";
 const ENCRYPTION_SECRET = "API_KEY_ENCRYPTION_SECRET";
 const INGESTION_SECRET = "SELF_MASTERY_INGESTION_SECRET";
+const VAPID_PUBLIC = "NEXT_PUBLIC_VAPID_PUBLIC_KEY";
+const VAPID_PRIVATE = "VAPID_PRIVATE_KEY";
+const VAPID_SUBJECT = "VAPID_SUBJECT";
+const CRON_SECRET = "CRON_SECRET";
 
 /** Names of the settings the app cannot run properly without. */
 export const REQUIRED_SETTINGS: readonly string[] = [URL_SETTING, ANON_KEY, SERVICE_KEY, ENCRYPTION_SECRET, INGESTION_SECRET];
 /** Names of settings that may be left out, but must be well formed when present. */
-export const OPTIONAL_SETTINGS: readonly string[] = ["BOOK_MAX_UPLOAD_BYTES", "SELF_MASTERY_INGESTION_CONCURRENCY", "SELF_MASTERY_GC_BOOK_PDF"];
+export const OPTIONAL_SETTINGS: readonly string[] = [
+  "BOOK_MAX_UPLOAD_BYTES",
+  "SELF_MASTERY_INGESTION_CONCURRENCY",
+  "SELF_MASTERY_GC_BOOK_PDF",
+  VAPID_PUBLIC,
+  VAPID_PRIVATE,
+  VAPID_SUBJECT,
+  CRON_SECRET,
+];
+/** The three web push (VAPID) settings: all set or all empty. Same shape rules as lib/notifications/vapid.ts. */
+export const VAPID_SETTINGS: readonly string[] = [VAPID_PUBLIC, VAPID_PRIVATE, VAPID_SUBJECT];
+const PUSH_KEY_SHAPE = /^[A-Za-z0-9_-]{20,200}$/;
 
 // Words that show a value was copied from the template and never replaced. Compared with the whole value, lower-cased.
 const PLACEHOLDERS = new Set(["changeme", "change-me", "change_me", "replace-me", "replace_me", "your-key-here", "your_key_here", "xxx", "todo", "secret", "password"]);
@@ -89,6 +106,28 @@ function checkOptionalBool(env: Env, name: string): SettingProblem | null {
   return null;
 }
 
+/**
+ * The web push settings go together. All three empty or missing = push is off, no problem. Any one set = the other two must be set,
+ * the two keys must have the shape of a push key and differ from each other, the subject must be a mailto: or https:// address.
+ */
+function checkVapid(env: Env): SettingProblem[] {
+  if (VAPID_SETTINGS.every((n) => present(env, n) === null)) return [];
+  const problems: SettingProblem[] = [];
+  for (const name of VAPID_SETTINGS) {
+    const v = present(env, name);
+    if (v === null) problems.push({ name, kind: "missing" });
+    else if (/\s/.test(v)) problems.push({ name, kind: "has_spaces" });
+    else if ((name === VAPID_PUBLIC || name === VAPID_PRIVATE) && !PUSH_KEY_SHAPE.test(v)) problems.push({ name, kind: "not_a_push_key" });
+    else if (name === VAPID_SUBJECT && !/^mailto:[^\s@]+@[^\s@]+$/.test(v) && !/^https:\/\/[^\s]+$/.test(v)) problems.push({ name, kind: "not_mailto_or_https" });
+  }
+  return problems;
+}
+
+/** CRON_SECRET guards the "cards are due" timer. Left out (or empty) = the timer call is refused; set = it must be a real secret. */
+function checkCronSecret(env: Env): SettingProblem | null {
+  return present(env, CRON_SECRET) === null ? null : checkText(env, CRON_SECRET, SECRET_MIN_LENGTH);
+}
+
 /** Looks at every setting. Pure: no reading of files, no printing, no changing the input. */
 export function checkSettings(env: Env): SettingProblem[] {
   const problems: SettingProblem[] = [];
@@ -101,15 +140,20 @@ export function checkSettings(env: Env): SettingProblem[] {
   add(checkText(env, SERVICE_KEY, KEY_MIN_LENGTH));
   add(checkText(env, ENCRYPTION_SECRET, SECRET_MIN_LENGTH));
   add(checkText(env, INGESTION_SECRET, SECRET_MIN_LENGTH));
+  add(checkCronSecret(env));
+  problems.push(...checkVapid(env));
 
   // Two settings that must be different values, judged only when both are otherwise fine.
   const bad = new Set(problems.map((p) => p.name));
   const pairs: [string, string][] = [
     [SERVICE_KEY, ANON_KEY],
     [INGESTION_SECRET, ENCRYPTION_SECRET],
+    [CRON_SECRET, INGESTION_SECRET],
+    [CRON_SECRET, ENCRYPTION_SECRET],
+    [VAPID_PRIVATE, VAPID_PUBLIC],
   ];
   for (const [a, b] of pairs) {
-    if (!bad.has(a) && !bad.has(b) && env[a] === env[b]) problems.push({ name: a, kind: "same_as_another", other: b });
+    if (present(env, a) !== null && !bad.has(a) && !bad.has(b) && env[a] === env[b]) problems.push({ name: a, kind: "same_as_another", other: b });
   }
 
   add(checkOptionalNumber(env, "BOOK_MAX_UPLOAD_BYTES"));
