@@ -8,3 +8,8 @@ next-env.d.ts
 *.tsbuildinfo
 coverage/
 .DS_Store
+
+# the local stack (scripts/local-stack): state, logs and the made-up test people
+.local-stack*/
+# written into the project folder by `next dev` (Next 16); not ours
+AGENTS.md
