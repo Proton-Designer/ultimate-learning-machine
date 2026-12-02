@@ -14,7 +14,9 @@ import { SemanticSearchPanel } from "./semantic-search-panel";
 import { UploadBookDialog } from "@/components/upload/upload-book-dialog";
 import { ImportReaderDialog } from "@/components/reader/import-reader-dialog";
 import { ReadButton } from "./read-button";
+import { WeeklyRecapCard } from "./weekly-recap-card";
 import { getSelfMasteryLibrary } from "@/lib/self-mastery/get-library";
+import { getWeeklyRecapForCaller } from "@/lib/self-mastery/get-weekly-recap";
 import { INGESTION_UNAVAILABLE_MESSAGE, isIngestionAvailable } from "@/lib/self-mastery/ingestion-availability";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
 import { getDueSummary } from "@/app/(app)/personal/self-mastery-session-actions";
@@ -38,13 +40,14 @@ function statusLine(book: LibraryBook, now: Date): string {
  * The library: every book with its state, the review entry card, and rename / delete / retry on each book.
  * "Add a book" sits next to the title and in the empty library; while book processing is not running it is replaced by a plain
  * message (a button that fails is worse than none). Search and "Explain it back" sit above the grid. A book that can be opened in the reader has a Read / Continue button; "Import to read" (file, pasted text, link) sits beside
- * "Add a book" and needs no processing service. Slot left for a later card: weekly recap above the grid (notifications card).
+ * "Add a book" and needs no processing service. Above the grid: last week's recap (worked out from the person's own reviews; see weekly-recap.ts).
  */
 export async function SelfMasteryLibrary() {
   const books = await getSelfMasteryLibrary();
   const dueSummary = await getDueSummary();
   const now = new Date();
   const canAddBooks = await isIngestionAvailable();
+  const recap = books.length > 0 ? await getWeeklyRecapForCaller() : null;
 
   return (
     <PageContainer>
@@ -69,6 +72,8 @@ export async function SelfMasteryLibrary() {
       <SessionEntryCard dueSummary={dueSummary} />
 
       {books.length > 0 ? <SemanticSearchPanel /> : null}
+
+      {books.length > 0 ? <WeeklyRecapCard recap={recap} /> : null}
 
       {books.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="library-empty">

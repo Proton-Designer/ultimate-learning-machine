@@ -5,6 +5,7 @@ import type { LibraryBook } from "@/lib/self-mastery/types";
 const getLibrary = vi.fn();
 const getDueSummary = vi.fn();
 const ingestionAvailable = vi.fn();
+const getRecap = vi.fn();
 vi.mock("@/lib/self-mastery/ingestion-availability", () => ({
   isIngestionAvailable: () => ingestionAvailable(),
   INGESTION_UNAVAILABLE_MESSAGE: "Adding books isn't available right now: the service that turns a book into lesson cards isn't running. Your library and your reviews still work.",
@@ -13,6 +14,7 @@ vi.mock("@/components/upload/upload-book-dialog", () => ({
   UploadBookDialog: () => <button type="button" data-testid="add-book-trigger">Add a book</button>,
 }));
 vi.mock("@/lib/self-mastery/get-library", () => ({ getSelfMasteryLibrary: () => getLibrary() }));
+vi.mock("@/lib/self-mastery/get-weekly-recap", () => ({ getWeeklyRecapForCaller: () => getRecap() }));
 vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({ getDueSummary: () => getDueSummary() }));
 vi.mock("@/app/(app)/library/book-actions", () => ({ renameBook: vi.fn(), deleteBook: vi.fn() }));
 vi.mock("@/app/(app)/personal/self-mastery-actions", () => ({ retryBookIngestion: vi.fn() }));
@@ -38,6 +40,8 @@ beforeEach(() => {
   getDueSummary.mockReset();
   ingestionAvailable.mockReset();
   ingestionAvailable.mockResolvedValue(true);
+  getRecap.mockReset();
+  getRecap.mockResolvedValue({ kind: "too_little", weekStart: "2026-11-22", weekEnd: "2026-11-28", reviews: 0, daysStudied: 0, needed: 10 });
 });
 
 describe("SelfMasteryLibrary", () => {
@@ -183,5 +187,33 @@ describe("SelfMasteryLibrary", () => {
       expect(links[1]).toHaveAttribute("href", "/read/33333333-3333-4333-8333-333333333333");
       expect(links[1]).toHaveTextContent("Continue · 42%");
     });
+  });
+
+  it("the weekly recap sits above the grid of books", async () => {
+    getLibrary.mockResolvedValue([book({})]);
+    getDueSummary.mockResolvedValue(summary);
+    render(await SelfMasteryLibrary());
+    const recap = screen.getByTestId("weekly-recap-card");
+    const list = screen.getByRole("list", { name: "Books" });
+    expect(recap.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(recap).toHaveTextContent("Last week");
+  });
+
+  it("an empty library has no recap (and the recap is not even asked for)", async () => {
+    getLibrary.mockResolvedValue([]);
+    getDueSummary.mockResolvedValue({ ...summary, hasBooks: false });
+    render(await SelfMasteryLibrary());
+    expect(screen.queryByTestId("weekly-recap-card")).toBeNull();
+    expect(getRecap).not.toHaveBeenCalled();
+  });
+
+  it("when the recap could not be worked out the page still opens and says so, with no numbers", async () => {
+    getLibrary.mockResolvedValue([book({})]);
+    getDueSummary.mockResolvedValue(summary);
+    getRecap.mockResolvedValue(null);
+    render(await SelfMasteryLibrary());
+    expect(screen.getByTestId("weekly-recap-card")).toHaveTextContent("isn't available right now");
+    expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
+    expect(screen.getByTestId("weekly-recap-card").textContent).not.toMatch(/\d/);
   });
 });
