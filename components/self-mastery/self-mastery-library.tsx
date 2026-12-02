@@ -10,6 +10,7 @@ import { RetryBookButton } from "./retry-book-button";
 import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
 import { SessionEntryCard } from "./session/session-entry-card";
 import { TeachBackPanel } from "./teach-back-panel";
+import { SemanticSearchPanel } from "./semantic-search-panel";
 import { getSelfMasteryLibrary } from "@/lib/self-mastery/get-library";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
 import { getDueSummary } from "@/app/(app)/personal/self-mastery-session-actions";
@@ -46,6 +47,8 @@ export async function SelfMasteryLibrary() {
       <PageHeader title="Library" description="Your books and what you remember from them." />
 
       <SessionEntryCard dueSummary={dueSummary} />
+
+      {books.length > 0 ? <SemanticSearchPanel /> : null}
 
       {books.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="library-empty">

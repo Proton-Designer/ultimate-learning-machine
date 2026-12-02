@@ -8,6 +8,7 @@ vi.mock("@/lib/self-mastery/get-library", () => ({ getSelfMasteryLibrary: () => 
 vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({ getDueSummary: () => getDueSummary() }));
 vi.mock("@/app/(app)/library/book-actions", () => ({ renameBook: vi.fn(), deleteBook: vi.fn() }));
 vi.mock("@/app/(app)/personal/self-mastery-actions", () => ({ retryBookIngestion: vi.fn() }));
+vi.mock("@/app/(app)/library/search-actions", () => ({ searchMyLibrary: vi.fn() }));
 vi.mock("@/app/(app)/personal/teach-back-actions", () => ({ getTeachableLessons: vi.fn(), submitTeachBack: vi.fn(), getLessonFeedbackState: vi.fn(), markLessonFeedbackSeen: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), usePathname: () => "/library" }));
 vi.mock("../session/retrieval-session-overlay", () => ({ RetrievalSessionOverlay: () => null }));
@@ -91,5 +92,17 @@ describe("SelfMasteryLibrary", () => {
     getDueSummary.mockResolvedValue(summary);
     render(await SelfMasteryLibrary());
     expect(screen.queryByRole("heading", { name: "Explain it back" })).not.toBeInTheDocument();
+  });
+
+  it("offers search once there is a book, and not on an empty library", async () => {
+    getLibrary.mockResolvedValue([book({})]);
+    getDueSummary.mockResolvedValue(summary);
+    const { unmount } = render(await SelfMasteryLibrary());
+    expect(screen.getByRole("textbox", { name: "Search your library" })).toBeInTheDocument();
+    unmount();
+    getLibrary.mockResolvedValue([]);
+    getDueSummary.mockResolvedValue({ ...summary, hasBooks: false });
+    render(await SelfMasteryLibrary());
+    expect(screen.queryByRole("textbox", { name: "Search your library" })).not.toBeInTheDocument();
   });
 });
