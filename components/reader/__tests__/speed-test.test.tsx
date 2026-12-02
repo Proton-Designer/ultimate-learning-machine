@@ -75,6 +75,9 @@ describe("SpeedTest", () => {
     vi.useRealTimers();
     fireEvent.click(use);
     expect(await screen.findByRole("status")).toHaveTextContent(/Couldn't save/);
+    // The message can be on screen a moment before the button is enabled again (the save is still "pending" for one more tick); a click on a
+    // disabled button does nothing, so wait for the button to be usable before pressing again.
+    await waitFor(() => expect(use).toBeEnabled());
     fireEvent.click(use);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/Saved/));
   });

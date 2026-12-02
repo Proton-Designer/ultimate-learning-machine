@@ -103,6 +103,27 @@ M = {
  'kc_no_lock': [("  perform pg_advisory_xact_lock(hashtextextended('key_check:' || v_uid::text, 0));\n", ""),
                 ("  insert into public.key_check_attempts (user_id) values (v_uid);\n  return jsonb_build_object('allowed', true);", "  perform pg_sleep(0.3);\n  insert into public.key_check_attempts (user_id) values (v_uid);\n  return jsonb_build_object('allowed', true);")],
  'kc_rls_off': ("alter table public.key_check_attempts enable row level security;", "alter table public.key_check_attempts disable row level security;"),
+ # --- third migration (20261202000200_due_card_timer.sql): names start with dt_; the mistake is planted in THAT file
+ 'dt_timer_renamed': ("select cron.schedule(\n  'ulm-due-cards-every-15min',", "select cron.schedule(\n  'ulm-due-cards-renamed',"),
+ 'dt_every_minute': ("'*/15 * * * *',", "'* * * * *',"),
+ 'dt_wrong_path': ("|| '/api/notifications/due',", "|| '/api/notifications/other',"),
+ 'dt_no_secret_check': ("  and exists (select 1 from vault.decrypted_secrets where name = 'cron_secret')\n", ""),
+ 'dt_no_address_check': ("where exists (select 1 from vault.decrypted_secrets where name = 'app_url')\n  and exists", "where true\n  and exists"),
+ 'dt_runs_with_nobody_subscribed': ("\n  and exists (select 1 from public.push_subscriptions);$cmd$);", ";$cmd$);"),
+ 'dt_hard_coded_address': ("url := (select decrypted_secret from vault.decrypted_secrets where name = 'app_url') || '/api/notifications/due',", "url := 'https://ulm.example.com/api/notifications/due',"),
+ # the device limit (trigger in the third migration): each mistake must fail the SQL tests (5g f to k) or scripts/device-limit-parallel.sh
+ 'dt_dev_limit_11': ("  v_max constant integer := 10;\nbegin\n  if new.user_id is null", "  v_max constant integer := 11;\nbegin\n  if new.user_id is null"),
+ 'dt_dev_limit_never': (">= v_max then\n    raise exception 'at most", ">= v_max + 1000 then\n    raise exception 'at most"),
+ 'dt_dev_counts_everyone': ("from public.push_subscriptions where user_id = new.user_id) >= v_max", "from public.push_subscriptions) >= v_max"),
+ 'dt_dev_insert_not_guarded': ("before insert or update of user_id on public.push_subscriptions", "before update of user_id on public.push_subscriptions"),
+ 'dt_dev_move_not_guarded': ("before insert or update of user_id on public.push_subscriptions", "before insert on public.push_subscriptions"),
+ 'dt_dev_wrong_code': ("using errcode = '53400'", "using errcode = 'P0001'"),
+ 'dt_dev_callable_by_anon': ("revoke all on function public.push_subscriptions_device_limit() from public, anon, authenticated, service_role;", "revoke all on function public.push_subscriptions_device_limit() from public;\ngrant execute on function public.push_subscriptions_device_limit() to anon;"),
+ 'dt_dev_refresh_counted': ("  if tg_op = 'UPDATE' and old.user_id is not distinct from new.user_id then\n    return new;  -- a refresh of the keys of a device the person already has\n  end if;\n", "  if false then\n    return new;\n  end if;\n"),
+ # the lock per person is removed and a pause sits between the count and the insert (which makes the race certain): two saves at once must then both be accepted, which scripts/device-limit-parallel.sh refuses
+ 'dt_dev_no_lock': [("  perform pg_advisory_xact_lock(hashtextextended('push_devices:' || new.user_id::text, 0));\n", ""),
+                    ("    raise exception 'at most % notification devices per person', v_max using errcode = '53400';\n  end if;\n  return new;", "    raise exception 'at most % notification devices per person', v_max using errcode = '53400';\n  end if;\n  perform pg_sleep(0.3);\n  return new;")],
+ 'dt_no_bearer': ("'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')),", "'X-Other', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')),"),
 }
 # The ONLY mutations allowed to be refused while the file is being applied (setup), with the exact error each must give.
 # Any other setup error is a problem with the test run, not a caught mistake.

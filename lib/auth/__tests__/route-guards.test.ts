@@ -283,11 +283,12 @@ describe("the files allowed to use the RLS-bypassing client are named one by one
   it("is the route file of each secret-guarded path plus the three connector sign-in routes, and nothing else", () => {
     expect(SERVICE_ROLE_ROUTE_FILES).toEqual([
       "app/api/self-mastery/ingestion/step/route.ts",
+      "app/api/notifications/due/route.ts",
       "app/api/mcp/oauth/register/route.ts",
       "app/api/mcp/oauth/token/route.ts",
       "app/api/mcp/oauth/authorize/route.ts",
     ]);
-    expect(SERVICE_ROLE_ROUTE_FILES.slice(0, 1)).toEqual(Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`));
+    expect(SERVICE_ROLE_ROUTE_FILES.slice(0, 2)).toEqual(Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`));
   });
 });
 

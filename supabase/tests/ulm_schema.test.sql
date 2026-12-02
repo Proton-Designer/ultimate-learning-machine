@@ -837,6 +837,108 @@ begin
   end loop;
 end $$;
 
+\echo == 5g. the "cards are due" timer (third migration, 20261202000200_due_card_timer.sql)
+-- It exists, hard-codes no address or secret, calls /api/notifications/due, and posts only when the vault has app_url + cron_secret AND somebody has a device.
+do $$
+declare c text; n int; before_n bigint; after_n bigint;
+begin
+  select count(*) into n from cron.job where jobname = 'ulm-due-cards-every-15min' and schedule = '*/15 * * * *';
+  if n <> 1 then raise exception 'due-card timer missing or not every 15 minutes'; end if;
+  select command into c from cron.job where jobname = 'ulm-due-cards-every-15min';
+  if c not like '%/api/notifications/due%' then raise exception 'due-card timer does not call /api/notifications/due'; end if;
+  if c like '%http://%' or c like '%https://%' then raise exception 'due-card timer hard-codes an address'; end if;
+  if c not like '%''cron_secret''%' or c not like '%''app_url''%' then raise exception 'due-card timer does not read both vault secrets'; end if;
+  if c not like '%Bearer%' then raise exception 'due-card timer sends no bearer secret'; end if;
+  -- (a) nothing configured: nothing posted
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into before_n;
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <> before_n then raise exception 'due-card timer posted with no secrets configured'; end if;
+  -- (b) both secrets but nobody has a device: nothing posted
+  perform vault.create_secret('http://127.0.0.1:1', 'app_url');
+  perform vault.create_secret('test-only-cron-secret', 'cron_secret');
+  delete from public.push_subscriptions;
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <> before_n then raise exception 'due-card timer posted with nobody subscribed'; end if;
+  -- (c) only the app address, no cron secret: nothing posted even with a device
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values ('aaaaaaaa-0000-0000-0000-00000000000a', 'https://push.example.net/timer-test', repeat('B', 87), repeat('a', 22));
+  delete from vault.secrets where name = 'cron_secret';
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <> before_n then raise exception 'due-card timer posted without the cron secret'; end if;
+  -- (d) both secrets and a device: one post
+  perform vault.create_secret('test-only-cron-secret', 'cron_secret');
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <= before_n then raise exception 'due-card timer did not post with both secrets and a device'; end if;
+  -- (e) the cron secret and a device but no app address: nothing posted (and no error)
+  delete from vault.secrets where name = 'app_url';
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into before_n;
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <> before_n then raise exception 'due-card timer posted without the app address'; end if;
+  delete from vault.secrets where name in ('app_url', 'cron_secret');
+  delete from public.push_subscriptions where endpoint = 'https://push.example.net/timer-test';
+end $$;
+
+-- 5g (f to j): at most 10 notification devices per person, a DATABASE rule (trigger push_subscriptions_device_limit in the third migration).
+-- (Two saves at the same moment are checked by scripts/device-limit-parallel.sh: one session cannot show a race.)
+do $$
+declare
+  a constant uuid := 'aaaaaaaa-0000-0000-0000-00000000000a';
+  b constant uuid := 'bbbbbbbb-0000-0000-0000-00000000000b';
+  i int; n bigint; m bigint;
+begin
+  delete from public.push_subscriptions where user_id in (a, b);
+  -- (f) ten devices fit; the eleventh is refused with the limit error (sqlstate 53400), and nothing is stored for it
+  for i in 1..10 loop
+    insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values (a, 'https://push.example.net/cap-' || i, repeat('B', 87), repeat('a', 22));
+  end loop;
+  begin
+    insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values (a, 'https://push.example.net/cap-11', repeat('B', 87), repeat('a', 22));
+    raise exception 'an eleventh device of one person was accepted';
+  exception when sqlstate '53400' then null;
+  end;
+  select count(*) into n from public.push_subscriptions where user_id = a;
+  if n <> 10 then raise exception 'person A has % devices after the refused eleventh (wanted 10)', n; end if;
+  -- (g) the limit is per person: someone else can still add a device
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values (b, 'https://push.example.net/cap-b-1', repeat('B', 87), repeat('a', 22));
+  -- (h) a device the person already has can refresh its keys while they are at the limit (also when the update names the owner column, which fires the trigger)
+  update public.push_subscriptions set user_id = a, p256dh = repeat('C', 87), auth_key = repeat('d', 22) where user_id = a and endpoint = 'https://push.example.net/cap-1';
+  get diagnostics m = row_count;
+  if m <> 1 then raise exception 'refreshing the keys of an existing device at the limit changed % rows (wanted 1)', m; end if;
+  -- (i) a device cannot be handed over to a person who is already at the limit
+  begin
+    update public.push_subscriptions set user_id = a where endpoint = 'https://push.example.net/cap-b-1';
+    raise exception 'a device was moved to a person who is at the limit';
+  exception when sqlstate '53400' then null;
+  end;
+  -- (j) turning a device off frees a place
+  delete from public.push_subscriptions where user_id = a and endpoint = 'https://push.example.net/cap-10';
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values (a, 'https://push.example.net/cap-11', repeat('B', 87), repeat('a', 22));
+  -- the trigger function is closed to every role (a trigger needs no caller)
+  if has_function_privilege('anon', 'public.push_subscriptions_device_limit()', 'execute')
+     or has_function_privilege('authenticated', 'public.push_subscriptions_device_limit()', 'execute')
+     or has_function_privilege('service_role', 'public.push_subscriptions_device_limit()', 'execute') then
+    raise exception 'push_subscriptions_device_limit() can be called by a client role';
+  end if;
+  delete from public.push_subscriptions where endpoint like 'https://push.example.net/cap-%';
+end $$;
+-- (k) the same limit holds for a signed-in person through row security: the error is the limit's, not a permission error
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare i int;
+begin
+  for i in 1..10 loop
+    insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.example.net/cap-' || i, repeat('B', 87), repeat('a', 22));
+  end loop;
+  perform ulm_test.expect_err($q$insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.example.net/cap-11', repeat('B', 87), repeat('a', 22))$q$, '53400');
+end $$;
+rollback;
+
 \echo == 6. user B sees and changes nothing of user A (every table)
 begin;
 set local role authenticated;
