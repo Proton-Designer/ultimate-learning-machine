@@ -63,7 +63,7 @@ describe("provider registry", () => {
     expect(PROVIDERS.deepseek.reasoningModel).toBe(true);
     expect(PROVIDERS.deepseek.consoleUrl).toBe("https://platform.deepseek.com/api_keys");
     expect(PROVIDERS.deepseek.keyPrefix).toBe("sk-");
-    expect(PROVIDERS.deepseek.unlocks).toBe("Written feedback on your typed answers during a retrieval session.");
+    expect(PROVIDERS.deepseek.unlocks).toBe("Written feedback on your typed answers during a review session.");
     // wireProtocol is the ONE new field -- confirming it's additive, not a replacement.
     expect(PROVIDERS.deepseek.wireProtocol).toBe("openai-compatible");
   });

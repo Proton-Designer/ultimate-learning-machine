@@ -824,6 +824,9 @@ isOneToOne: false
 "confirm_storage_deleted":
 { Args: { "p_storage_path": string }; Returns: undefined
                            },
+"consume_key_check":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "consume_agent_job":
 { Args: { "p_id": string }; Returns: number
                            },

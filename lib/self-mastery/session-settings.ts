@@ -1,17 +1,17 @@
 import { MAX_SESSION_MINUTES as QUEUE_MAX_SESSION_MINUTES } from "./session/queue-limits";
 
-// The two Self-Mastery session knobs on user_settings: how many brand-new cards a day may start, and how long a
+// The two review-session knobs on user_settings: how many brand-new cards a day may start, and how long a
 // session is meant to run. Pure and client-safe so the Settings editor, the server action and the core share one
 // definition of the rules.
 
-export const DEFAULT_DAILY_NEW_LIMIT = 5; // column default (066)
+export const DEFAULT_DAILY_NEW_LIMIT = 5; // the column default
 export const MIN_DAILY_NEW_LIMIT = 0;
 export const MAX_DAILY_NEW_LIMIT = 50; // user_settings_daily_new_limit_check
 
-export const DEFAULT_SESSION_MINUTES = 8; // column default (066)
+export const DEFAULT_SESSION_MINUTES = 8; // the column default
 export const MIN_SESSION_MINUTES = 5;
 // No CHECK on session_target_minutes in the database, so this range is enforced only here. The top is the session
-// ceiling buildSession already applies under exam intensity, so a longer target would never be honoured anyway.
+// ceiling buildSession applies, so a longer target would never be honoured anyway.
 export const MAX_SESSION_MINUTES = QUEUE_MAX_SESSION_MINUTES;
 
 export type SelfMasterySessionSettings = { dailyNewLimit: number; sessionTargetMinutes: number };

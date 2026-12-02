@@ -12,6 +12,10 @@ const redirect = vi.fn((to: string) => {
 vi.mock("@/lib/supabase/auth", () => ({ requirePageUser: () => requirePageUser(), getAuthedUser: vi.fn(), getProfile: vi.fn() }));
 vi.mock("next/navigation", () => ({ notFound: () => notFound(), redirect: (to: string) => redirect(to), useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/review" }));
 vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({ getDueSummary: () => getDueSummary() }));
+const getApiKeyStatuses = vi.fn();
+const getReviewSettings = vi.fn();
+vi.mock("@/app/(app)/settings/api-key-actions", () => ({ getApiKeyStatuses: () => getApiKeyStatuses(), saveApiKey: vi.fn(), removeApiKey: vi.fn(), testStoredKey: vi.fn() }));
+vi.mock("@/app/(app)/settings/review-settings-actions", () => ({ getReviewSettings: () => getReviewSettings(), saveReviewSettings: vi.fn() }));
 vi.mock("@/components/self-mastery/session/retrieval-session-overlay", () => ({ RetrievalSessionOverlay: () => null }));
 vi.mock("@/components/self-mastery/self-mastery-library", () => ({ SelfMasteryLibrary: () => <p>LIBRARY</p> }));
 vi.mock("@/components/self-mastery/book-detail-view", () => ({ BookDetailView: ({ bookId, libraryHref }: { bookId: string; libraryHref: string }) => <p>BOOK {bookId} {libraryHref}</p> }));
@@ -20,8 +24,10 @@ const BOOK = "0b1e8f6e-0000-4000-8000-000000000000";
 const summary = { dueCount: 3, newCount: 0, sessionDueCount: 3, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 2, hasBooks: true };
 
 beforeEach(() => {
-  for (const m of [requirePageUser, getDueSummary, notFound, redirect]) m.mockClear();
+  for (const m of [requirePageUser, getDueSummary, notFound, redirect, getApiKeyStatuses, getReviewSettings]) m.mockClear();
   requirePageUser.mockResolvedValue({ id: "u1", email: "reader@example.com" });
+  getApiKeyStatuses.mockResolvedValue([]);
+  getReviewSettings.mockResolvedValue({ dailyNewLimit: 5, sessionTargetMinutes: 8 });
 });
 
 describe("every private page checks the session first and acts on the result", () => {
@@ -38,6 +44,8 @@ describe("every private page checks the session first and acts on the result", (
     await expect(Settings()).rejects.toThrow("/login");
     await expect(Home()).rejects.toThrow("/login");
     expect(getDueSummary).not.toHaveBeenCalled();
+    expect(getApiKeyStatuses).not.toHaveBeenCalled();
+    expect(getReviewSettings).not.toHaveBeenCalled();
   });
 });
 
@@ -85,10 +93,24 @@ describe("pages", () => {
     expect(screen.getByTestId("review-empty")).toBeInTheDocument();
   });
 
-  it("settings is a plain page that shows whose account it is", async () => {
+  it("settings shows whose account it is, the review options and the AI keys, each from the signed-in person's own data", async () => {
+    getApiKeyStatuses.mockResolvedValue([{ provider: "deepseek", last4: "9876", label: null, addedAt: "2026-12-01T00:00:00Z" }]);
+    getReviewSettings.mockResolvedValue({ dailyNewLimit: 12, sessionTargetMinutes: 15 });
     const { default: Settings } = await import("../settings/page");
     render(await Settings());
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(screen.getByText("reader@example.com")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Review" })).toBeInTheDocument();
+    expect((screen.getByLabelText("New cards per day") as HTMLInputElement).value).toBe("12");
+    expect(screen.getByRole("heading", { name: "AI keys" })).toBeInTheDocument();
+    expect(screen.getByText(/connected · ····9876/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/lifeos|life os|self-mastery/i);
+  });
+
+  it("settings still renders with no key stored: every provider is offered, none connected", async () => {
+    const { default: Settings } = await import("../settings/page");
+    render(await Settings());
+    expect(screen.getAllByText("not connected").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/connected ·/)).not.toBeInTheDocument();
   });
 });
