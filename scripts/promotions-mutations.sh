@@ -50,8 +50,8 @@ plant unit lesson_not_the_callers "$AC" '    .eq("id", input.lessonId)
     .eq("user_id", userId)' '    .eq("id", input.lessonId)'
 plant unit verdict_promotion_not_the_callers "$AC" '    .eq("id", input.promotionId)
     .eq("user_id", userId)' '    .eq("id", input.promotionId)'
-plant unit abandoned_without_reason "$AC" 'if (input.verdict === "abandoned" && !reason) throw new Error(NO_REASON_MESSAGE);' ""
-plant unit answered_twice_allowed "$AC" "if (promotion.retired_at) throw new Error(ALREADY_ANSWERED);" ""
+plant unit abandoned_without_reason "$AC" 'if (input.verdict === "abandoned" && !reason) throw new PromotionMessage(NO_REASON_MESSAGE);' ""
+plant unit answered_twice_allowed "$AC" "if (promotion.retired_at) throw new PromotionMessage(ALREADY_ANSWERED);" ""
 plant unit database_text_shown "$AC" "      default:
         throw new PromotionMessage(GENERIC);" "      default:
         throw new PromotionMessage((error as { message: string }).message);"
