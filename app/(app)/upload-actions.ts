@@ -1,0 +1,242 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireUser } from "@/lib/supabase/auth";
+import { untypedFrom } from "@/lib/self-mastery/untyped-from";
+import { hasAgentConnector } from "@/lib/agent-jobs/core";
+import { routeAiRequest } from "@/lib/agent-jobs/route";
+import { NO_KEY_MESSAGE } from "@/lib/self-mastery/ingestion/failure-messages";
+import { lessonSourceKind, type LessonSourceKind } from "@/lib/self-mastery/ingestion/documents";
+import { isIngestionAvailable, INGESTION_UNAVAILABLE_MESSAGE } from "@/lib/self-mastery/ingestion-availability";
+import { hasUsableIngestionKey } from "@/lib/ai/gateway";
+import { BOOK_MAX_BYTES, BOOK_MAX_SIZE_MESSAGE } from "@/lib/self-mastery/book-upload-limits";
+import { readStoredObjectInfo } from "@/lib/self-mastery/stored-object";
+import {
+  ALL_SOURCE_EXTENSIONS,
+  LESSON_SOURCES,
+  UNSUPPORTED_BOOK_TYPE_MESSAGE,
+  GENERIC_UPLOAD_ERROR,
+  EMPTY_FILE_MESSAGE,
+  UPLOAD_NOT_FOUND_MESSAGE,
+  isAllowedStoredType,
+  mimeForExtension,
+  sourceKindForExtension,
+} from "@/lib/self-mastery/upload-sources";
+
+/**
+ * The three steps of adding a book. The server decides everything that matters; the browser only picks a file:
+ *   1. prepareBookUpload  - checks the title and the file NAME's extension, creates the book row, and chooses the storage path itself
+ *                           (<user id>/<book id>.<ext>, the book id is a random id from the database). Mints a signed upload address
+ *                           for exactly that path. Nothing about the path, size or type sent by the browser is trusted.
+ *   2. (the browser uploads straight to Storage, so the file never passes through a server action)
+ *   3. finalizeBookUpload - asks STORAGE what was really stored (size and content type, from the object's own metadata) and its first
+ *                           bytes; a file that is too big, the wrong type, empty or not what its extension says is removed together with
+ *                           its row. Only then is the book queued for processing.
+ * cancelBookUpload removes a half-done upload (file and row). Every action checks the session itself and acts as that person
+ * (their own database client; row-level security and the folder rules of the storage bucket apply).
+ */
+
+export interface UploadBookResult {
+  ok: true;
+  bookId: string;
+}
+export interface UploadBookError {
+  ok: false;
+  message: string;
+}
+export interface PrepareBookUploadResult {
+  ok: true;
+  bookId: string;
+  path: string;
+  token: string;
+  /** The Content-Type the browser must upload with (named by the server, never taken from the browser). */
+  contentType: string;
+}
+
+const BOOKS_BUCKET = "books";
+const NOT_A_VALID_FILE: Record<LessonSourceKind, string> = {
+  pdf: "That file isn't a valid PDF. Check it opens on your device, then try again.",
+  epub: "That file isn't a valid EPUB. Check it opens on your device, then try again.",
+  txt: "That file isn't readable text. Upload a plain text (TXT) file.",
+  md: "That file isn't readable text. Upload a Markdown (MD) file.",
+};
+
+/**
+ * Reads the first bytes of the stored object (a ranged GET on a short-lived signed URL) and checks they match what the extension
+ * claims: %PDF, a zip (EPUB), or text with no NUL bytes. If the bytes cannot be fetched at all this says "fine": the worker's own
+ * chunking stage checks the file again and fails the book with a specific message, so an unavailable sniff must not block a good upload.
+ */
+async function storedBytesMatch(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], path: string, kind: LessonSourceKind): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.storage.from(BOOKS_BUCKET).createSignedUrl(path, 60);
+    if (error || !data?.signedUrl) return true;
+    const res = await fetch(data.signedUrl, { headers: { Range: "bytes=0-4095" } });
+    if (!res.ok) return true;
+    const head = new Uint8Array(await res.arrayBuffer()).subarray(0, 4096);
+    if (head.length === 0) return false;
+    if (kind === "pdf") return head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46;
+    if (kind === "epub") return head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
+    return !head.includes(0);
+  } catch {
+    return true;
+  }
+}
+
+export async function prepareBookUpload(
+  title: string,
+  author: string,
+  ingestionMode: "standard" | "batch",
+  fileSizeBytes: number,
+  /** The picked file's NAME; only its extension is used (to choose the stored extension and content type). */
+  filename: string,
+): Promise<PrepareBookUploadResult | UploadBookError> {
+  const { supabase, userId } = await requireUser();
+
+  const sourceKind = lessonSourceKind(filename);
+  if (!sourceKind) return { ok: false, message: UNSUPPORTED_BOOK_TYPE_MESSAGE };
+  const sourceExt = LESSON_SOURCES[sourceKind].ext;
+
+  // Refuse on the SERVER, not only by hiding the button: with nothing consuming the queue, a successful upload would strand the
+  // book at "processing" forever.
+  if (!(await isIngestionAvailable())) return { ok: false, message: INGESTION_UNAVAILABLE_MESSAGE };
+
+  const trimmedTitle = typeof title === "string" ? title.trim() : "";
+  if (!trimmedTitle) return { ok: false, message: "Give this book a title." };
+  if (trimmedTitle.length > 300) return { ok: false, message: "That title is too long." };
+
+  // The size the browser reports is only used to refuse early; finalizeBookUpload checks what Storage really holds.
+  if (!(fileSizeBytes > 0)) return { ok: false, message: EMPTY_FILE_MESSAGE };
+  if (fileSizeBytes > BOOK_MAX_BYTES) return { ok: false, message: BOOK_MAX_SIZE_MESSAGE };
+
+  // Anything other than the literal "batch" is "standard" (the column's default), never the other way round.
+  const resolvedIngestionMode: "standard" | "batch" = ingestionMode === "batch" ? "batch" : "standard";
+
+  const { data: inserted, error: insertError } = await untypedFrom(supabase, "books")
+    .insert({
+      user_id: userId,
+      title: trimmedTitle,
+      author: typeof author === "string" ? author.trim().slice(0, 300) || null : null,
+      status: "uploading",
+      stage: "queued",
+      progress_pct: 0,
+      ingestion_mode: resolvedIngestionMode,
+      reader_source: sourceKindForExtension(sourceExt),
+    })
+    .select("id")
+    .single()
+    .returns<{ id: string }>();
+  if (insertError) return { ok: false, message: GENERIC_UPLOAD_ERROR };
+
+  const bookId = inserted.id;
+  const path = `${userId}/${bookId}.${sourceExt}`;
+
+  const { data: signed, error: signError } = await supabase.storage.from(BOOKS_BUCKET).createSignedUploadUrl(path);
+  if (signError) {
+    await untypedFrom(supabase, "books").delete().eq("id", bookId);
+    return { ok: false, message: GENERIC_UPLOAD_ERROR };
+  }
+
+  return { ok: true, bookId, path, token: signed.token, contentType: mimeForExtension(sourceExt) };
+}
+
+/** Removes a rejected upload: its file (whichever extension it was stored under) and its row. */
+async function removeUpload(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, bookId: string): Promise<void> {
+  await supabase.storage.from(BOOKS_BUCKET).remove(ALL_SOURCE_EXTENSIONS.map((ext) => `${userId}/${bookId}.${ext}`));
+  await untypedFrom(supabase, "books").delete().eq("id", bookId);
+}
+
+export async function finalizeBookUpload(bookId: string, path: string): Promise<UploadBookResult | UploadBookError> {
+  const { supabase, userId } = await requireUser();
+
+  // The path is recomputed from THIS request's own user and the book id: a client can neither point finalize at someone else's
+  // object nor smuggle in an extension we do not accept.
+  const pathKind = lessonSourceKind(path);
+  const sourceExt = pathKind ? LESSON_SOURCES[pathKind].ext : null;
+  const expectedPath = `${userId}/${bookId}.${sourceExt}`;
+  if (!pathKind || !sourceExt || path !== expectedPath) return { ok: false, message: GENERIC_UPLOAD_ERROR };
+
+  const { data: bookRow, error: bookFetchError } = await untypedFrom(supabase, "books")
+    .select("id, status")
+    .eq("id", bookId)
+    .eq("user_id", userId)
+    .maybeSingle()
+    .returns<{ id: string; status: string } | null>();
+  if (bookFetchError || !bookRow) return { ok: false, message: GENERIC_UPLOAD_ERROR };
+  if (bookRow.status !== "uploading") return { ok: false, message: GENERIC_UPLOAD_ERROR };
+
+  // What Storage really holds: size and content type from the object's own metadata, never from the browser.
+  const stored = await readStoredObjectInfo(supabase, userId, path);
+  if (stored.status === "error") return { ok: false, message: GENERIC_UPLOAD_ERROR };
+  if (stored.status === "missing") return { ok: false, message: UPLOAD_NOT_FOUND_MESSAGE };
+  const sizeBytes = stored.size ?? 0;
+  if (sizeBytes <= 0) {
+    await removeUpload(supabase, userId, bookId);
+    return { ok: false, message: EMPTY_FILE_MESSAGE };
+  }
+  if (sizeBytes > BOOK_MAX_BYTES) {
+    await removeUpload(supabase, userId, bookId);
+    return { ok: false, message: BOOK_MAX_SIZE_MESSAGE };
+  }
+  if (!isAllowedStoredType(pathKind, stored.mimetype)) {
+    await removeUpload(supabase, userId, bookId);
+    return { ok: false, message: UNSUPPORTED_BOOK_TYPE_MESSAGE };
+  }
+  if (!(await storedBytesMatch(supabase, path, pathKind))) {
+    await removeUpload(supabase, userId, bookId);
+    return { ok: false, message: NOT_A_VALID_FILE[pathKind] };
+  }
+
+  // No usable key for this person's chosen provider: keep the book (and its file, so it can be read and a later "Try again" has
+  // something to run), mark it failed with the retryable no-key message, and queue NO job (a job with no key would only burn its
+  // attempts). With no key but a connected agent, the book is queued as usual and the agent does the model steps.
+  const keyCheck = await hasUsableIngestionKey(supabase, userId);
+  const agentWillDoIt = !keyCheck.usable && (await hasAgentConnector(supabase, userId, new Date()));
+  if (!keyCheck.usable && !agentWillDoIt) {
+    const { error: noKeyError } = await untypedFrom(supabase, "books")
+      .update({ file_path: path, status: "failed", error_message: NO_KEY_MESSAGE, file_size_bytes: sizeBytes })
+      .eq("id", bookId);
+    if (noKeyError) return { ok: false, message: GENERIC_UPLOAD_ERROR };
+    revalidatePath("/library");
+    return { ok: true, bookId };
+  }
+
+  const { error: updateError } = await untypedFrom(supabase, "books")
+    .update({ file_path: path, status: "processing", file_size_bytes: sizeBytes })
+    .eq("id", bookId);
+  if (updateError) return { ok: false, message: GENERIC_UPLOAD_ERROR };
+
+  const { error: jobError } = await untypedFrom(supabase, "ingestion_jobs").insert({ book_id: bookId, user_id: userId, stage: "queued" });
+  if (jobError) {
+    // The row is already 'processing' and cancelBookUpload only cleans up 'uploading' rows: take the whole upload back out.
+    await removeUpload(supabase, userId, bookId);
+    return { ok: false, message: GENERIC_UPLOAD_ERROR };
+  }
+
+  revalidatePath("/library");
+  return { ok: true, bookId };
+}
+
+/**
+ * Called by the screen in every failure branch after prepare succeeded (the upload itself failing, the connection cut off, finalize
+ * refusing) and when the person cancels, so no book row stays at "uploading" and no file is left behind. Only touches the caller's
+ * own book, and only while it is still "uploading": a book that already moved on is left alone.
+ */
+export async function cancelBookUpload(bookId: string): Promise<void> {
+  const { supabase, userId } = await requireUser();
+
+  const { data: bookRow } = await untypedFrom(supabase, "books")
+    .select("id, status")
+    .eq("id", bookId)
+    .eq("user_id", userId)
+    .maybeSingle()
+    .returns<{ id: string; status: string } | null>();
+  if (!bookRow || bookRow.status !== "uploading") return;
+
+  await removeUpload(supabase, userId, bookId);
+}
+
+/** How a book the person uploads would be processed: with their own key ("inline"), by a connected agent ("queue"), or not at all yet ("none"). Display only. */
+export async function getBookProcessingRoute(): Promise<"inline" | "queue" | "none"> {
+  const { supabase, userId } = await requireUser();
+  return routeAiRequest(supabase, userId, new Date());
+}

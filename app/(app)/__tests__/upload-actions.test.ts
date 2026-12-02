@@ -1,0 +1,314 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { BOOK_MAX_BYTES, BOOK_MAX_SIZE_MESSAGE } from "@/lib/self-mastery/book-upload-limits";
+import { NO_KEY_MESSAGE } from "@/lib/self-mastery/ingestion/failure-messages";
+import { EMPTY_FILE_MESSAGE, GENERIC_UPLOAD_ERROR, UNSUPPORTED_BOOK_TYPE_MESSAGE, UPLOAD_NOT_FOUND_MESSAGE } from "@/lib/self-mastery/upload-sources";
+import { INGESTION_UNAVAILABLE_MESSAGE } from "@/lib/self-mastery/ingestion-availability";
+
+const USER = "11111111-1111-4111-8111-111111111111";
+const OTHER = "22222222-2222-4222-8222-222222222222";
+const BOOK = "33333333-3333-4333-8333-333333333333";
+
+// ---- fakes: one place that records every table call and every storage call -------------------------------------------------------
+type Call = { op: "select" | "insert" | "update" | "delete"; values?: Record<string, unknown>; filters: Record<string, unknown> };
+let calls: Record<string, Call[]>;
+let bookRow: { id: string; status: string } | null;
+let insertBookError: boolean;
+let jobInsertError: boolean;
+let stored: { status: "found"; size: number | null; mimetype: string | null } | { status: "missing" } | { status: "error"; message: string };
+let signError: boolean;
+let sniffBytes: number[] | null; // what the ranged read of the stored file returns (null = cannot be fetched)
+let ingestionAvailable: boolean;
+let keyUsable: boolean;
+let agentConnected: boolean;
+const removeMock = vi.fn(async (..._a: unknown[]) => ({ data: null, error: null }));
+const createSignedUploadUrlMock = vi.fn(async (..._a: unknown[]) => (signError ? { data: null, error: { message: "no" } } : { data: { token: "tok" }, error: null }));
+const requireUserMock = vi.fn();
+
+function tableFake(table: string) {
+  const call: Call = { op: "update", filters: {} };
+  const record = () => (calls[table] ??= []).push(call);
+  const c: Record<string, unknown> = {};
+  c.select = vi.fn(() => c);
+  c.returns = vi.fn(() => c);
+  c.eq = vi.fn((k: string, v: unknown) => {
+    call.filters[k] = v;
+    return c;
+  });
+  c.insert = vi.fn((values: Record<string, unknown>) => {
+    call.op = "insert";
+    call.values = values;
+    record();
+    if (table === "books") return { select: () => ({ single: () => ({ returns: async () => (insertBookError ? { data: null, error: { message: "x" } } : { data: { id: BOOK }, error: null }) }) }) };
+    return Promise.resolve({ error: table === "ingestion_jobs" && jobInsertError ? { message: "x" } : null });
+  });
+  c.update = vi.fn((values: Record<string, unknown>) => {
+    call.op = "update";
+    call.values = values;
+    record();
+    return c;
+  });
+  c.delete = vi.fn(() => {
+    call.op = "delete";
+    record();
+    return c;
+  });
+  c.maybeSingle = vi.fn(() => {
+    call.op = "select";
+    record();
+    return c;
+  });
+  c.then = (resolve: (v: unknown) => void) => resolve({ data: table === "books" ? bookRow : null, error: null });
+  return c;
+}
+
+vi.mock("@/lib/self-mastery/untyped-from", () => ({ untypedFrom: (_client: unknown, table: string) => tableFake(table) }));
+vi.mock("@/lib/supabase/auth", () => ({ requireUser: (...a: unknown[]) => requireUserMock(...a) }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/self-mastery/ingestion-availability", () => ({
+  isIngestionAvailable: async () => ingestionAvailable,
+  INGESTION_UNAVAILABLE_MESSAGE: "Adding books isn't available right now: the service that turns a file into lessons isn't running. Please try again later.",
+}));
+vi.mock("@/lib/ai/gateway", () => ({ hasUsableIngestionKey: async () => ({ usable: keyUsable, providerLabel: "X" }) }));
+vi.mock("@/lib/agent-jobs/core", () => ({ hasAgentConnector: async () => agentConnected }));
+vi.mock("@/lib/agent-jobs/route", () => ({ routeAiRequest: async () => "inline" }));
+vi.mock("@/lib/self-mastery/stored-object", () => ({ readStoredObjectInfo: async () => stored }));
+
+const supabase = {
+  storage: {
+    from: () => ({
+      createSignedUploadUrl: (...a: unknown[]) => createSignedUploadUrlMock(...a),
+      remove: (...a: unknown[]) => removeMock(...a),
+      createSignedUrl: async () => (sniffBytes === null ? { data: null, error: { message: "no" } } : { data: { signedUrl: "https://storage.invalid/x" }, error: null }),
+    }),
+  },
+};
+
+beforeEach(() => {
+  calls = {};
+  bookRow = { id: BOOK, status: "uploading" };
+  insertBookError = false;
+  jobInsertError = false;
+  stored = { status: "found", size: 1000, mimetype: "application/pdf" };
+  signError = false;
+  sniffBytes = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
+  ingestionAvailable = true;
+  keyUsable = true;
+  agentConnected = false;
+  removeMock.mockClear();
+  createSignedUploadUrlMock.mockClear();
+  requireUserMock.mockReset().mockResolvedValue({ supabase, userId: USER });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new Uint8Array(sniffBytes ?? []).buffer })));
+});
+
+const actions = () => import("../upload-actions");
+/** The changes made to a table (inserts, updates, deletes), not the lookups. */
+const writes = (table: string) => (calls[table] ?? []).filter((c) => c.op !== "select");
+const ALL_PATHS = ["pdf", "epub", "txt", "md"].map((e) => `${USER}/${BOOK}.${e}`);
+
+describe("prepareBookUpload: the server chooses everything that matters", () => {
+  it("chooses the storage path itself, from the session's user id and the new book's id, whatever the browser's file name says", async () => {
+    const { prepareBookUpload } = await actions();
+    for (const filename of ["book.pdf", "../../" + OTHER + "/evil.pdf", `${OTHER}/x.pdf`, "a/b\\c.PDF"]) {
+      createSignedUploadUrlMock.mockClear();
+      const r = await prepareBookUpload("A title", "", "standard", 1234, filename);
+      expect(r).toEqual({ ok: true, bookId: BOOK, path: `${USER}/${BOOK}.pdf`, token: "tok", contentType: "application/pdf" });
+      expect(createSignedUploadUrlMock).toHaveBeenCalledWith(`${USER}/${BOOK}.pdf`);
+    }
+  });
+
+  it("names the content type and the stored extension itself (EPUB, text, Markdown), never from the browser", async () => {
+    const { prepareBookUpload } = await actions();
+    expect(await prepareBookUpload("t", "", "standard", 10, "x.epub")).toMatchObject({ path: `${USER}/${BOOK}.epub`, contentType: "application/epub+zip" });
+    expect(await prepareBookUpload("t", "", "standard", 10, "x.TXT")).toMatchObject({ path: `${USER}/${BOOK}.txt`, contentType: "text/plain" });
+    expect(await prepareBookUpload("t", "", "standard", 10, "x.markdown")).toMatchObject({ path: `${USER}/${BOOK}.md`, contentType: "text/markdown" });
+  });
+
+  it("creates the book as the signed-in person, 'uploading', and never stores the size the browser reported", async () => {
+    const { prepareBookUpload } = await actions();
+    await prepareBookUpload("  A title  ", " An author ", "batch", 777, "x.pdf");
+    const insert = calls.books!.find((c) => c.op === "insert")!;
+    expect(insert.values).toMatchObject({ user_id: USER, title: "A title", author: "An author", status: "uploading", ingestion_mode: "batch", reader_source: "pdf" });
+    expect(insert.values).not.toHaveProperty("file_size_bytes");
+    expect(insert.values).not.toHaveProperty("file_path");
+  });
+
+  it.each([
+    ["a file type we do not read", "notes.docx", 10, "A title", UNSUPPORTED_BOOK_TYPE_MESSAGE],
+    ["a name with no extension", "book", 10, "A title", UNSUPPORTED_BOOK_TYPE_MESSAGE],
+    ["an empty file", "x.pdf", 0, "A title", EMPTY_FILE_MESSAGE],
+    ["a file over the limit", "x.pdf", BOOK_MAX_BYTES + 1, "A title", BOOK_MAX_SIZE_MESSAGE],
+    ["no title", "x.pdf", 10, "   ", "Give this book a title."],
+  ])("refuses %s, creating nothing", async (_n, filename, size, title, message) => {
+    const { prepareBookUpload } = await actions();
+    expect(await prepareBookUpload(title as string, "", "standard", size as number, filename as string)).toEqual({ ok: false, message });
+    expect(writes("books")).toHaveLength(0);
+    expect(createSignedUploadUrlMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses, creating nothing, while book processing is not running (the server decides, not the hidden button)", async () => {
+    ingestionAvailable = false;
+    const { prepareBookUpload } = await actions();
+    expect(await prepareBookUpload("t", "", "standard", 10, "x.pdf")).toEqual({ ok: false, message: INGESTION_UNAVAILABLE_MESSAGE });
+    expect(writes("books")).toHaveLength(0);
+  });
+
+  it("takes the new book row back out when the signed address cannot be made (no orphan row)", async () => {
+    signError = true;
+    const { prepareBookUpload } = await actions();
+    expect(await prepareBookUpload("t", "", "standard", 10, "x.pdf")).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    expect(calls.books!.some((c) => c.op === "delete" && c.filters.id === BOOK)).toBe(true);
+  });
+});
+
+describe("finalizeBookUpload: Storage says what was really stored", () => {
+  const goodPath = `${USER}/${BOOK}.pdf`;
+
+  it.each([
+    ["another user's folder", `${OTHER}/${BOOK}.pdf`],
+    ["another book id", `${USER}/99999999-9999-4999-8999-999999999999.pdf`],
+    ["a parent segment", `${USER}/../${OTHER}/${BOOK}.pdf`],
+    ["an extension we do not read", `${USER}/${BOOK}.exe`],
+    ["no folder", `${BOOK}.pdf`],
+  ])("refuses %s without touching Storage or the book", async (_n, path) => {
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, path)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    expect(removeMock).not.toHaveBeenCalled();
+    expect(writes("books")).toHaveLength(0);
+  });
+
+  it("refuses a book that is not (or no longer) 'uploading', changing nothing", async () => {
+    bookRow = { id: BOOK, status: "processing" };
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    expect(writes("books")).toHaveLength(0);
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+
+  it("removes the file and the row when Storage's REAL size is over the limit, whatever the browser claimed", async () => {
+    stored = { status: "found", size: BOOK_MAX_BYTES + 1, mimetype: "application/pdf" };
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: BOOK_MAX_SIZE_MESSAGE });
+    expect(removeMock).toHaveBeenCalledWith(ALL_PATHS);
+    expect(calls.books!.some((c) => c.op === "delete" && c.filters.id === BOOK)).toBe(true);
+    expect(writes("ingestion_jobs")).toHaveLength(0);
+  });
+
+  it("accepts a file exactly at the limit", async () => {
+    stored = { status: "found", size: BOOK_MAX_BYTES, mimetype: "application/pdf" };
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+  });
+
+  it.each([
+    ["Storage reports a type this extension may not have", { status: "found", size: 10, mimetype: "text/html" }, UNSUPPORTED_BOOK_TYPE_MESSAGE],
+    ["Storage reports no type", { status: "found", size: 10, mimetype: null }, UNSUPPORTED_BOOK_TYPE_MESSAGE],
+    ["Storage reports no size", { status: "found", size: null, mimetype: "application/pdf" }, EMPTY_FILE_MESSAGE],
+    ["the stored file is empty", { status: "found", size: 0, mimetype: "application/pdf" }, EMPTY_FILE_MESSAGE],
+  ] as const)("removes the file and the row when %s", async (_n, s, message) => {
+    stored = s as typeof stored;
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message });
+    expect(removeMock).toHaveBeenCalledWith(ALL_PATHS);
+    expect(calls.books!.some((c) => c.op === "delete")).toBe(true);
+  });
+
+  it("removes a file whose first bytes are not what its extension says (an HTML page renamed .pdf)", async () => {
+    sniffBytes = Array.from(new TextEncoder().encode("<html><body>nope"));
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toMatchObject({ ok: false, message: expect.stringMatching(/isn't a valid PDF/) });
+    expect(removeMock).toHaveBeenCalledWith(ALL_PATHS);
+    expect(calls.books!.some((c) => c.op === "delete")).toBe(true);
+  });
+
+  it("tells the person when the upload is not found in Storage (cut off), keeping the row for the cancel step", async () => {
+    stored = { status: "missing" };
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: UPLOAD_NOT_FOUND_MESSAGE });
+  });
+
+  it("does not delete anything when Storage itself cannot be asked", async () => {
+    stored = { status: "error", message: "storage is down" };
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    expect(removeMock).not.toHaveBeenCalled();
+    expect(writes("books")).toHaveLength(0);
+  });
+
+  it("queues the book for processing with the REAL size from Storage and the path the server computed", async () => {
+    stored = { status: "found", size: 4321, mimetype: "application/pdf" };
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    const update = calls.books!.find((c) => c.op === "update")!;
+    expect(update.values).toEqual({ file_path: goodPath, status: "processing", file_size_bytes: 4321 });
+    expect(calls.ingestion_jobs![0]!.values).toEqual({ book_id: BOOK, user_id: USER, stage: "queued" });
+  });
+
+  it("with no AI key and no connected agent, keeps the book and its file, marks it failed with the no-key message, and queues NO job", async () => {
+    keyUsable = false;
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(calls.books!.find((c) => c.op === "update")!.values).toMatchObject({ status: "failed", error_message: NO_KEY_MESSAGE, file_path: goodPath });
+    expect(writes("ingestion_jobs")).toHaveLength(0);
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+
+  it("with no AI key but a connected agent, queues the book as usual", async () => {
+    keyUsable = false;
+    agentConnected = true;
+    const { finalizeBookUpload } = await actions();
+    await finalizeBookUpload(BOOK, goodPath);
+    expect(calls.ingestion_jobs).toHaveLength(1);
+  });
+
+  it("takes the whole upload back out (file and row) when the job cannot be queued", async () => {
+    jobInsertError = true;
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    expect(removeMock).toHaveBeenCalledWith(ALL_PATHS);
+    expect(calls.books!.some((c) => c.op === "delete")).toBe(true);
+  });
+});
+
+describe("cancelBookUpload", () => {
+  it("removes the file (every extension it could have been stored under) and the row of a book still 'uploading'", async () => {
+    const { cancelBookUpload } = await actions();
+    await cancelBookUpload(BOOK);
+    expect(removeMock).toHaveBeenCalledWith(ALL_PATHS);
+    expect(calls.books!.find((c) => c.op === "delete")!.filters).toMatchObject({ id: BOOK });
+  });
+
+  it("only looks at the caller's own book (the lookup is limited to the session's user id and the book id)", async () => {
+    const { cancelBookUpload } = await actions();
+    await cancelBookUpload(BOOK);
+    expect(calls.books!.find((c) => c.op === "select")!.filters).toEqual({ id: BOOK, user_id: USER });
+  });
+
+  it("leaves a book that already moved on alone", async () => {
+    bookRow = { id: BOOK, status: "processing" };
+    const { cancelBookUpload } = await actions();
+    await cancelBookUpload(BOOK);
+    expect(removeMock).not.toHaveBeenCalled();
+    expect(writes("books")).toHaveLength(0);
+  });
+
+  it("does nothing for a book that is not the caller's (no row found)", async () => {
+    bookRow = null;
+    const { cancelBookUpload } = await actions();
+    await cancelBookUpload(BOOK);
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("every action checks the session first", () => {
+  it("rejects, and does nothing else, when there is no signed-in person", async () => {
+    requireUserMock.mockRejectedValue(new Error("Not authenticated"));
+    const a = await actions();
+    await expect(a.prepareBookUpload("t", "", "standard", 10, "x.pdf")).rejects.toThrow("Not authenticated");
+    await expect(a.finalizeBookUpload(BOOK, `${USER}/${BOOK}.pdf`)).rejects.toThrow("Not authenticated");
+    await expect(a.cancelBookUpload(BOOK)).rejects.toThrow("Not authenticated");
+    await expect(a.getBookProcessingRoute()).rejects.toThrow("Not authenticated");
+    expect(removeMock).not.toHaveBeenCalled();
+    expect(createSignedUploadUrlMock).not.toHaveBeenCalled();
+    expect(calls).toEqual({});
+  });
+});

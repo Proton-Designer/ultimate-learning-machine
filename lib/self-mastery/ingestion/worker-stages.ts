@@ -64,6 +64,8 @@ import { extractTextDocument, isPagedSource, lessonSourceKind, TooManyPagesDocum
 import { ReaderImportError } from "@/lib/file-reading/errors";
 import { BOOK_MAX_BYTES, BOOK_MAX_SIZE_MESSAGE } from "@/lib/self-mastery/book-upload-limits";
 import { isOwnedStoragePath } from "./storage-path";
+import { readStoredObjectInfo } from "@/lib/self-mastery/stored-object";
+import { isAllowedStoredType } from "@/lib/self-mastery/upload-sources";
 import type { ExtractedPage, OutlineEntry } from "./types";
 import { parseStructure } from "./structure";
 import { chunkBook } from "./chunk";
@@ -309,8 +311,17 @@ async function chunkingStage(ctx: StageContext): Promise<StageWorkResult> {
     console.error(`chunking: book ${ctx.job.book_id} has a stored path outside its owner's folder; refusing to open it`);
     return failBookForFile(UNREADABLE_DOCUMENT_MESSAGE);
   }
-  // Refuse a file over the upload limit BEFORE downloading it (the size recorded at upload), and again before reading its bytes.
+  // Refuse a file over the upload limit BEFORE downloading it. The size on the book row is only a cheap first look (its owner can
+  // edit it); the REAL size and content type come from Storage's own metadata, read without downloading anything. A file that
+  // is missing, empty, too big or of a type we do not read is refused here; only a Storage failure is retried.
   if (book.file_size_bytes != null && Number(book.file_size_bytes) > BOOK_MAX_BYTES) return failBookForFile(BOOK_MAX_SIZE_MESSAGE);
+  const kind = lessonSourceKind(book.file_path) ?? "pdf";
+  const stored = await readStoredObjectInfo(ctx.supabase, ctx.job.user_id, book.file_path);
+  if (stored.status === "error") throw new Error(`chunking: could not read the stored file's details: ${stored.message}`);
+  if (stored.status === "missing" || stored.size === null) return failBookForFile(UNREADABLE_DOCUMENT_MESSAGE);
+  if (stored.size <= 0) return failBookForFile(EMPTY_DOCUMENT_MESSAGE);
+  if (stored.size > BOOK_MAX_BYTES) return failBookForFile(BOOK_MAX_SIZE_MESSAGE);
+  if (!isAllowedStoredType(kind, stored.mimetype)) return failBookForFile(NOT_TEXT_MESSAGE);
 
   const { data: fileBlob, error: downloadError } = await ctx.supabase.storage
     .from(BOOKS_BUCKET)
@@ -321,7 +332,6 @@ async function chunkingStage(ctx: StageContext): Promise<StageWorkResult> {
   // The stored file's extension says what it is (pdf for every book uploaded before EPUB/TXT/MD existed). PDFs keep the
   // exact path below; the text formats go through documents.ts, which hands back the same two things (numbered pages and a
   // page-based outline) so structure, chunking and every insert after this are shared.
-  const kind = lessonSourceKind(book.file_path) ?? "pdf";
   const fileBytes = new Uint8Array(await fileBlob.arrayBuffer());
   let pages: ExtractedPage[];
   let outline: OutlineEntry[];
