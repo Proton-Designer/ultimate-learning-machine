@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { getNotificationState, removePushSubscription, savePushSubscription } from "@/app/(app)/settings/notification-actions";
 import { Switch } from "@/components/ui/switch";
 import { disablePush, enablePush, hasThisDeviceSubscription, pushSupported } from "@/lib/pwa/push-subscribe";
 import type { NotificationState } from "@/lib/notifications/subscriptions";
+
+const noopSubscribe = () => () => {};
+const serverSnapshot = (): boolean | null => null;
 
 /**
  * Settings > Notifications: a switch for THIS device. "Book is ready" and "cards are due" messages carry no book text. When the app has no
@@ -15,7 +18,10 @@ export function NotificationSettings({ initial }: { initial: NotificationState }
   const [thisDevice, setThisDevice] = useState<boolean | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const supported = pushSupported();
+  // Whether this browser can show notifications is only known in the browser. On the server, and in the browser's first (hydrating) render, the
+  // answer is "not known yet" (null), so both render the same thing; the real answer arrives right after. (Reading pushSupported() while
+  // rendering gave a different page on the server than in the browser.)
+  const supported = useSyncExternalStore(noopSubscribe, pushSupported, serverSnapshot);
 
   useEffect(() => {
     let cancelled = false;
@@ -34,6 +40,7 @@ export function NotificationSettings({ initial }: { initial: NotificationState }
       </p>
     );
   }
+  if (supported === null) return <div data-testid="notifications-checking" className="min-h-12" aria-hidden="true" />;
   if (!supported) {
     return (
       <p role="status" data-testid="notifications-unsupported" className="text-sm text-muted-foreground">

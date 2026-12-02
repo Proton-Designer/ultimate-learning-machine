@@ -251,7 +251,7 @@ describe("the daily 'cards are due' send: each person's own time zone, once a da
     expect(await core.saveSubscriptionCore(db[C], C, sub("c-phone"))).toEqual({ ok: true });
     expect(await core.saveSubscriptionCore(db[D], D, sub("d-phone"))).toEqual({ ok: true });
     const r = await due.dispatchDueCardNotifications(service, T1, deps(recordingSender));
-    expect(r).toEqual({ checked: 2, sent: 1, failed: 0 }); // A and C are in their window; D is switched off; B's window is not open
+    expect(r).toEqual({ checked: 2, sent: 1, failed: 0, deferred: 0 }); // A and C are in their window; D is switched off; B's window is not open
     expect(names()).toEqual(["a-laptop", "a-phone"]);
     // hidden, paused and not-yet-due cards are not counted
     for (const s of sent) expect(s.payload).toEqual({ title: "Cards are due", body: "2 cards are ready to review.", url: "/review" });

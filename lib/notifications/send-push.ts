@@ -4,6 +4,7 @@ import https from "node:https";
 import type net from "node:net";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isBlockedAddress } from "@/lib/reader/import/url";
+import { isAppPath } from "./app-path";
 import { isAllowedPushEndpoint } from "./push-endpoint";
 import { getVapidConfig, type VapidConfig } from "./vapid";
 
@@ -64,9 +65,28 @@ function statusOf(err: unknown): number | null {
   return typeof s === "number" ? s : null;
 }
 
+/** One send to one device may take this long; after that it counts as failed and the next device is not held up behind it. */
+export const SEND_TIMEOUT_MS = 10_000;
+
 export interface SendPushDeps {
   sender?: PushSender;
   vapid?: VapidConfig | null;
+  /** Milliseconds before a send that never answers is given up on (default SEND_TIMEOUT_MS). Tests pass a small one. */
+  sendTimeoutMs?: number;
+}
+
+/** Runs `work` but gives up after `ms` (the work itself is not cancelled; its late answer is ignored). */
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error("the push service did not answer in time"), { statusCode: 0 })), ms);
+  });
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(timer);
+    work.catch(() => {}); // a late failure of an abandoned send is not an unhandled rejection
+  }
 }
 
 /**
@@ -77,7 +97,7 @@ export interface SendPushDeps {
 export async function sendPushToUser(supabase: SupabaseClient, userId: string, message: PushMessage, deps: SendPushDeps = {}): Promise<SendPushResult> {
   const vapid = deps.vapid === undefined ? getVapidConfig() : deps.vapid;
   if (!vapid) return { configured: false, total: 0, delivered: 0, removed: 0 };
-  if (!message.url.startsWith("/") || message.url.startsWith("//")) throw new Error("A notification link must be a path inside the app.");
+  if (!isAppPath(message.url)) throw new Error("A notification link must be a path inside the app.");
   const sender = deps.sender ?? webPushSender;
 
   const { data, error } = await supabase.from("push_subscriptions").select("endpoint, p256dh, auth_key").eq("user_id", userId);
@@ -85,24 +105,28 @@ export async function sendPushToUser(supabase: SupabaseClient, userId: string, m
   const subs = (data ?? []) as { endpoint: string; p256dh: string; auth_key: string }[];
 
   const payload = JSON.stringify({ title: message.title, body: message.body, url: message.url });
+  const timeoutMs = deps.sendTimeoutMs ?? SEND_TIMEOUT_MS;
   let delivered = 0;
   let removed = 0;
   const remove = async (endpoint: string) => {
     const { error: delError } = await supabase.from("push_subscriptions").delete().eq("user_id", userId).eq("endpoint", endpoint);
     if (!delError) removed++;
   };
-  for (const sub of subs) {
-    if (!isAllowedPushEndpoint(sub.endpoint)) {
-      await remove(sub.endpoint); // never sent to: a stored address that is not a real https push address is dropped
-      continue;
-    }
-    try {
-      await sender({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth_key } }, payload, vapid);
-      delivered++;
-    } catch (err) {
-      const status = statusOf(err);
-      if (status === 404 || status === 410) await remove(sub.endpoint);
-    }
-  }
+  // All of a person's devices are sent to at the same time (at most 10), so one slow push service holds up this person by one timeout, not by ten.
+  await Promise.all(
+    subs.map(async (sub) => {
+      if (!isAllowedPushEndpoint(sub.endpoint)) {
+        await remove(sub.endpoint); // never sent to: a stored address that is not a real https push address is dropped
+        return;
+      }
+      try {
+        await withTimeout(Promise.resolve(sender({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth_key } }, payload, vapid)), timeoutMs);
+        delivered++;
+      } catch (err) {
+        const status = statusOf(err);
+        if (status === 404 || status === 410) await remove(sub.endpoint);
+      }
+    }),
+  );
   return { configured: true, total: subs.length, delivered, removed };
 }

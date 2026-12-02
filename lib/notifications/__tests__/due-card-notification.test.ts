@@ -5,9 +5,9 @@ import { FakeDb } from "@/lib/reader/server/__tests__/fake-db";
 const { countDueCards } = vi.hoisted(() => ({ countDueCards: vi.fn() }));
 vi.mock("@/lib/self-mastery/session/build-session", () => ({ countDueCards }));
 
-import { DUE_WINDOW_MINUTES, dispatchDueCardNotifications, isInReminderWindow, notifyDueCards } from "../due-card-notification";
+import { DUE_WINDOW_MINUTES, GROUP_SIZE, dispatchDueCardNotifications, isInReminderWindow, notifyDueCards, reminderWindowDate } from "../due-card-notification";
 import type { PushSender } from "../send-push";
-import { enforceUnique } from "./unique-fake";
+import { enforceUnique, postgrestLike } from "./unique-fake";
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -125,7 +125,7 @@ describe("dispatchDueCardNotifications", () => {
     const { client } = dispatchSetup();
     const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
     const r = await dispatchDueCardNotifications(client, NOW, { sender, vapid: VAPID });
-    expect(r).toEqual({ checked: 1, sent: 1, failed: 0 });
+    expect(r).toEqual({ checked: 1, sent: 1, failed: 0, deferred: 0 });
     expect(sender).toHaveBeenCalledTimes(2); // both of ME's devices
     expect(countDueCards.mock.calls.map((c) => c[1])).toEqual([ME]);
   });
@@ -144,7 +144,7 @@ describe("dispatchDueCardNotifications", () => {
     });
     const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
     const r = await dispatchDueCardNotifications(client, NOW, { sender, vapid: VAPID });
-    expect(r).toEqual({ checked: 3, sent: 2, failed: 1 });
+    expect(r).toEqual({ checked: 3, sent: 2, failed: 1, deferred: 0 });
   });
   it("keys not set up: nobody is told", async () => {
     const { client } = dispatchSetup();
@@ -155,6 +155,193 @@ describe("dispatchDueCardNotifications", () => {
   });
   it("no devices at all: nothing to do", async () => {
     const db = new FakeDb();
-    expect(await dispatchDueCardNotifications(db as unknown as SupabaseClient, NOW, { vapid: VAPID })).toEqual({ checked: 0, sent: 0, failed: 0 });
+    expect(await dispatchDueCardNotifications(db as unknown as SupabaseClient, NOW, { vapid: VAPID })).toEqual({ checked: 0, sent: 0, failed: 0, deferred: 0 });
+  });
+});
+
+describe("reminderWindowDate: the day a reminder belongs to is the local date on which its window STARTED", () => {
+  const at = (iso: string, tz: string, time: string) => reminderWindowDate(new Date(iso), tz, time);
+  it("is null outside the window and the start date inside it (a window that runs past midnight keeps the day it started on)", () => {
+    expect(at("2026-12-05T21:59:00Z", "UTC", "22:00:00")).toBeNull();
+    expect(at("2026-12-05T22:00:00Z", "UTC", "22:00:00")).toBe("2026-12-05");
+    expect(at("2026-12-05T23:59:00Z", "UTC", "22:00:00")).toBe("2026-12-05");
+    expect(at("2026-12-06T00:00:00Z", "UTC", "22:00:00")).toBe("2026-12-05"); // past midnight: still the 5th's reminder
+    expect(at("2026-12-06T00:30:00Z", "UTC", "22:00:00")).toBe("2026-12-05");
+    expect(at("2026-12-06T00:59:00Z", "UTC", "22:00:00")).toBe("2026-12-05");
+    expect(at("2026-12-06T01:00:00Z", "UTC", "22:00:00")).toBeNull(); // 22:00 + 180 min = 01:00: over
+    expect(at("2026-12-05T23:59:00Z", "UTC", "23:59:00")).toBe("2026-12-05");
+    expect(at("2026-12-06T00:30:00Z", "UTC", "23:59:00")).toBe("2026-12-05");
+    expect(at("2026-12-06T00:30:00Z", "UTC", "00:30:00")).toBe("2026-12-06"); // starts just after midnight: the new day
+    expect(at("2026-12-06T02:29:00Z", "UTC", "00:30:00")).toBe("2026-12-06");
+    expect(at("2026-12-06T03:30:00Z", "UTC", "00:30:00")).toBeNull();
+  });
+  it("uses the person's own clock and calendar, not UTC", () => {
+    // 22:00 reminder in Chicago: 04:00Z on the 6th is 22:00 on the 5th there; 06:30Z is 00:30 on the 6th there
+    expect(at("2026-12-06T04:00:00Z", "America/Chicago", "22:00:00")).toBe("2026-12-05");
+    expect(at("2026-12-06T06:30:00Z", "America/Chicago", "22:00:00")).toBe("2026-12-05");
+    expect(at("2026-12-06T07:00:00Z", "America/Chicago", "22:00:00")).toBeNull();
+    // Tokyo is a day ahead of Chicago: 15:00Z on the 5th is 00:00 on the 6th there, and the 22:00 window started on the 5th
+    expect(at("2026-12-05T15:00:00Z", "Asia/Tokyo", "22:00:00")).toBe("2026-12-05");
+  });
+  it("an unreadable time is never in the window", () => {
+    expect(at("2026-12-05T22:00:00Z", "UTC", "later")).toBeNull();
+  });
+});
+
+describe("one reminder per window, also when the window runs past midnight, and on a night the clocks change", () => {
+  function runs(tz: string, time: string, instants: string[]) {
+    const db = new FakeDb();
+    db.seed("push_subscriptions", [dev(ME)]);
+    db.seed("profiles", [{ user_id: ME, timezone: tz }]);
+    db.seed("user_settings", [{ user_id: ME, notification_enabled: true, notification_time: time }]);
+    db.seed("due_card_notification_log", []);
+    enforceUnique(db, "due_card_notification_log", ["user_id", "sent_date"]);
+    const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
+    return (async () => {
+      const sentAt: string[] = [];
+      for (const iso of instants) {
+        const before = sender.mock.calls.length;
+        await dispatchDueCardNotifications(db as unknown as SupabaseClient, new Date(iso), { sender, vapid: VAPID });
+        if (sender.mock.calls.length > before) sentAt.push(iso);
+      }
+      return { sentAt, dates: db.tables.due_card_notification_log.map((r) => r.sent_date) };
+    })();
+  }
+  it("a 22:00 reminder: sent at 22:00, and NOT again at 23:59, 00:00 or 00:30 (it used to go out again just after midnight)", async () => {
+    const r = await runs("UTC", "22:00:00", ["2026-12-05T22:00:00Z", "2026-12-05T23:59:00Z", "2026-12-06T00:00:00Z", "2026-12-06T00:30:00Z", "2026-12-06T00:59:00Z"]);
+    expect(r.sentAt).toEqual(["2026-12-05T22:00:00Z"]);
+    expect(r.dates).toEqual(["2026-12-05"]);
+  });
+  it("a 22:00 reminder, first run only after midnight (a late timer): one reminder, for the day the window started", async () => {
+    const r = await runs("UTC", "22:00:00", ["2026-12-06T00:15:00Z", "2026-12-06T00:45:00Z"]);
+    expect(r.sentAt).toEqual(["2026-12-06T00:15:00Z"]);
+    expect(r.dates).toEqual(["2026-12-05"]);
+  });
+  it("a 23:59 reminder and a 00:30 reminder: one each window, and the next evening's window is a new day", async () => {
+    expect((await runs("UTC", "23:59:00", ["2026-12-05T23:59:00Z", "2026-12-06T00:30:00Z", "2026-12-06T02:00:00Z"])).dates).toEqual(["2026-12-05"]);
+    const r = await runs("UTC", "00:30:00", ["2026-12-06T00:30:00Z", "2026-12-06T01:00:00Z", "2026-12-07T00:30:00Z"]);
+    expect(r.sentAt).toEqual(["2026-12-06T00:30:00Z", "2026-12-07T00:30:00Z"]);
+    expect(r.dates).toEqual(["2026-12-06", "2026-12-07"]);
+  });
+  it("a 22:00 reminder in Chicago the next night is a new day, in that person's own calendar", async () => {
+    const r = await runs("America/Chicago", "22:00:00", ["2026-12-06T04:00:00Z", "2026-12-06T06:30:00Z", "2026-12-07T04:00:00Z"]);
+    expect(r.sentAt).toEqual(["2026-12-06T04:00:00Z", "2026-12-07T04:00:00Z"]);
+    expect(r.dates).toEqual(["2026-12-05", "2026-12-06"]);
+  });
+  it("the night the clocks go BACK at midnight (Havana, 1 Nov 2026): a 23:30 reminder is sent once although 00:30 happens twice", async () => {
+    const r = await runs("America/Havana", "23:30:00", ["2026-11-01T03:30:00Z", "2026-11-01T04:30:00Z", "2026-11-01T05:30:00Z", "2026-11-01T06:30:00Z"]);
+    expect(r.sentAt).toEqual(["2026-11-01T03:30:00Z"]);
+    expect(r.dates).toEqual(["2026-10-31"]);
+  });
+  it("the night the clocks go FORWARD over a reminder time (Havana, 8 Mar 2026: 00:00 becomes 01:00): a 00:30 reminder is sent once, at the first run after the jump", async () => {
+    const r = await runs("America/Havana", "00:30:00", ["2026-03-08T04:45:00Z", "2026-03-08T05:00:00Z", "2026-03-08T05:30:00Z", "2026-03-08T06:30:00Z"]);
+    expect(r.sentAt).toEqual(["2026-03-08T05:00:00Z"]);
+    expect(r.dates).toEqual(["2026-03-08"]);
+  });
+  it("the hour that repeats in Chicago (1 Nov 2026, 01:30 twice): a 01:30 reminder is sent once", async () => {
+    const r = await runs("America/Chicago", "01:30:00", ["2026-11-01T06:30:00Z", "2026-11-01T07:30:00Z", "2026-11-01T08:30:00Z"]);
+    expect(r.sentAt).toEqual(["2026-11-01T06:30:00Z"]);
+    expect(r.dates).toEqual(["2026-11-01"]);
+  });
+});
+
+describe("dispatchDueCardNotifications with many people", () => {
+  const person = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+  function crowd(n: number, perPerson = { enabled: true, time: "19:00:00" }) {
+    const db = new FakeDb();
+    db.seed("push_subscriptions", Array.from({ length: n }, (_, i) => dev(person(i), `p${i}.push.example.net`)));
+    db.seed("profiles", Array.from({ length: n }, (_, i) => ({ user_id: person(i), timezone: TZ })));
+    db.seed("user_settings", Array.from({ length: n }, (_, i) => ({ user_id: person(i), notification_enabled: perPerson.enabled, notification_time: perPerson.time })));
+    db.seed("due_card_notification_log", []);
+    enforceUnique(db, "due_card_notification_log", ["user_id", "sent_date"]);
+    return db;
+  }
+  it("1250 people: lists in a request stay at or under 100 ids, an answer is never cut at 1000 rows, and every person is told exactly once", async () => {
+    const db = crowd(1250);
+    const seen = postgrestLike(db);
+    const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
+    const r = await dispatchDueCardNotifications(db as unknown as SupabaseClient, NOW, { sender, vapid: VAPID }, { budgetMs: 1e9 });
+    expect(r).toEqual({ checked: 1250, sent: 1250, failed: 0, deferred: 0 });
+    expect(seen.longestIn).toBeLessThanOrEqual(GROUP_SIZE);
+    expect(seen.longestIn).toBeGreaterThan(0);
+    expect(new Set(sender.mock.calls.map((c) => c[0].endpoint)).size).toBe(1250);
+    expect(db.tables.due_card_notification_log).toHaveLength(1250);
+  });
+  it("a second run in the same window does not look at anyone again (no card count, no send)", async () => {
+    const db = crowd(250);
+    const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
+    await dispatchDueCardNotifications(db as unknown as SupabaseClient, NOW, { sender, vapid: VAPID });
+    countDueCards.mockClear();
+    sender.mockClear();
+    const r = await dispatchDueCardNotifications(db as unknown as SupabaseClient, new Date(NOW.getTime() + 15 * 60_000), { sender, vapid: VAPID });
+    expect(r).toEqual({ checked: 250, sent: 0, failed: 0, deferred: 0 });
+    expect(countDueCards).not.toHaveBeenCalled();
+    expect(sender).not.toHaveBeenCalled();
+  });
+  it("more than 10000 device rows are all listed (nobody is dropped past a page limit)", async () => {
+    const db = new FakeDb();
+    // 1100 people with 10 devices each = 11000 device rows
+    const rows = Array.from({ length: 1100 }, (_, i) => Array.from({ length: 10 }, (_, d) => dev(person(i), `p${i}-${d}.push.example.net`))).flat();
+    db.seed("push_subscriptions", rows);
+    db.seed("profiles", Array.from({ length: 1100 }, (_, i) => ({ user_id: person(i), timezone: TZ })));
+    db.seed("user_settings", []);
+    db.seed("due_card_notification_log", []);
+    postgrestLike(db);
+    const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
+    const r = await dispatchDueCardNotifications(db as unknown as SupabaseClient, NOW, { sender, vapid: VAPID }, { budgetMs: 1e9 });
+    expect(r.checked).toBe(1100);
+    expect(r.sent).toBe(1100);
+  });
+  it("time runs out: no new person is started, the people left have NO claim row, and the next run goes on until everyone has been told once", async () => {
+    const db = crowd(250);
+    let t = 0;
+    countDueCards.mockImplementation(async () => {
+      t += 1; // each person costs one "millisecond"
+      return 5;
+    });
+    const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
+    const run = () => dispatchDueCardNotifications(db as unknown as SupabaseClient, NOW, { sender, vapid: VAPID }, { budgetMs: 120, concurrency: 1, clock: () => t });
+    t = 0;
+    const first = await run();
+    expect(first).toMatchObject({ checked: 200, sent: 120, failed: 0, deferred: 130 }); // the third group of 100 people was not even looked at
+    expect(db.tables.due_card_notification_log).toHaveLength(120); // the 130 left out have no claim row
+    t = 0;
+    const second = await run();
+    expect(second).toMatchObject({ sent: 120, deferred: 10 });
+    t = 0;
+    const third = await run();
+    expect(third).toMatchObject({ sent: 10, deferred: 0 });
+    expect(db.tables.due_card_notification_log).toHaveLength(250);
+    expect(new Set(sender.mock.calls.map((c) => c[0].endpoint)).size).toBe(250); // each person once, none twice
+    expect(sender).toHaveBeenCalledTimes(250);
+  });
+  it("time runs out exactly between two groups of people: the next group is not even looked up, and all of it is counted as deferred", async () => {
+    const db = crowd(250);
+    let t = 0;
+    countDueCards.mockImplementation(async () => {
+      t += 1;
+      return 5;
+    });
+    const seen = postgrestLike(db);
+    const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
+    const r = await dispatchDueCardNotifications(db as unknown as SupabaseClient, NOW, { sender, vapid: VAPID }, { budgetMs: GROUP_SIZE, concurrency: 1, clock: () => t });
+    expect(r).toEqual({ checked: GROUP_SIZE, sent: GROUP_SIZE, failed: 0, deferred: 150 });
+    expect(db.tables.due_card_notification_log).toHaveLength(GROUP_SIZE);
+    expect(seen.longestIn).toBeLessThanOrEqual(GROUP_SIZE);
+  });
+  it("tells a few people at the same time, never more than the limit", async () => {
+    const db = crowd(40);
+    let running = 0;
+    let most = 0;
+    const sender: PushSender = async () => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+    };
+    const r = await dispatchDueCardNotifications(db as unknown as SupabaseClient, NOW, { sender, vapid: VAPID }, { concurrency: 4 });
+    expect(r.sent).toBe(40);
+    expect(most).toBeGreaterThan(1);
+    expect(most).toBeLessThanOrEqual(4);
   });
 });

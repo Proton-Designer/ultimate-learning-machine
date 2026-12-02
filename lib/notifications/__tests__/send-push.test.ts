@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FakeDb } from "@/lib/reader/server/__tests__/fake-db";
-import { sendPushToUser, type PushSender } from "../send-push";
+import { SEND_TIMEOUT_MS, sendPushToUser, type PushSender } from "../send-push";
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -49,6 +49,31 @@ describe("sendPushToUser", () => {
     expect(left).toEqual(["me:ok.push.example.net", "other:gone.push.example.net"]);
     expect(db.filtersSeen.filter((f) => f.table === "push_subscriptions" && f.col === "user_id" && f.op === "eq").length).toBeGreaterThanOrEqual(3); // the read and each delete
   });
+  it("a person's devices are sent to at the same time, so one slow push service holds them up by one timeout, not by one each", async () => {
+    const { client } = setup([sub(ME, "a.push.example.net"), sub(ME, "b.push.example.net"), sub(ME, "c.push.example.net")]);
+    let running = 0;
+    let most = 0;
+    const sender: PushSender = async () => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 20));
+      running--;
+    };
+    expect(await sendPushToUser(client, ME, MSG, { sender, vapid: VAPID })).toMatchObject({ delivered: 3 });
+    expect(most).toBe(3);
+  });
+  it("a send that never answers is given up on after the timeout: the device is kept, the others are still delivered", async () => {
+    const { db, client } = setup([sub(ME, "hangs.push.example.net"), sub(ME, "ok.push.example.net")]);
+    const sender: PushSender = (t) => (t.endpoint.includes("hangs") ? new Promise<void>(() => {}) : Promise.resolve());
+    const started = Date.now();
+    const r = await sendPushToUser(client, ME, MSG, { sender, vapid: VAPID, sendTimeoutMs: 30 });
+    expect(r).toEqual({ configured: true, total: 2, delivered: 1, removed: 0 });
+    expect(db.tables.push_subscriptions).toHaveLength(2);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+  it("the default timeout is 10 seconds (the same as the real sender's own)", () => {
+    expect(SEND_TIMEOUT_MS).toBe(10_000);
+  });
   it("any other failure keeps the device for next time and does not stop the others", async () => {
     const { db, client } = setup([sub(ME, "slow.push.example.net"), sub(ME, "ok.push.example.net"), sub(ME, "limited.push.example.net")]);
     const sender: PushSender = async (t) => {
@@ -82,7 +107,7 @@ describe("sendPushToUser", () => {
   it("the link must be a path inside the app", async () => {
     const { client } = setup([sub(ME, "a.push.example.net")]);
     const sender = vi.fn<PushSender>();
-    for (const url of ["https://evil.example.com", "//evil.example.com", "javascript:alert(1)", ""]) {
+    for (const url of ["https://evil.example.com", "//evil.example.com", "javascript:alert(1)", "", "/\\evil.example.com", "/\\/evil.example.com", "/\t/evil.example.com", "/\n/evil.example.com"]) {
       await expect(sendPushToUser(client, ME, { ...MSG, url }, { sender, vapid: VAPID })).rejects.toThrow("inside the app");
     }
     expect(sender).not.toHaveBeenCalled();

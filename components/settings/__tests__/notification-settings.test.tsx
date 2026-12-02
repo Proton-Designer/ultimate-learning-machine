@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import userEvent from "@testing-library/user-event";
 
 const getState = vi.fn();
@@ -81,5 +83,47 @@ describe("NotificationSettings", () => {
     await user.click(sw);
     await waitFor(() => expect(sw).not.toBeChecked());
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("NotificationSettings: the server's page and the browser's first render are the same (no hydration mismatch)", () => {
+  it("server render, then hydrate in a browser that CAN show notifications: no console error, and the switch appears", async () => {
+    // on the server there is no notification support; in the browser there is (this is what differed before)
+    let inBrowser = false;
+    supported.mockImplementation(() => inBrowser);
+    const html = renderToString(<NotificationSettings initial={on} />);
+    expect(html).not.toContain("can&#x27;t show notifications"); // the server does not claim the browser lacks support
+    expect(html).not.toContain("Notifications on this device"); // nor offer a switch it cannot know about
+    inBrowser = true;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const container = document.createElement("div");
+    container.innerHTML = html;
+    document.body.appendChild(container);
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    await act(async () => {
+      root = hydrateRoot(container, <NotificationSettings initial={on} />);
+    });
+    await waitFor(() => expect(container.querySelector('[role="switch"]')).not.toBeNull());
+    expect(errors).not.toHaveBeenCalled();
+    act(() => root?.unmount());
+    container.remove();
+    errors.mockRestore();
+  });
+  it("server render, then hydrate in a browser that CANNOT: no console error, and it says so", async () => {
+    supported.mockReturnValue(false);
+    const html = renderToString(<NotificationSettings initial={on} />);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const container = document.createElement("div");
+    container.innerHTML = html;
+    document.body.appendChild(container);
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    await act(async () => {
+      root = hydrateRoot(container, <NotificationSettings initial={on} />);
+    });
+    await waitFor(() => expect(container.querySelector('[data-testid="notifications-unsupported"]')).not.toBeNull());
+    expect(errors).not.toHaveBeenCalled();
+    act(() => root?.unmount());
+    container.remove();
+    errors.mockRestore();
   });
 });
