@@ -297,12 +297,22 @@ const smtp = net.createServer((socket) => {
       buffer = buffer.slice(nl + 2);
       const cmd = line.slice(0, 4).toUpperCase();
       if (cmd === "EHLO" || cmd === "HELO") socket.write("250-local-mail\r\n250 8BITMIME\r\n");
-      else if (cmd === "MAIL") (from = line.replace(/^MAIL FROM:\s*/i, "")), socket.write("250 OK\r\n");
-      else if (cmd === "RCPT") (to = to ? `${to}, ${line.replace(/^RCPT TO:\s*/i, "")}` : line.replace(/^RCPT TO:\s*/i, "")), socket.write("250 OK\r\n");
-      else if (cmd === "DATA") (data = ""), socket.write("354 end with <CRLF>.<CRLF>\r\n");
-      else if (cmd === "QUIT") socket.end("221 bye\r\n");
-      else if (cmd === "RSET") (from = ""), (to = ""), socket.write("250 OK\r\n");
-      else socket.write("250 OK\r\n");
+      else if (cmd === "MAIL") {
+        from = line.replace(/^MAIL FROM:\s*/i, "");
+        socket.write("250 OK\r\n");
+      } else if (cmd === "RCPT") {
+        const rcpt = line.replace(/^RCPT TO:\s*/i, "");
+        to = to ? `${to}, ${rcpt}` : rcpt;
+        socket.write("250 OK\r\n");
+      } else if (cmd === "DATA") {
+        data = "";
+        socket.write("354 end with <CRLF>.<CRLF>\r\n");
+      } else if (cmd === "QUIT") socket.end("221 bye\r\n");
+      else if (cmd === "RSET") {
+        from = "";
+        to = "";
+        socket.write("250 OK\r\n");
+      } else socket.write("250 OK\r\n");
     }
   });
   socket.on("error", () => {});

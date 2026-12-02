@@ -3,6 +3,7 @@
 //   2. a call to any other host outside this machine is REFUSED and written to <state dir>/outgoing.log, so a browser check can never
 //      reach the internet by accident. (ULM_LS_ALLOW_EXTERNAL=1 turns the refusal off, for example to import a real web page.)
 // It changes no app file. If it is not loaded the app behaves exactly as in production.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const fs = require("node:fs");
 const AI_HOSTS = new Set(["api.deepseek.com", "api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com", "api.moonshot.ai", "api.x.ai"]);
 const LOCAL = new Set(["127.0.0.1", "localhost", "::1", "[::1]", "host.docker.internal"]);
