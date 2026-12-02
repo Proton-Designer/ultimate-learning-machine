@@ -206,6 +206,7 @@ export async function prepareReaderDocCore(db: Db, userId: string, rawBookId: un
       .select("id, title, author, file_path, reader_status, reader_source, reader_source_url, ingestion_mode")
       .eq("id", bookId)
       .eq("user_id", userId)
+      .is("deleted_at", null) // a hidden book is not prepared for reading
       .maybeSingle<BookForPrepare>();
     if (!book) throw new ReaderInputError("That book wasn't found.");
 
@@ -414,6 +415,7 @@ export async function getReaderBootstrapCore(db: Db, userId: string, rawBookId: 
       .select("id, title, author, reader_status, reader_word_count, reader_doc_version")
       .eq("id", bookId)
       .eq("user_id", userId)
+      .is("deleted_at", null) // a hidden book cannot be opened (the row rule says the same; this is the explicit first wall)
       .maybeSingle();
     if (!book) throw new ReaderInputError("That book wasn't found.");
 

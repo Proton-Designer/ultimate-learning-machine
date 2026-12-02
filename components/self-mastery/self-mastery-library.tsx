@@ -14,6 +14,8 @@ import { SemanticSearchPanel } from "./semantic-search-panel";
 import { UploadBookDialog } from "@/components/upload/upload-book-dialog";
 import { CheckInList } from "@/components/promotions/verdict-card";
 import { getDueCheckIns } from "@/lib/promotions/read";
+import { ImportReaderDialog } from "@/components/reader/import-reader-dialog";
+import { ReadButton } from "./read-button";
 import { getSelfMasteryLibrary } from "@/lib/self-mastery/get-library";
 import { INGESTION_UNAVAILABLE_MESSAGE, isIngestionAvailable } from "@/lib/self-mastery/ingestion-availability";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
@@ -37,8 +39,8 @@ function statusLine(book: LibraryBook, now: Date): string {
 /**
  * The library: every book with its state, the review entry card, and rename / delete / retry on each book.
  * "Add a book" sits next to the title and in the empty library; while book processing is not running it is replaced by a plain
- * message (a button that fails is worse than none). Search and "Explain it back" sit above the grid. Slots left for later cards, in this
- * order: read button on a book (reader card), weekly recap above the grid (notifications card).
+ * message (a button that fails is worse than none). Search and "Explain it back" sit above the grid. A book that can be opened in the reader has a Read / Continue button; "Import to read" (file, pasted text, link) sits beside
+ * "Add a book" and needs no processing service. Slot left for a later card: weekly recap above the grid (notifications card).
  */
 export async function SelfMasteryLibrary() {
   const books = await getSelfMasteryLibrary();
@@ -55,7 +57,12 @@ export async function SelfMasteryLibrary() {
       <PageHeader
         title="Library"
         description="Your books and what you remember from them."
-        actions={canAddBooks ? <UploadBookDialog /> : undefined}
+        actions={
+          <>
+            <ImportReaderDialog />
+            {canAddBooks ? <UploadBookDialog /> : null}
+          </>
+        }
       />
       {canAddBooks ? null : (
         <p className="text-sm text-muted-foreground" role="status" data-testid="adding-unavailable">
@@ -74,9 +81,12 @@ export async function SelfMasteryLibrary() {
           <BookOpen className="size-8 text-muted-foreground/50" strokeWidth={1.5} aria-hidden />
           <p className="text-base font-medium">Your library is empty</p>
           <p className="max-w-sm text-sm text-muted-foreground">
-            Books you add show up here with their lessons and how well you remember them. Once a book is added you can review it from this page.
+            Books you add show up here with their lessons and how well you remember them. Once a book is added you can review it from this page, and anything you import to read opens in the reader.
           </p>
-          {canAddBooks ? <UploadBookDialog /> : null}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <ImportReaderDialog />
+            {canAddBooks ? <UploadBookDialog /> : null}
+          </div>
         </div>
       ) : (
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Books">
@@ -114,6 +124,7 @@ export async function SelfMasteryLibrary() {
                 </div>
               ) : null}
               <div className="flex items-center justify-end">
+                {book.canRead ? <ReadButton bookId={book.id} progressPct={book.readProgress?.pct ?? null} started={book.readProgress != null} /> : null}
                 <RenameBookButton bookId={book.id} title={book.title} author={book.author} />
                 <DeleteBookButton bookId={book.id} title={book.title} readerOnly={false} />
               </div>

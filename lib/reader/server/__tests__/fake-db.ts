@@ -107,6 +107,10 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   eq(col: string, v: unknown) {
     return this.f(col, "eq", (r) => r[col] === v);
   }
+  /** `.is(col, null)`: the column is empty (a missing field counts as empty, like a null column). */
+  is(col: string, v: null | boolean) {
+    return this.f(col, "is", (r) => (v === null ? r[col] == null : r[col] === v));
+  }
   in(col: string, vs: unknown[]) {
     return this.f(col, "in", (r) => vs.includes(r[col]));
   }

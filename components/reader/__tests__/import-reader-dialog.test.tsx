@@ -1,0 +1,282 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReaderImportPreview } from "@/lib/reader/types";
+
+const push = vi.fn();
+const router = { push };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+const createImport = vi.fn();
+const prepare = vi.fn();
+const confirm = vi.fn();
+const cancel = vi.fn(async (_id: string) => ({ ok: true }));
+vi.mock("@/app/(app)/personal/reader-actions", () => ({
+  createReaderImport: (i: unknown) => createImport(i),
+  prepareReaderDoc: (id: string) => prepare(id),
+  confirmReaderImport: (id: string, e: unknown) => confirm(id, e),
+  cancelReaderImport: (id: string) => cancel(id),
+}));
+const upload = vi.fn(async (..._a: unknown[]) => ({ data: {}, error: null as { message: string } | null }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ storage: { from: () => ({ uploadToSignedUrl: upload }) } }) }));
+
+import { ImportReaderDialog, readingTimeLabel } from "../import-reader-dialog";
+
+const PREVIEW: ReaderImportPreview = {
+  bookId: "b-1",
+  title: "Deep Work",
+  author: "Cal Newport",
+  source: "epub",
+  wordCount: 61234,
+  chapters: [{ title: "Intro", firstWord: 0 }, { title: "Chapter 1", firstWord: 900 }],
+  sample: "The first words of the book …",
+  warnings: ["2 pages had no text and were skipped."],
+};
+
+async function openWithFile(user: ReturnType<typeof userEvent.setup>, name = "deep.epub") {
+  render(<ImportReaderDialog />);
+  await user.click(screen.getByTestId("import-to-read-trigger"));
+  await user.upload(screen.getByTestId("import-file-input") as HTMLInputElement, new File(["PK"], name));
+}
+
+describe("ImportReaderDialog", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    createImport.mockReset().mockResolvedValue({ ok: true, bookId: "b-1", upload: { path: "u/b-1/source.epub", token: "t", contentType: "application/epub+zip" } });
+    prepare.mockReset().mockResolvedValue({ ok: true, preview: PREVIEW });
+    confirm.mockReset().mockResolvedValue({ ok: true });
+    upload.mockReset().mockResolvedValue({ data: {}, error: null });
+  });
+
+  it("file: create -> upload with the server's content type -> prepare -> preview -> start reading opens /read/<id>", async () => {
+    const user = userEvent.setup();
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByTestId("import-preview")).toBeInTheDocument();
+    expect(createImport).toHaveBeenCalledWith({ kind: "file", filename: "deep.epub", fileSizeBytes: 2 });
+    expect(upload).toHaveBeenCalledWith("u/b-1/source.epub", "t", expect.any(File), { contentType: "application/epub+zip" });
+    expect(screen.getByTestId("import-stats")).toHaveTextContent("61,234 words");
+    expect(screen.getByText(/2 pages had no text/)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Title"));
+    await user.type(screen.getByLabelText("Title"), "Deep Work (2016)");
+    await user.click(screen.getByRole("button", { name: "Start reading" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/read/b-1"));
+    expect(confirm).toHaveBeenCalledWith("b-1", { title: "Deep Work (2016)", author: "Cal Newport" });
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("the preview's reading time uses the person's saved speed (300 when none is saved)", async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByTestId("import-stats")).toHaveTextContent("about 3 h 24 min at 300 words per minute");
+  });
+
+  it("... and at 600 wpm when the reader saved 600", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("ulm.reader.settings", JSON.stringify({ wpm: 600 }));
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByTestId("import-stats")).toHaveTextContent("about 1 h 42 min at 600 words per minute");
+    localStorage.clear();
+  });
+
+  it("dropping a file on the file area picks it, with the same size check as the picker", async () => {
+    const user = userEvent.setup();
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    const zone = screen.getByTestId("import-dropzone");
+    const small = new File(["PK"], "dropped.epub");
+    fireEvent.drop(zone, { dataTransfer: { files: [small] } });
+    expect(screen.getByTestId("import-file-label")).toHaveTextContent("dropped.epub");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(createImport).toHaveBeenCalledWith({ kind: "file", filename: "dropped.epub", fileSizeBytes: 2 }));
+  });
+
+  it("an oversized dropped file is refused with the size message and not selected", async () => {
+    const user = userEvent.setup();
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    const big = new File(["x"], "huge.pdf");
+    Object.defineProperty(big, "size", { value: 60 * 1024 * 1024 });
+    fireEvent.drop(screen.getByTestId("import-dropzone"), { dataTransfer: { files: [big] } });
+    expect(screen.getByRole("alert")).toHaveTextContent(/50 MB|too large|size/i);
+    expect(screen.getByTestId("import-file-label")).not.toHaveTextContent("huge.pdf");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled(); // nothing selected, so nothing to import
+  });
+
+  it("cancel in the preview deletes the import and returns to the form", async () => {
+    const user = userEvent.setup();
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByTestId("import-preview");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith("b-1"));
+    expect(await screen.findByRole("button", { name: /Import$/ })).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("a typed server failure shows its message, cleans up the row and offers Try again", async () => {
+    prepare.mockResolvedValue({ ok: false, message: "This PDF has no selectable text (it looks scanned). OCR isn't supported yet.", code: "no_text" });
+    const user = userEvent.setup();
+    await openWithFile(user, "scan.pdf");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("OCR isn't supported yet");
+    expect(cancel).toHaveBeenCalledWith("b-1");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("an upload failure cleans up and shows a retryable message", async () => {
+    upload.mockResolvedValue({ data: {}, error: { message: "network down" } });
+    const user = userEvent.setup();
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("upload didn't go through");
+    expect(cancel).toHaveBeenCalledWith("b-1");
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it("paste uploads the text as a plain-text blob; link needs no upload", async () => {
+    const user = userEvent.setup();
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    await user.click(screen.getByRole("button", { name: "Paste" }));
+    await user.type(screen.getByLabelText("Text to read"), "Some words to read.");
+    createImport.mockResolvedValueOnce({ ok: true, bookId: "b-2", upload: { path: "u/b-2/source.txt", token: "t2", contentType: "text/plain" } });
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByTestId("import-preview");
+    expect(createImport).toHaveBeenLastCalledWith({ kind: "paste" });
+    expect(upload).toHaveBeenCalledWith("u/b-2/source.txt", "t2", expect.any(Blob), { contentType: "text/plain" });
+  });
+
+  it("link: sends the url and skips the upload step", async () => {
+    createImport.mockResolvedValue({ ok: true, bookId: "b-3", upload: null });
+    const user = userEvent.setup();
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    await user.click(screen.getByRole("button", { name: "Link" }));
+    await user.type(screen.getByLabelText("Article link"), "https://example.com/post");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByTestId("import-preview");
+    expect(createImport).toHaveBeenCalledWith({ kind: "url", url: "https://example.com/post" });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it("Import stays disabled until there is something to import (positive control)", async () => {
+    const user = userEvent.setup();
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+  });
+});
+
+describe("readingTimeLabel", () => {
+  it("formats minutes and hours", () => {
+    expect(readingTimeLabel(300)).toBe("about 1 min");
+    expect(readingTimeLabel(30000)).toBe("about 1 h 40 min");
+    expect(readingTimeLabel(18000)).toBe("about 1 h");
+  });
+});
+
+describe("a failure keeps what was typed and says so", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    createImport.mockReset().mockResolvedValue({ ok: true, bookId: "b-1", upload: { path: "u/b-1/source.txt", token: "t", contentType: "text/plain" } });
+    prepare.mockReset().mockResolvedValue({ ok: true, preview: PREVIEW });
+    confirm.mockReset().mockResolvedValue({ ok: true });
+    upload.mockReset().mockResolvedValue({ data: {}, error: null });
+  });
+
+  it("pasted text: a refused import leaves the text in the box and the message says it is still there", async () => {
+    const user = userEvent.setup();
+    createImport.mockResolvedValue({ ok: false, message: "That text is too long to import." });
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    await user.click(screen.getByRole("button", { name: "Paste" }));
+    await user.type(screen.getByLabelText("Text to read"), "My long article");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("too long to import");
+    expect(alert).toHaveTextContent("Your text is still here.");
+    expect(screen.getByLabelText("Text to read")).toHaveValue("My long article");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+  });
+
+  it("pasted text: an import that breaks half way (the call throws) also keeps the text and says so", async () => {
+    const user = userEvent.setup();
+    createImport.mockRejectedValue(new Error("boom"));
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    await user.click(screen.getByRole("button", { name: "Paste" }));
+    await user.type(screen.getByLabelText("Text to read"), "Half-way text");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("didn't go through");
+    expect(alert).toHaveTextContent("Your text is still here.");
+    expect(screen.getByLabelText("Text to read")).toHaveValue("Half-way text");
+  });
+
+  it("link: a refused address leaves the link in the box and says so", async () => {
+    const user = userEvent.setup();
+    createImport.mockResolvedValue({ ok: false, message: "That link points to a private or local address, which can't be imported." });
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    await user.click(screen.getByRole("button", { name: "Link" }));
+    await user.type(screen.getByLabelText("Article link"), "http://localhost/x");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("private or local");
+    expect(alert).toHaveTextContent("Your link is still here.");
+    expect(screen.getByLabelText("Article link")).toHaveValue("http://localhost/x");
+  });
+
+  it("file: a failed upload keeps the chosen file and cleans up the half-made import", async () => {
+    const user = userEvent.setup();
+    upload.mockResolvedValue({ data: {}, error: { message: "network" } });
+    await openWithFile(user, "deep.txt");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("didn't go through");
+    expect(alert).toHaveTextContent("Your file is still chosen.");
+    expect(screen.getByTestId("import-file-label")).toHaveTextContent("deep.txt");
+    expect(cancel).toHaveBeenCalledWith("b-1");
+  });
+
+  it("the preview: a failed 'Start reading' keeps the edited title and author, says so, and does not leave the page", async () => {
+    const user = userEvent.setup();
+    confirm.mockResolvedValue({ ok: false, message: "We couldn't add that to your library." });
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByTestId("import-preview");
+    await user.clear(screen.getByLabelText("Title"));
+    await user.type(screen.getByLabelText("Title"), "My own title");
+    await user.click(screen.getByRole("button", { name: "Start reading" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("couldn't add that");
+    expect(alert).toHaveTextContent("Your title and author are still here.");
+    expect(screen.getByLabelText("Title")).toHaveValue("My own title");
+    expect(push).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled(); // the import is still there to try again
+  });
+
+  it("the preview: 'Start reading' where the call itself throws keeps the preview and edits, says so, and can be retried", async () => {
+    const user = userEvent.setup();
+    confirm.mockRejectedValueOnce(new Error("fetch failed"));
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByTestId("import-preview");
+    await user.clear(screen.getByLabelText("Title"));
+    await user.type(screen.getByLabelText("Title"), "My own title");
+    await user.click(screen.getByRole("button", { name: "Start reading" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("couldn't add that");
+    expect(alert).toHaveTextContent("Your title and author are still here.");
+    expect(screen.getByLabelText("Title")).toHaveValue("My own title");
+    expect(screen.getByRole("button", { name: "Start reading" })).toBeEnabled(); // not stuck on "Adding to your library…"
+    expect(push).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Start reading" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/read/b-1"));
+  });
+});

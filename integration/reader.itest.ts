@@ -181,7 +181,11 @@ describe("highlights belong to one person", () => {
     psql(`update public.books set deleted_at = now() where id = '${BOOK_A}'`);
     const all = await core.listHighlightsCore(dbA, A, null);
     expect(all.ok && all.highlights).toEqual([]);
+    // a hidden book cannot be opened in the reader, or prepared for it, by its owner either
+    expect(await core.getReaderBootstrapCore(dbA, A, BOOK_A)).toMatchObject({ ok: false, message: "That book wasn't found." });
+    expect(await core.prepareReaderDocCore(dbA, A, BOOK_A)).toMatchObject({ ok: false });
     psql(`update public.books set deleted_at = null where id = '${BOOK_A}'`);
+    expect((await core.getReaderBootstrapCore(dbA, A, BOOK_A)).ok).toBe(true);
     const back = await core.listHighlightsCore(dbA, A, null);
     expect(back.ok && back.highlights.map((h) => h.text)).toEqual(["kept while hidden"]);
   });

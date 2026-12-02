@@ -13,6 +13,7 @@ import type { PromotionOfLesson } from "@/lib/promotions/types";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
 import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
 import { AgentWorkCard } from "./agent-work-card";
+import { ReadButton } from "./read-button";
 
 // No "Start studying" button on this page: the review session is entered from the library and the review page and mixes
 // lessons across books. This page owns the per-book detail (lessons, mechanism / action_template, provenance, memory strength).
@@ -42,6 +43,11 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
           {book.author ? <p className="text-sm text-muted-foreground">{book.author}</p> : null}
           <OpenOriginalLink url={book.sourceUrl} />
         </div>
+        {book.canRead ? (
+          <div className="ml-auto">
+            <ReadButton bookId={bookId} progressPct={book.readProgress?.pct ?? null} started={book.readProgress != null} size="default" />
+          </div>
+        ) : null}
       </div>
 
       {book.status === "failed" ? (
@@ -110,7 +116,7 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
           <div className="flex flex-col gap-4">
             {book.lessons.map((lesson) => (
               <div key={lesson.id}>
-                <LessonCard lesson={lesson} readerHref={null} promotion={promotions[lesson.id] ?? null} />
+                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions[lesson.id] ?? null} />
               </div>
             ))}
           </div>
@@ -119,7 +125,7 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
 
       {book.status === "ready" && book.lessons.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No lessons found for this book yet.
+          {book.ingestionMode === "reader" ? "This book is for reading: it has no lesson cards." : "No lessons found for this book yet."}
         </p>
       ) : null}
     </PageContainer>
