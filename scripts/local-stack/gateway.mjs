@@ -90,8 +90,43 @@ function fillSchema(schema, key = "value", depth = 0) {
   if (type === "boolean") return true;
   return `Local fake text for ${key} (no real AI was used).`;
 }
-function fakeToolArguments(name, schema) {
+/**
+ * The app throws away anything that is not grounded in the book (a lesson's quote must appear word for word in the passage), that merely
+ * repeats the quote, whose title, claim and mechanism are about different things, or whose card questions give the answer away. A generic
+ * "fill every string" answer fails all of that, so no book would ever finish. These answers pass those checks and say plainly that they are fake.
+ */
+const sentencesOf = (text) => text.replace(/\s+/g, " ").split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter((x) => x.length >= 30 && x.length <= 220 && /^[A-Za-z]/.test(x));
+const topWord = (q) => (q.match(/[A-Za-z]{6,}/g) ?? ["idea"]).sort((a, b) => b.length - a.length)[0].toLowerCase();
+function fakeLessons(messages) {
+  const user = [...(messages ?? [])].reverse().find((m) => m.role === "user")?.content;
+  const text = typeof user === "string" ? (user.split('"""')[1] ?? "") : "";
+  const quotes = sentencesOf(text).slice(0, 2);
+  if (quotes.length === 0 && text.trim().length >= 20) quotes.push(text.replace(/\s+/g, " ").trim().slice(0, 120));
+  return {
+    lessons: quotes.map((q) => {
+      const w = topWord(q);
+      return {
+        title: `Build a steady daily habit around ${w}`,
+        core_claim: `Doing a little ${w} each day, at a steady pace, builds the habit over time (local fake lesson).`,
+        mechanism: `A steady daily pace builds a habit around ${w} because each small repetition makes the next one easier.`,
+        action_template: `Do a small steady part of ${w} every day this week.`,
+        provenance_quote: q,
+      };
+    }),
+  };
+}
+function fakeCards() {
+  return {
+    free_recall_prompt: "Which routine does this card ask you to recall?",
+    application_prompt: "You skipped your plan on a busy day. What would you do next?",
+    application_answer: "Restart with a tiny step the same evening instead of waiting for a perfect day.",
+    why_prompt: "Why does the approach in this lesson work?",
+  };
+}
+function fakeToolArguments(name, schema, messages) {
   if (/entailment/i.test(name)) return { verdict: "SUPPORTS", reason: "Local fake verdict." };
+  if (name === "extracted_lessons") return fakeLessons(messages);
+  if (name === "generated_cards") return fakeCards();
   return fillSchema(schema, name);
 }
 /** A 384-number vector made from the words of the text, so texts that share words are near each other (search works a little). */
@@ -109,6 +144,14 @@ function logAi(line) {
   appendFileSync(AI_LOG, `${new Date().toISOString()} ${line}\n`);
 }
 const FAKE_TEXT = "This is a local fake answer. No real AI service was used.";
+/** Plain answers: the "explain it back" check wants a JSON object with follow-up questions and gap feedback; everything else gets the plain fake sentence. */
+function fakeText(json) {
+  const system = (json.messages ?? []).find((m) => m.role === "system")?.content;
+  if (typeof system === "string" && /teach-back/i.test(system)) {
+    return JSON.stringify({ followUpQuestions: ["Local fake question: what would you do on a day you skip it?"], gapFeedback: "Local fake feedback: this is a made-up answer and no real AI service was used." });
+  }
+  return json.response_format?.type === "json_object" ? JSON.stringify({ result: FAKE_TEXT }) : FAKE_TEXT;
+}
 
 function handleAi(path, body) {
   let json = {};
@@ -133,8 +176,8 @@ function handleAi(path, body) {
     const tool = json.tool_choice?.function?.name ?? json.tools?.[0]?.function?.name;
     logAi(`chat ${tool ? `tool ${tool}` : "text"}`);
     const message = tool
-      ? { role: "assistant", content: null, tool_calls: [{ id: "call_fake_1", type: "function", function: { name: tool, arguments: JSON.stringify(fakeToolArguments(tool, json.tools?.find((t) => t.function?.name === tool)?.function?.parameters)) } }] }
-      : { role: "assistant", content: json.response_format?.type === "json_object" ? JSON.stringify({ result: FAKE_TEXT }) : FAKE_TEXT };
+      ? { role: "assistant", content: null, tool_calls: [{ id: "call_fake_1", type: "function", function: { name: tool, arguments: JSON.stringify(fakeToolArguments(tool, json.tools?.find((t) => t.function?.name === tool)?.function?.parameters, json.messages)) } }] }
+      : { role: "assistant", content: fakeText(json) };
     return [200, { id: "chatcmpl-fake", object: "chat.completion", created: Math.floor(Date.now() / 1000), model: json.model ?? "fake-model", choices: [{ index: 0, message, finish_reason: tool ? "tool_calls" : "stop" }], usage: { prompt_tokens: 20, completion_tokens: 12, total_tokens: 32 }, total_cost_usd: 0 }];
   }
   if (/\/v1\/messages$/.test(path)) {
@@ -151,6 +194,22 @@ function handleAi(path, body) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------- storage
+/** supabase-js sends a file as multipart form data (keep only the part that has a filename) or as the raw body with its content type. */
+function parseUpload(raw, type) {
+  const boundary = /boundary=(.+)$/.exec(type)?.[1];
+  let bytes = raw;
+  let mimetype = type;
+  if (boundary) {
+    const text = raw.toString("latin1");
+    for (const part of text.split(`--${boundary}`)) {
+      const headEnd = part.indexOf("\r\n\r\n");
+      if (headEnd < 0 || !/filename=/i.test(part.slice(0, headEnd))) continue;
+      mimetype = /Content-Type: ([^\r\n]+)/i.exec(part.slice(0, headEnd))?.[1] ?? "application/octet-stream";
+      bytes = Buffer.from(part.slice(headEnd + 4, part.lastIndexOf("\r\n")), "latin1");
+    }
+  }
+  return { bytes, mimetype };
+}
 function handleStorage(req, res, reqUrl, bodyFn) {
   const s = decodeURIComponent(reqUrl.pathname).slice("/storage/v1".length);
   return (async () => {
@@ -177,22 +236,14 @@ function handleStorage(req, res, reqUrl, bodyFn) {
     if (req.method === "PUT" && s.startsWith(`/object/upload/sign/${BUCKET}/`)) {
       const path = s.slice(`/object/upload/sign/${BUCKET}/`.length);
       if (reqUrl.searchParams.get("token") !== `upload-token-${path}`) return send(res, 403, { message: "bad upload token" });
-      const raw = await bodyFn();
-      const type = String(req.headers["content-type"] ?? "");
-      const boundary = /boundary=(.+)$/.exec(type)?.[1];
-      let bytes = raw;
-      let mimetype = type;
-      if (boundary) {
-        // supabase-js sends the file as multipart form data; keep only the part that has a filename
-        const text = raw.toString("latin1");
-        for (const part of text.split(`--${boundary}`)) {
-          const headEnd = part.indexOf("\r\n\r\n");
-          if (headEnd < 0 || !/filename=/i.test(part.slice(0, headEnd))) continue;
-          mimetype = /Content-Type: ([^\r\n]+)/i.exec(part.slice(0, headEnd))?.[1] ?? "application/octet-stream";
-          bytes = Buffer.from(part.slice(headEnd + 4, part.lastIndexOf("\r\n")), "latin1");
-        }
-      }
-      objects.set(path, { bytes, mimetype });
+      objects.set(path, parseUpload(await bodyFn(), String(req.headers["content-type"] ?? "")));
+      return send(res, 200, { Key: `${BUCKET}/${path}` });
+    }
+    // The app's own server-side upload (for example the reader's prepared text, reader-v1.json): POST (or PUT with upsert) /object/<bucket>/<path>.
+    if ((req.method === "POST" || req.method === "PUT") && s.startsWith(`/object/${BUCKET}/`)) {
+      const path = s.slice(`/object/${BUCKET}/`.length);
+      if (objects.has(path) && req.method === "POST" && String(req.headers["x-upsert"] ?? "") !== "true") return send(res, 400, { statusCode: "409", error: "Duplicate", message: "The resource already exists" });
+      objects.set(path, parseUpload(await bodyFn(), String(req.headers["content-type"] ?? "")));
       return send(res, 200, { Key: `${BUCKET}/${path}` });
     }
     if (req.method === "POST" && s.startsWith(`/object/sign/${BUCKET}/`)) {

@@ -2,6 +2,8 @@
 -- every fifth one rated "Again" (rating 1). Needs person A (ana@local.test) to own at least one card, i.e. a processed book.
 --   scripts/local-stack/psql.sh < scripts/local-stack/seed-last-week-reviews.sql
 -- Safe to run twice (it just adds more reviews). Local throwaway database only.
+-- The reviews table takes the owner from the signed-in caller (reviews are never written on someone's behalf), so this session says it is ana.
+select set_config('request.jwt.claim.sub', (select id::text from auth.users where email = 'ana@local.test'), false);
 with me as (select id as user_id from auth.users where email = 'ana@local.test'),
      mine as (select c.id as card_id, c.book_id, c.user_id, row_number() over (order by c.id) - 1 as k, count(*) over () as total
               from public.cards c join me on me.user_id = c.user_id join public.books b on b.id = c.book_id and b.deleted_at is null),
