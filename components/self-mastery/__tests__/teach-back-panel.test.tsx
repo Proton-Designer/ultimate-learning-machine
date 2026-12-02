@@ -1,0 +1,181 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { TeachBackPanel } from "../teach-back-panel";
+import type { TeachableLesson, SubmitTeachBackResult } from "@/app/(app)/personal/teach-back-actions";
+
+const getTeachableLessonsMock = vi.fn(async (..._args: unknown[]): Promise<TeachableLesson[]> => []);
+const submitTeachBackMock = vi.fn(async (..._args: unknown[]): Promise<SubmitTeachBackResult> => ({ outcome: "evaluated", followUpQuestions: [], gapFeedback: "" }));
+const getLessonFeedbackStateMock = vi.fn(async (..._args: unknown[]): Promise<import("@/lib/self-mastery/feedback-notes").FeedbackState> => ({ notes: [], pending: false }));
+const markLessonFeedbackSeenMock = vi.fn(async (..._args: unknown[]) => {});
+vi.mock("@/app/(app)/personal/teach-back-actions", () => ({
+  getTeachableLessons: (...args: unknown[]) => getTeachableLessonsMock(...args),
+  submitTeachBack: (...args: unknown[]) => submitTeachBackMock(...args),
+  getLessonFeedbackState: (...args: unknown[]) => getLessonFeedbackStateMock(...args),
+  markLessonFeedbackSeen: (...args: unknown[]) => markLessonFeedbackSeenMock(...args),
+}));
+
+describe("TeachBackPanel", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getTeachableLessonsMock.mockResolvedValue([]);
+    getLessonFeedbackStateMock.mockResolvedValue({ notes: [], pending: false });
+  });
+
+  it("renders nothing when there are no ready books", () => {
+    const { container } = render(<TeachBackPanel books={[]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("picking a book fetches its lessons", async () => {
+    getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spaced repetition", coreClaim: null }]);
+    const user = userEvent.setup();
+    render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+
+    await waitFor(() => expect(getTeachableLessonsMock).toHaveBeenCalledWith("b1"));
+    expect(await screen.findByRole("button", { name: "Spaced repetition" })).toBeInTheDocument();
+  });
+
+  it("shows a clean empty state for a book with no teachable lessons", async () => {
+    getTeachableLessonsMock.mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+
+    expect(await screen.findByText(/no lessons ready to teach back on yet/i)).toBeInTheDocument();
+  });
+
+  it("the explanation textarea only appears after picking a lesson", async () => {
+    getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spaced repetition", coreClaim: null }]);
+    const user = userEvent.setup();
+    render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+    await screen.findByRole("button", { name: "Spaced repetition" });
+    expect(screen.queryByPlaceholderText(/explain this lesson/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Spaced repetition" }));
+    expect(screen.getByPlaceholderText(/explain this lesson/i)).toBeInTheDocument();
+  });
+
+  it("submitting calls submitTeachBack with the lesson id and typed explanation, then shows the result", async () => {
+    getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spaced repetition", coreClaim: null }]);
+    submitTeachBackMock.mockResolvedValue({
+      outcome: "evaluated",
+      followUpQuestions: ["What if you review too early?"],
+      gapFeedback: "You missed the retrieval-effort mechanism.",
+    });
+    const user = userEvent.setup();
+    render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+    await user.click(await screen.findByRole("button", { name: "Spaced repetition" }));
+    await user.type(screen.getByPlaceholderText(/explain this lesson/i), "My own explanation.");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+
+    await waitFor(() => expect(submitTeachBackMock).toHaveBeenCalledWith("l1", "My own explanation."));
+    expect(await screen.findByText("You missed the retrieval-effort mechanism.")).toBeInTheDocument();
+    expect(screen.getByText("What if you review too early?")).toBeInTheDocument();
+  });
+
+  it("a non-evaluated outcome (e.g. no_key) shows its own message, not the results block", async () => {
+    getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spaced repetition", coreClaim: null }]);
+    submitTeachBackMock.mockResolvedValue({ outcome: "no_key" });
+    const user = userEvent.setup();
+    render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+    await user.click(await screen.findByRole("button", { name: "Spaced repetition" }));
+    await user.type(screen.getByPlaceholderText(/explain this lesson/i), "My own explanation.");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(await screen.findByText(/add an ai key/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open settings" })).toHaveAttribute("href", "/settings");
+    expect(screen.queryByText("Gap feedback")).not.toBeInTheDocument();
+  });
+
+  it("Submit stays disabled until there's real text", async () => {
+    getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spaced repetition", coreClaim: null }]);
+    const user = userEvent.setup();
+    render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+    await user.click(await screen.findByRole("button", { name: "Spaced repetition" }));
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+  });
+
+  async function pickLesson(user: ReturnType<typeof userEvent.setup>) {
+    getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spaced repetition", coreClaim: null }]);
+    render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+    await user.click(await screen.findByRole("button", { name: "Spaced repetition" }));
+  }
+
+  it("feedback later: a queued explanation says the agent will add feedback on its next run", async () => {
+    const user = userEvent.setup();
+    submitTeachBackMock.mockResolvedValue({ outcome: "queued" });
+    await pickLesson(user);
+    await user.type(screen.getByPlaceholderText(/explain this lesson/i), "Spacing reviews out beats cramming because forgetting is gradual.");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByText(/Your agent will add feedback on its next run/)).toBeInTheDocument();
+  });
+
+  it("picking a lesson shows feedback an agent attached earlier (with follow-up questions and its source) and marks it seen", async () => {
+    const user = userEvent.setup();
+    getLessonFeedbackStateMock.mockResolvedValue({
+      pending: false,
+      notes: [{ id: "n1", attempt: "spacing is good", feedback: "You missed why the intervals grow.", suggestedRating: null, followUpQuestions: ["What happens if you review too early?"], sourceLabel: "Written by Claude via your connector", createdAt: "2026-10-24T14:00:00Z", isNew: true }],
+    });
+    await pickLesson(user);
+    const notes = await screen.findByTestId("agent-feedback-notes");
+    expect(notes).toHaveTextContent("You missed why the intervals grow.");
+    expect(notes).toHaveTextContent("What happens if you review too early?");
+    expect(notes).toHaveTextContent("Written by Claude via your connector");
+    await waitFor(() => expect(markLessonFeedbackSeenMock).toHaveBeenCalledWith(["n1"]));
+  });
+
+  it("a lesson with an explanation still waiting on the agent says so", async () => {
+    const user = userEvent.setup();
+    getLessonFeedbackStateMock.mockResolvedValue({ notes: [], pending: true });
+    await pickLesson(user);
+    expect(await screen.findByTestId("agent-feedback-pending")).toBeInTheDocument();
+  });
+
+  it("a failed submit (the call itself throws) keeps what was typed and says it did not go through", async () => {
+    const user = userEvent.setup();
+    submitTeachBackMock.mockRejectedValue(new Error("network cut"));
+    await pickLesson(user);
+    await user.type(screen.getByPlaceholderText(/explain this lesson/i), "Spacing reviews out beats cramming because forgetting is gradual.");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByText(/didn't go through/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Your explanation")).toHaveValue("Spacing reviews out beats cramming because forgetting is gradual.");
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
+
+  it("an evaluation that comes back unusable also keeps the typed text", async () => {
+    const user = userEvent.setup();
+    submitTeachBackMock.mockResolvedValue({ outcome: "parse_failed" });
+    await pickLesson(user);
+    await user.type(screen.getByLabelText("Your explanation"), "Spacing reviews out beats cramming because forgetting is gradual.");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByText(/couldn't evaluate that/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Your explanation")).toHaveValue("Spacing reviews out beats cramming because forgetting is gradual.");
+  });
+
+  it("a failed lesson load says so and picking the book again retries", async () => {
+    const user = userEvent.setup();
+    getTeachableLessonsMock.mockRejectedValueOnce(new Error("down"));
+    render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't load the lessons/i);
+    expect(screen.queryByText("Loading lessons…")).not.toBeInTheDocument();
+    getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spaced repetition", coreClaim: null }]);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+    expect(await screen.findByRole("button", { name: "Spaced repetition" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("the pickers say which book and lesson are chosen", async () => {
+    const user = userEvent.setup();
+    await pickLesson(user);
+    expect(screen.getByRole("button", { name: "Atomic Habits" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Spaced repetition" })).toHaveAttribute("aria-pressed", "true");
+  });
+});

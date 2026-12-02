@@ -1,0 +1,200 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { getTeachableLessons, submitTeachBack, getLessonFeedbackState, markLessonFeedbackSeen, type TeachableLesson, type SubmitTeachBackResult } from "@/app/(app)/personal/teach-back-actions";
+import type { FeedbackState } from "@/lib/self-mastery/feedback-notes";
+
+const OUTCOME_MESSAGE: Record<string, string> = {
+  too_short: "Write a bit more — at least a couple of sentences of your own explanation.",
+  no_key: "Add an AI key in Settings to use this.",
+  unavailable: "AI evaluation isn't available right now — try again shortly.",
+  parse_failed: "Couldn't evaluate that — try again, or pick a different lesson.",
+  failed: "That didn't go through. Your explanation is still here: try again.",
+  queued: "Saved. Your agent will add feedback on its next run; it will show here the next time you open this lesson.",
+};
+
+/**
+ * Explain it back: pick a ready book, pick one of its active lessons, write your own explanation, get probing
+ * follow-up questions and gap feedback back in one evaluation (lib/self-mastery/teach-back.ts explains why this is
+ * one call, not an open-ended chat). Standalone, not part of the review session overlay. A failed call never clears
+ * what was typed.
+ */
+export function TeachBackPanel({ books }: { books: { id: string; title: string }[] }) {
+  const [bookId, setBookId] = useState<string | null>(null);
+  const [lessons, setLessons] = useState<TeachableLesson[] | null>(null);
+  const [lessonId, setLessonId] = useState<string | null>(null);
+  const [explanation, setExplanation] = useState("");
+  const [result, setResult] = useState<SubmitTeachBackResult | { outcome: "failed" } | null>(null);
+  // Feedback an agent attached to earlier explanations of the picked lesson ("feedback later"), and whether one is still on its way.
+  const [agentFeedback, setAgentFeedback] = useState<FeedbackState | null>(null);
+  const [lessonsError, setLessonsError] = useState(false);
+  const [isPending, startTransition] = useTransition();
+
+  if (books.length === 0) return null;
+
+  function pickBook(id: string) {
+    setBookId(id);
+    setLessonId(null);
+    setLessons(null);
+    setResult(null);
+    setLessonsError(false);
+    startTransition(async () => {
+      try {
+        setLessons(await getTeachableLessons(id));
+      } catch {
+        setLessonsError(true);
+      }
+    });
+  }
+
+  function pickLesson(id: string) {
+    setLessonId(id);
+    setExplanation("");
+    setResult(null);
+    setAgentFeedback(null);
+    getLessonFeedbackState(id)
+      .then((state) => {
+        setAgentFeedback(state);
+        const fresh = state.notes.filter((n) => n.isNew).map((n) => n.id);
+        if (fresh.length > 0) void markLessonFeedbackSeen(fresh).catch(() => {});
+      })
+      .catch(() => {});
+  }
+
+  function handleSubmit() {
+    if (!lessonId) return;
+    startTransition(async () => {
+      try {
+        setResult(await submitTeachBack(lessonId, explanation));
+      } catch {
+        // The call itself failed (network, server): keep what was typed and say so.
+        setResult({ outcome: "failed" });
+      }
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-border/40 bg-card p-4">
+      <h3 className="text-sm font-medium">Explain it back</h3>
+      <p className="text-xs text-muted-foreground">Explain a lesson in your own words — get probing questions and honest gap feedback.</p>
+
+      <div className="flex flex-wrap gap-2">
+        {books.map((b) => (
+          <button
+            key={b.id}
+            type="button"
+            onClick={() => pickBook(b.id)}
+            aria-pressed={bookId === b.id}
+            className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+              bookId === b.id ? "border-foreground bg-foreground text-background" : "border-border/50 text-muted-foreground hover:border-border hover:text-foreground"
+            }`}
+          >
+            {b.title}
+          </button>
+        ))}
+      </div>
+
+      {bookId && lessons === null && !lessonsError && <p className="text-xs text-muted-foreground">Loading lessons…</p>}
+      {bookId && lessonsError && (
+        <p role="alert" className="text-xs text-muted-foreground">
+          Couldn&apos;t load the lessons. Pick the book again to retry.
+        </p>
+      )}
+      {bookId && lessons !== null && lessons.length === 0 && <p className="text-xs text-muted-foreground">No lessons ready to teach back on yet.</p>}
+      {bookId && lessons !== null && lessons.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {lessons.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              onClick={() => pickLesson(l.id)}
+              aria-pressed={lessonId === l.id}
+              className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                lessonId === l.id ? "border-foreground bg-foreground text-background" : "border-border/50 text-muted-foreground hover:border-border hover:text-foreground"
+              }`}
+            >
+              {l.title}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {lessonId && (
+        <div className="flex flex-col gap-2">
+          <textarea
+            value={explanation}
+            onChange={(e) => setExplanation(e.target.value)}
+            aria-label="Your explanation"
+            placeholder="Explain this lesson in your own words, as if teaching someone else…"
+            rows={4}
+            className="w-full rounded-md border border-input bg-transparent p-2 text-sm"
+          />
+          <button
+            type="button"
+            disabled={isPending || explanation.trim().length === 0}
+            onClick={handleSubmit}
+            className="self-start rounded-md border border-border/50 px-3 py-1.5 text-xs hover:border-border disabled:opacity-50"
+          >
+            {isPending ? "Evaluating…" : "Submit"}
+          </button>
+        </div>
+      )}
+
+      {lessonId && agentFeedback && agentFeedback.pending && result?.outcome !== "queued" && (
+        <p data-testid="agent-feedback-pending" className="text-xs text-muted-foreground">
+          Your agent will add feedback on your earlier explanation on its next run.
+        </p>
+      )}
+      {lessonId && agentFeedback && agentFeedback.notes.length > 0 && (
+        <div data-testid="agent-feedback-notes" className="flex flex-col gap-2 rounded-lg border border-border/40 p-3 text-xs">
+          <span className="font-medium">Feedback from your agent on an earlier explanation</span>
+          {agentFeedback.notes.map((n) => (
+            <div key={n.id} className="flex flex-col gap-1">
+              <p className="text-muted-foreground">You wrote: &ldquo;{n.attempt.length > 160 ? `${n.attempt.slice(0, 159)}…` : n.attempt}&rdquo;</p>
+              <p>{n.feedback}</p>
+              {n.followUpQuestions.length > 0 && (
+                <ul className="list-inside list-disc text-muted-foreground">
+                  {n.followUpQuestions.map((q, i) => (
+                    <li key={i}>{q}</li>
+                  ))}
+                </ul>
+              )}
+              {n.sourceLabel ? <p className="text-muted-foreground/80">{n.sourceLabel}</p> : null}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {result && result.outcome !== "evaluated" && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {OUTCOME_MESSAGE[result.outcome] ?? "Something went wrong."}
+          {result.outcome === "no_key" ? (
+            <>
+              {" "}
+              <Link href="/settings" className="underline">
+                Open settings
+              </Link>
+            </>
+          ) : null}
+        </p>
+      )}
+      {result && result.outcome === "evaluated" && (
+        <div className="flex flex-col gap-2 rounded-lg border border-border/40 p-3 text-xs">
+          <div>
+            <span className="font-medium">Gap feedback</span>
+            <p className="mt-1 text-muted-foreground">{result.gapFeedback}</p>
+          </div>
+          <div>
+            <span className="font-medium">Follow-up questions</span>
+            <ul className="mt-1 list-inside list-disc text-muted-foreground">
+              {result.followUpQuestions.map((q, i) => (
+                <li key={i}>{q}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

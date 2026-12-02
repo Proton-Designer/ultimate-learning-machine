@@ -9,6 +9,7 @@ import { DeleteBookButton } from "./delete-book-button";
 import { RetryBookButton } from "./retry-book-button";
 import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
 import { SessionEntryCard } from "./session/session-entry-card";
+import { TeachBackPanel } from "./teach-back-panel";
 import { getSelfMasteryLibrary } from "@/lib/self-mastery/get-library";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
 import { getDueSummary } from "@/app/(app)/personal/self-mastery-session-actions";
@@ -31,7 +32,7 @@ function statusLine(book: LibraryBook, now: Date): string {
 /**
  * The library: every book with its state, the review entry card, and rename / delete / retry on each book.
  * Slots left for later cards, in this order: upload button in the header and empty state (upload card), read button on a book
- * (reader card), weekly recap and search above the grid (settings / notifications cards).
+ * (reader card), weekly recap above the grid (notifications card).
  */
 export async function SelfMasteryLibrary() {
   const books = await getSelfMasteryLibrary();
@@ -97,6 +98,8 @@ export async function SelfMasteryLibrary() {
           ))}
         </ul>
       )}
+
+      <TeachBackPanel books={books.filter((b) => b.status === "ready").map((b) => ({ id: b.id, title: b.title }))} />
     </PageContainer>
   );
 }
