@@ -95,7 +95,14 @@ describe("submitTeachBack", () => {
     expect(result).toEqual({ outcome: "no_key" });
   });
 
-  // P3-03 regression guard: "recite" was named active in study-methods.ts
+  it("a reached monthly spend limit passes through as 'limit' and records no study method", async () => {
+    evaluateTeachBackMock.mockResolvedValue({ status: "limit" });
+    const result = await submitTeachBack("lesson-1", "A real explanation of the lesson content.");
+    expect(result).toEqual({ outcome: "limit" });
+    expect(recordTeachBackUsageMock).not.toHaveBeenCalled();
+  });
+
+  // The "recite" method was named active in study-methods.ts
   // but nothing ever called recordStudyMethods with it. These prove
   // submitTeachBack now bridges to it via recordTeachBackUsage, on a
   // genuine evaluated outcome only -- matching study-methods.ts's own

@@ -75,7 +75,7 @@ describe("evaluateTeachBack (P2-18)", () => {
     expect(await evaluateTeachBack(makeSupabase(), USER_ID, "lesson-1", "An explanation.")).toEqual({ status: "unavailable" });
 
     gatewayChatSpy.mockResolvedValue(monthlyCapBlockedResult());
-    expect(await evaluateTeachBack(makeSupabase(), USER_ID, "lesson-1", "An explanation.")).toEqual({ status: "unavailable" });
+    expect(await evaluateTeachBack(makeSupabase(), USER_ID, "lesson-1", "An explanation.")).toEqual({ status: "limit" });
   });
 
   it("returns parse_failed on non-JSON content, never throws", async () => {

@@ -8,6 +8,7 @@ import type { FeedbackState } from "@/lib/self-mastery/feedback-notes";
 const OUTCOME_MESSAGE: Record<string, string> = {
   too_short: "Write a bit more — at least a couple of sentences of your own explanation.",
   no_key: "Add an AI key in Settings to use this.",
+  limit: "You've reached your AI spending limit for this month. This works again when the month turns over.",
   unavailable: "AI evaluation isn't available right now — try again shortly.",
   parse_failed: "Couldn't evaluate that — try again, or pick a different lesson.",
   failed: "That didn't go through. Your explanation is still here: try again.",

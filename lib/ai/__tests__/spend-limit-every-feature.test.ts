@@ -79,10 +79,10 @@ afterEach(() => {
 });
 
 describe("past the monthly spend limit, no AI call leaves the app", () => {
-  it("explain it back is refused as unavailable and never reaches the provider", async () => {
+  it("explain it back is refused with the limit message and never reaches the provider", async () => {
     const { evaluateTeachBack } = await import("@/lib/self-mastery/teach-back");
     const result = await evaluateTeachBack(supabase, "user-1", "lesson-1", "My own explanation of the lesson, in my words.");
-    expect(result).toEqual({ status: "unavailable" });
+    expect(result).toEqual({ status: "limit" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

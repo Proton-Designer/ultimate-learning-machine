@@ -20,6 +20,8 @@ const MAX_EXPLANATION_CHARS = 4_000;
 export type TeachBackOutcome =
   | { status: "evaluated"; followUpQuestions: string[]; gapFeedback: string }
   | { status: "no_key" }
+  /** The person's own monthly AI spend limit is reached: said plainly, not as a vague failure. */
+  | { status: "limit" }
   | { status: "unavailable" }
   | { status: "parse_failed" };
 
@@ -106,7 +108,8 @@ export async function evaluateTeachBack(supabase: SupabaseClient, userId: string
   );
 
   if (!result.ok) {
-    if (result.attempts === undefined && !result.monthlyCapBlocked) return { status: "no_key" };
+    if (result.monthlyCapBlocked) return { status: "limit" };
+    if (result.attempts === undefined) return { status: "no_key" };
     return { status: "unavailable" };
   }
 

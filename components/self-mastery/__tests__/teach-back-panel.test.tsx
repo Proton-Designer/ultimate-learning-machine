@@ -178,4 +178,14 @@ describe("TeachBackPanel", () => {
     expect(screen.getByRole("button", { name: "Atomic Habits" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Spaced repetition" })).toHaveAttribute("aria-pressed", "true");
   });
+
+  it("a reached monthly spend limit is said plainly, and the typed text stays", async () => {
+    const user = userEvent.setup();
+    submitTeachBackMock.mockResolvedValue({ outcome: "limit" });
+    await pickLesson(user);
+    await user.type(screen.getByLabelText("Your explanation"), "Spacing reviews out beats cramming because forgetting is gradual.");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByText(/reached your AI spending limit for this month/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Your explanation")).toHaveValue("Spacing reviews out beats cramming because forgetting is gradual.");
+  });
 });
