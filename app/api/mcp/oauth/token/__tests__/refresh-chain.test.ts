@@ -25,7 +25,7 @@ let R1 = "";
 const refreshRequest = (refreshToken: string) =>
   new Request("https://ulm.example.com/api/mcp/oauth/token", {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "203.0.113.50" },
     body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }).toString(),
   });
 const liveTokens = () => db.tables.mcp_access_tokens.filter((t) => !t.revoked_at);
@@ -128,6 +128,25 @@ describe("an unknown refresh token", () => {
   it("is invalid_grant and creates nothing", async () => {
     const res = await POST(refreshRequest("ulm_oauthrefresh_not-a-real-one"));
     expect(res.status).toBe(400);
+    expect(liveTokens()).toHaveLength(1);
+  });
+});
+
+describe("failed tries are counted", () => {
+  it("each refused request counts one failed try; a good one counts none", async () => {
+    const counted = vi.fn(() => ({ over_limit: false }));
+    db.rpcHandlers.mcp_rate_limit_note_failure = counted;
+    await POST(refreshRequest("ulm_oauthrefresh_never-issued"));
+    expect(counted).toHaveBeenCalledTimes(1);
+    expect((await POST(refreshRequest(R1))).status).toBe(200);
+    expect(counted).toHaveBeenCalledTimes(1);
+  });
+
+  it("past the limit the answer is 429 with a retry time, and nothing is created", async () => {
+    db.rpcHandlers.mcp_rate_limit_note_failure = () => ({ over_limit: true, retry_after_seconds: 42 });
+    const res = await POST(refreshRequest("ulm_oauthrefresh_never-issued"));
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("42");
     expect(liveTokens()).toHaveLength(1);
   });
 });
