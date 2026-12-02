@@ -487,3 +487,38 @@ export function findServiceRoleKeyNameUses(root: string): string[] {
   visit(root);
   return found.sort();
 }
+
+// ---- the connector's session signer -----------------------------------------------------------------------------------------------
+/** The ONE file that may import the session signer (lib/mcp/session.ts): it verifies the token and the person first. Paths are from the repo root. */
+export const SESSION_SIGNER_USER_FILE = "lib/mcp/act-as.ts";
+
+/**
+ * `mintSessionJwt` signs a login for whatever id it is given and skips every check the auth service would have made, so a file that imports
+ * it can act as anyone. Names every file under app/, components/ and lib/ (tests excluded) other than the signer's own file and
+ * lib/mcp/act-as.ts that imports the session module (`./session` in lib/mcp, or `@/lib/mcp/session` anywhere).
+ */
+export function findSessionSignerImports(root: string): string[] {
+  const posix = (f: string) => path.relative(root, f).split(path.sep).join("/");
+  const problems: string[] = [];
+  const files = ["app", "components", "lib"]
+    .flatMap((d) => {
+      try {
+        return walk(path.join(root, d));
+      } catch {
+        return [];
+      }
+    })
+    .filter((f) => SOURCE_FILE.test(f) && !/\.test\.[tj]sx?$/.test(f) && !/\.itest\.[tj]sx?$/.test(f));
+  for (const file of files) {
+    const rel = posix(file);
+    if (rel === "lib/mcp/session.ts" || rel === SESSION_SIGNER_USER_FILE || rel === "lib/auth/source-guards.ts") continue;
+    const raw = readFileSync(file, "utf8");
+    const imports = [...stripComments(raw).matchAll(/\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|\brequire\s*\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+    const resolves = (spec: string) => {
+      const at = spec.startsWith(".") ? path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec)) : spec.startsWith("@/") ? spec.slice(2) : spec;
+      return at.replace(/\.[tj]sx?$/, "") === "lib/mcp/session";
+    };
+    if (imports.some(resolves)) problems.push(`${rel}: only ${SESSION_SIGNER_USER_FILE} may import the session signer (lib/mcp/session.ts); use actAsTokenOwner`);
+  }
+  return problems;
+}

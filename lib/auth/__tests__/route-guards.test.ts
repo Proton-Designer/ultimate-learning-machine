@@ -8,6 +8,7 @@ import {
   findAccessProblems,
   findAccountDeletionProblems,
   findServiceRoleImports,
+  findSessionSignerImports,
   findUseServerOutsideApp,
   SERVICE_ROLE_ROUTE_FILES,
   hasInlineUseServer,
@@ -528,5 +529,55 @@ describe("the connector's open sign-in routes: each one is its own wall", () => 
     for (const where of ["api/mcp/oauth/token/extra/route.ts", "api/mcp/oauth/authorize/x/route.ts", ".well-known/oauth-authorization-server/x/route.ts", "api/mcp/oauth/route.ts", "api/mcp/route.ts"]) {
       expect(problemsOf({ [where]: DOC })[0]).toMatch(/must call requireUser\(\) or getAuthedUser\(\) itself/);
     }
+  });
+});
+
+describe("the auth service's admin interface: the connector's active-user check may read one person, nothing more", () => {
+  const SERVER = `import "server-only";\nexport function accountServerOps(userId: string) { return { purge: async () => {} }; }\n`;
+  const ACTION = `"use server";\nimport { accountServerOps } from "@/lib/account/delete-account-server";\nimport { getAuthedUser } from "@/lib/supabase/auth";\nexport async function deleteMyAccount(_prev: S, form: FormData) {\n  const user = await getAuthedUser();\n  if (!user) return {};\n  const ops = accountServerOps(user.id);\n  await ops.purge();\n  return {};\n}\n`;
+  const BASE = { "lib/account/delete-account-server.ts": SERVER, "app/(app)/settings/account-actions.ts": ACTION };
+  const ACTIVE = (call: string) => `import "server-only";\nexport async function isUserActive(supabase: any, id: string) { const r = await supabase.auth.admin.${call}; return !!r; }\n`;
+  const problems = (files: Record<string, string>) => findAccountDeletionProblems(plant({ ...BASE, ...files }));
+
+  it("passes the one read in lib/mcp/active-user.ts", () => {
+    expect(problems({ "lib/mcp/active-user.ts": ACTIVE("getUserById(id)") })).toEqual([]);
+  });
+
+  it.each(["deleteUser(id)", "signOut(id)", "listUsers()", "updateUserById(id, {})", "createUser({})"])("catches any other admin call in that file: %s", (call) => {
+    expect(problems({ "lib/mcp/active-user.ts": ACTIVE(call) }).join("\n")).toMatch(/lib\/mcp\/active-user\.ts: may use only auth\.admin\.getUserById/);
+  });
+
+  it("catches the same read in any other file", () => {
+    expect(problems({ "lib/mcp/other.ts": ACTIVE("getUserById(id)") }).join("\n")).toMatch(/lib\/mcp\/other\.ts: the auth service's admin interface may only be used from/);
+    expect(problems({ "app/api/x/route.ts": ACTIVE("getUserById(id)") }).join("\n")).toMatch(/app\/api\/x\/route\.ts: the auth service's admin interface may only be used from/);
+  });
+});
+
+describe("the connector's session signer: only the one verified path may import it", () => {
+  it("the real code: nothing but lib/mcp/act-as.ts imports lib/mcp/session.ts", () => {
+    expect(findSessionSignerImports(ROOT)).toEqual([]);
+  });
+
+  const GOOD = { "lib/mcp/act-as.ts": `import { mintSessionJwt } from "./session";\nexport const x = mintSessionJwt;\n`, "lib/mcp/session.ts": `export async function mintSessionJwt() {}\n` };
+  const problemsFor = (files: Record<string, string>) => findSessionSignerImports(plant({ ...GOOD, ...files }));
+
+  it("passes the shape that is meant", () => {
+    expect(problemsFor({})).toEqual([]);
+  });
+
+  it.each([
+    ["a route handler, by the alias", "app/api/mcp/route.ts", `import { mintSessionJwt } from "@/lib/mcp/session";\n`],
+    ["a tool file next to it, relative", "lib/mcp/tools/read.ts", `import { mintSessionJwt } from "../session";\n`],
+    ["a sibling file, relative", "lib/mcp/other.ts", `import { mintSessionJwt } from "./session";\n`],
+    ["a dynamic import", "lib/mcp/dyn.ts", `export const f = () => import("@/lib/mcp/session");\n`],
+    ["a require", "lib/mcp/req.ts", `const s = require("./session");\n`],
+    ["a component", "components/x.tsx", `import { mintSessionJwt } from "@/lib/mcp/session";\n`],
+    ["an actions file", "app/(app)/settings/a-actions.ts", `"use server";\nimport { buildUserScopedClient } from "@/lib/mcp/session.ts";\n`],
+  ])("catches %s", (_n, file, src) => {
+    expect(problemsFor({ [file]: src }).join("\n")).toMatch(new RegExp(`${file.replace(/[()/.]/g, "\\$&")}: only lib/mcp/act-as.ts may import the session signer`));
+  });
+
+  it("does not count a mention in a comment", () => {
+    expect(problemsFor({ "lib/mcp/note.ts": `// import { mintSessionJwt } from "./session";\nexport const a = 1;\n` })).toEqual([]);
   });
 });

@@ -11,7 +11,7 @@ import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { signJwt } from "../integration/fake-services";
 
 const CONTAINER = process.env.ULM_CN_DB_CONTAINER ?? "";
@@ -29,7 +29,15 @@ function psql(sql: string): string {
 }
 const count = (sql: string) => Number(psql(sql));
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
-const refused = async (p: Promise<unknown>) => (await p.then(() => null, (e: Error) => e.message)) ?? "(not refused)";
+/** The database's own error text for a statement that should be refused ("(not refused)" when it went through). */
+function sqlError(sql: string): string {
+  try {
+    psql(sql);
+    return "(not refused)";
+  } catch (e) {
+    return String((e as { stderr?: unknown }).stderr ?? (e as Error).message);
+  }
+}
 
 const rest = (jwt: string) => new PostgrestClient(`http://127.0.0.1:${PORT}`, { headers: { Authorization: `Bearer ${jwt}` } }) as unknown as SupabaseClient;
 let service: SupabaseClient;
@@ -81,6 +89,10 @@ beforeAll(async () => {
   dbB = rest(await mintSessionJwt(B));
   clientId = await newClient();
 });
+beforeEach(() => {
+  // each test issues its own tokens (the person cap is 20); refresh tokens go with them
+  if (CONTAINER) psql(`delete from public.mcp_access_tokens where user_id in ('${A}', '${B}', '${C}')`);
+});
 afterAll(() => {
   if (CONTAINER) psql(`delete from auth.users where id in ('${A}', '${B}', '${C}'); delete from public.mcp_oauth_clients; delete from public.mcp_rate_limit_buckets`);
 });
@@ -127,9 +139,9 @@ describe("registering a client", () => {
   });
 
   it("the table itself refuses more than 10 redirect addresses and an empty list", async () => {
-    expect(await refused(Promise.resolve(psql(`insert into public.mcp_oauth_clients (client_id, redirect_uris) values ('x1', array[]::text[])`)))).toMatch(/redirect_uris_check/);
+    expect(sqlError(`insert into public.mcp_oauth_clients (client_id, redirect_uris) values ('x1', array[]::text[])`)).toMatch(/redirect_uris_check/);
     const eleven = Array.from({ length: 11 }, (_, i) => `'https://a${i}.example.com/cb'`).join(",");
-    expect(await refused(Promise.resolve(psql(`insert into public.mcp_oauth_clients (client_id, redirect_uris) values ('x2', array[${eleven}])`)))).toMatch(/redirect_uris_check/);
+    expect(sqlError(`insert into public.mcp_oauth_clients (client_id, redirect_uris) values ('x2', array[${eleven}])`)).toMatch(/redirect_uris_check/);
   });
 });
 
@@ -181,7 +193,7 @@ describe("authorization codes", () => {
   });
 
   it("the table accepts only S256 as the challenge method", async () => {
-    expect(await refused(Promise.resolve(psql(`insert into public.mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at) values ('h', '${clientId}', '${A}', 'https://a.example.com/cb', 'c', 'plain', array['read'], now() + interval '1 minute')`)))).toMatch(/code_challenge_method_check/);
+    expect(sqlError(`insert into public.mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at) values ('h', '${clientId}', '${A}', 'https://a.example.com/cb', 'c', 'plain', array['read'], now() + interval '1 minute')`)).toMatch(/code_challenge_method_check/);
   });
 
   it("a person cannot mint a code for someone else (the row rule refuses it)", async () => {
@@ -203,7 +215,7 @@ describe("tokens", () => {
   it("an expired token and a revoked token stop working", async () => {
     const t = await issuePair(A);
     expect(await tokens.verifyAccessToken(service, t.access)).not.toBeNull();
-    psql(`update public.mcp_access_tokens set expires_at = created_at + interval '1 second' where id = '${t.accessId}'`);
+    psql(`update public.mcp_access_tokens set created_at = now() - interval '2 hours', expires_at = now() - interval '1 minute' where id = '${t.accessId}'`);
     expect(await tokens.verifyAccessToken(service, t.access)).toBeNull();
     const u = await issuePair(A);
     await tokens.revokeAccessToken(service, A, u.accessId);
@@ -215,15 +227,15 @@ describe("tokens", () => {
     for (let i = 0; i < tokens.MAX_LIVE_TOKENS_PER_USER; i++) {
       psql(`insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values ('${C}', 'cap-${i}', 'abcd', array['read'])`);
     }
-    expect(await refused(Promise.resolve(psql(`insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values ('${C}', 'cap-extra', 'abcd', array['read'])`)))).toMatch(/mcp_token_cap/);
+    expect(sqlError(`insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values ('${C}', 'cap-extra', 'abcd', array['read'])`)).toMatch(/mcp_token_cap/);
     const viaApp = await tokens.createAccessToken(service, C, "one more", ["read"]);
     expect(viaApp.ok).toBe(false);
     psql(`delete from public.mcp_access_tokens where user_id = '${C}'`);
   });
 
   it("the table refuses a scope outside read, write and jobs, and an empty scope list", async () => {
-    expect(await refused(Promise.resolve(psql(`insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values ('${A}', 'bad1', 'abcd', array['kill_list'])`)))).toMatch(/scopes_check/);
-    expect(await refused(Promise.resolve(psql(`insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values ('${A}', 'bad2', 'abcd', array[]::text[])`)))).toMatch(/scopes_check/);
+    expect(sqlError(`insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values ('${A}', 'bad1', 'abcd', array['kill_list'])`)).toMatch(/scopes_check/);
+    expect(sqlError(`insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values ('${A}', 'bad2', 'abcd', array[]::text[])`)).toMatch(/scopes_check/);
   });
 });
 

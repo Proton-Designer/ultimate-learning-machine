@@ -59,6 +59,64 @@ describe("GET /api/mcp/oauth/authorize", () => {
     expect(response.headers.get("content-type")).toContain("text/html");
   });
 
+  it.each([
+    "https://claude.ai/api/mcp/auth_callback/",
+    "https://claude.ai/api/mcp/auth_callback/extra",
+    "https://claude.ai/api/mcp/auth_callback?x=1",
+    "https://claude.ai/api/mcp/auth_callback#frag",
+    "https://claude.ai:8443/api/mcp/auth_callback",
+    "http://claude.ai/api/mcp/auth_callback",
+    "https://CLAUDE.ai/api/mcp/auth_callback",
+    "https://claude.ai/api/mcp/auth_callbac",
+    "https://claude.ai.evil.example.com/api/mcp/auth_callback",
+    "https://user@claude.ai/api/mcp/auth_callback",
+    "https://claude.ai/api/mcp/Auth_Callback",
+  ])("the redirect address must match a registered one EXACTLY: %s is refused with an error page, never a redirect", async (near) => {
+    const response = await GET(new Request(authorizeUrl({ redirect_uri: near })));
+    expect(response.status).toBe(400);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("an exact match of the registered address is accepted (control for the near misses)", async () => {
+    getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
+    const response = await GET(new Request(authorizeUrl()));
+    expect(response.status).toBe(200);
+  });
+
+  it.each([{ code_challenge_method: "plain" }, { code_challenge_method: "s256" }, { code_challenge_method: "" }])("PKCE with S256 is required: %j is sent back as an error, no consent page", async (override) => {
+    getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
+    const response = await GET(new Request(authorizeUrl(override)));
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.get("location")!).searchParams.get("error")).toBe("invalid_request");
+  });
+
+  it("PKCE is required: a request with no code_challenge is sent back as an error", async () => {
+    getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
+    const url = new URL(authorizeUrl());
+    url.searchParams.delete("code_challenge");
+    const response = await GET(new Request(url.toString()));
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.get("location")!).searchParams.get("error")).toBe("invalid_request");
+  });
+
+  it("the consent page shows the REAL redirect host from the registration, not the name the app gave itself", async () => {
+    getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
+    getOAuthClient.mockResolvedValue({ ...REGISTERED_CLIENT, client_name: "Totally Trusted Bank claude.ai" });
+    const page = await (await GET(new Request(authorizeUrl()))).text();
+    expect(page).toContain("<strong>claude.ai</strong>");
+  });
+
+  it("the consent page is shown only with a signed-in person, and asks for a click (no code is minted by a GET)", async () => {
+    getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
+    const response = await GET(new Request(authorizeUrl()));
+    expect(response.status).toBe(200);
+    expect(mintAuthorizationCode).not.toHaveBeenCalled();
+    expect(await response.text()).toContain('name="decision" value="allow"');
+    getAuthedUser.mockResolvedValue(null);
+    const signedOut = await (await GET(new Request(authorizeUrl()))).text();
+    expect(signedOut).not.toContain('value="allow"');
+  });
+
   it("shows an error page (not a redirect) when redirect_uri isn't one of the client's registered URIs", async () => {
     const response = await GET(new Request(authorizeUrl({ redirect_uri: "https://evil.example.com/cb" })));
     expect(response.status).toBe(400);

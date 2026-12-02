@@ -98,6 +98,14 @@ select public.enqueue_agent_job('self_mastery.answer_feedback', 'card', '${card}
 insert into public.ingestion_jobs (book_id) values ('${b2}');
 select public.consume_key_check();
 commit;`);
+  // the AI connector's rows: a client, a live token, its refresh token, an unused code and an audit row (written by the server, so not as the person)
+  const tok = uuid(), client = `dacl-${userId}`;
+  psql(`
+insert into public.mcp_oauth_clients (client_id, client_name, redirect_uris) values ('${client}', 'Claude', array['https://app.example.com/cb']);
+insert into public.mcp_access_tokens (id, user_id, token_hash, token_last4, scopes, client_kind) values ('${tok}', '${userId}', 'hash-token-${userId}', 'abcd', array['read','write'], 'mcp_oauth');
+insert into public.mcp_oauth_refresh_tokens (token_hash, access_token_id, client_id, user_id) values ('hash-refresh-${userId}', '${tok}', '${client}', '${userId}');
+insert into public.mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at) values ('hash-code-${userId}', '${client}', '${userId}', 'https://app.example.com/cb', 'c', 'S256', array['read'], now() + interval '1 hour');
+insert into public.mcp_audit_log (user_id, token_id, tool_name, args, outcome, operation) values ('${userId}', '${tok}', 'read', '{}'::jsonb, 'ok', 'self_mastery.book.read');`);
   // files: the book's file, plus a file of the half-finished upload that no book row points to
   const orphan = `${userId}/${b2}.pdf`;
   gateway.objects.set(file1, Buffer.from("pdf bytes"));
@@ -297,6 +305,13 @@ describe("deleting an account, against the real database and auth service", () =
 
   it("the try counter of the person is forgotten (it held their id)", () => {
     expect(psql(`select count(*) from public.mcp_rate_limit_buckets where bucket_key like '%${A.id}%'`)).toBe("0");
+  });
+
+  it("the AI connector's rows of the person are gone (tokens, refresh tokens, codes, audit rows), and the other person's are all still there", () => {
+    for (const table of ["mcp_access_tokens", "mcp_oauth_refresh_tokens", "mcp_oauth_codes", "mcp_audit_log"]) {
+      expect(psql(`select count(*) from public.${table} where user_id = '${A.id}'`), `${table} of the deleted person`).toBe("0");
+      expect(psql(`select count(*) from public.${table} where user_id = '${B.id}'`), `${table} of the other person`).toBe("1");
+    }
   });
 
   it("THE OTHER PERSON IS UNTOUCHED: same rows in every table, files still stored, can still sign in", async () => {

@@ -1,0 +1,193 @@
+#!/bin/bash
+# Planted mistakes for card 14a (the connector's sign-in part): break ONE thing in the code (restored from a saved copy after each run)
+# and confirm a test FAILS. Every "must hold" item of the card has at least one plant. The clean run must pass first.
+#   agent-job test -- scripts/connector-mutations.sh                    unit plants (no Docker): fakes, routes, guards
+#   ULM_CN_MUTATIONS=1 agent-job test -- scripts/test-connector-login.sh   stack plants: the real database test must fail (Docker)
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+export PATH="$HOME/.local/node/node-v24.23.0-darwin-arm64/bin:$PATH"
+bad=0; n=0
+ORIG=$(mktemp)
+if [ -n "${ULM_CN_DB_CONTAINER:-}" ]; then MODE=stack; else MODE=unit; fi
+
+run_tests() {
+  if [ "$MODE" = stack ]; then npx vitest run --config vitest.connector.config.ts 2>&1
+  else npx vitest run lib/mcp app/api/mcp app/.well-known lib/auth lib/supabase __tests__/proxy.test.ts 2>&1; fi
+}
+
+plant() { # name file old new
+  local name="$1" file="$2" old="$3" new="$4"
+  n=$((n + 1))
+  cp "$file" "$ORIG"
+  if ! python3 - "$file" "$old" "$new" <<'PY'
+import sys
+p, old, new = sys.argv[1:4]
+s = open(p).read()
+if s.count(old) < 1:
+    sys.exit(1)
+open(p, "w").write(s.replace(old, new, 1))
+PY
+  then echo "PLANT $name: PATTERN NOT FOUND"; bad=$((bad + 1)); cp "$ORIG" "$file"; return; fi
+  out=$(run_tests); rc=$?
+  cp "$ORIG" "$file"
+  if [ $rc -eq 0 ]; then echo "PLANT $name: NOT CAUGHT (the tests still pass)"; bad=$((bad + 1))
+  else echo "PLANT $name: caught -> $(echo "$out" | grep -m1 -E '^ *(FAIL|AssertionError|Error)|×' | cut -c1-150)"; fi
+}
+
+O=lib/mcp/oauth.ts; T=lib/mcp/tokens.ts; AU=lib/mcp/active-user.ts; AA=lib/mcp/act-as.ts; S=lib/mcp/session.ts
+PO=lib/mcp/public-origin.ts; EN=lib/mcp/enabled.ts; AP=lib/mcp/authorize-page.ts; AF=lib/mcp/auth-failure-limit.ts
+RA=app/api/mcp/oauth/authorize/route.ts; RT=app/api/mcp/oauth/token/route.ts; RR=app/api/mcp/oauth/register/route.ts
+WK=app/.well-known/oauth-authorization-server/route.ts; RX=lib/auth/route-access.ts; G=lib/auth/source-guards.ts
+GATE='  if (!connectorEnabled()) return connectorOffResponse();
+'
+
+out=$(run_tests) || { echo "THE CLEAN RUN FAILED"; echo "$out" | tail -20; exit 1; }
+echo "clean run ($MODE): passes"
+
+if [ "$MODE" = stack ]; then
+  # the real database test: what fakes cannot see
+  plant st_code_not_atomic "$O" '    .update({ used_at: new Date().toISOString() })
+    .eq("code_hash", hash)
+    .is("used_at", null)
+    .select(' '    .update({ used_at: new Date().toISOString() })
+    .eq("code_hash", hash)
+    .select('
+  plant st_code_never_marked_used "$O" '.update({ used_at: new Date().toISOString() })' '.update({ code_challenge_method: "S256" })'
+  plant st_revoked_token_accepted "$T" '  if (row.revoked_at) return null;
+  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked' '  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked'
+  plant st_expired_token_accepted "$T" '  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked' ''
+  plant st_raw_access_token_stored "$T" 'token_hash: hashToken(rawToken),' 'token_hash: rawToken,'
+  plant st_raw_code_stored "$O" 'code_hash: sha256Hex(rawCode),' 'code_hash: rawCode,'
+  plant st_raw_refresh_stored "$O" '    token_hash: sha256Hex(rawRefreshToken),
+    access_token_id' '    token_hash: rawRefreshToken,
+    access_token_id'
+  plant st_code_for_other_person "$O" '    user_id: params.userId,
+    redirect_uri: params.redirectUri,' '    user_id: "aaaaaaaa-4444-0000-0000-00000000000a",
+    redirect_uri: params.redirectUri,'
+  plant st_session_for_other_person "$S" '.setSubject(userId)' '.setSubject("aaaaaaaa-4444-0000-0000-00000000000a")'
+  plant st_session_wrong_role "$S" '{ role: "authenticated", aud: "authenticated" }' '{ role: "service_role", aud: "authenticated" }'
+  plant st_refresh_hash_not_sent "$O" 'p_refresh_token_hash: sha256Hex(rawRefreshToken),' 'p_refresh_token_hash: rawRefreshToken,'
+  plant st_failures_not_counted "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${ipHash}:${Math.random()}`,'
+  plant st_failure_key_not_hashed "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${request.headers.get("x-forwarded-for")}`,'
+  echo "stack plants: $n planted, $bad not caught"
+  [ $bad -eq 0 ]; exit $?
+fi
+
+# ---- 1. exact redirect address -------------------------------------------------------------------------------------------------
+plant redirect_prefix_at_authorize "$RA" 'if (!client.redirect_uris.includes(redirectUriParam)) {' 'if (!client.redirect_uris.some((u) => redirectUriParam.startsWith(u))) {'
+plant redirect_prefix_at_token "$O" 'if (row.redirect_uri !== params.redirectUri) {' 'if (!params.redirectUri.startsWith(row.redirect_uri)) {'
+plant redirect_check_removed_at_token "$O" 'if (row.redirect_uri !== params.redirectUri) {' 'if (false) {'
+plant redirect_any_scheme "$O" '    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]" || parsed.hostname === "::1";
+  }
+  return false;' '    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]" || parsed.hostname === "::1";
+  }
+  return true;'
+plant redirect_http_any_host "$O" '    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]" || parsed.hostname === "::1";' '    return true;'
+plant redirect_more_than_ten "$O" 'if (redirectUris.length > 10) {' 'if (false) {'
+# ---- 2. PKCE -------------------------------------------------------------------------------------------------------------------
+plant pkce_not_checked "$O" 'return timingSafeEqualStrings(computed, codeChallenge);' 'return true;'
+plant pkce_plain_accepted_at_mint "$O" 'if (params.codeChallengeMethod !== "S256") {' 'if (false) {'
+plant pkce_not_required_at_authorize "$RA" 'if (codeChallengeMethod !== "S256" || !codeChallenge) {' 'if (!codeChallenge) {'
+plant pkce_challenge_not_required "$RA" 'if (codeChallengeMethod !== "S256" || !codeChallenge) {' 'if (codeChallengeMethod !== "S256") {'
+# ---- 3. codes: once, and they expire ------------------------------------------------------------------------------------------
+plant code_reusable "$O" '    .is("used_at", null)
+    .select(' '    .select('
+plant code_no_expiry_check "$O" 'if (new Date(row.expires_at).getTime() < Date.now()) {' 'if (false) {'
+plant code_long_lived "$O" 'export const AUTH_CODE_TTL_SECONDS = 120;' 'export const AUTH_CODE_TTL_SECONDS = 86400;'
+plant code_other_client_accepted "$O" 'if (!timingSafeEqualStrings(row.client_id, params.clientId)) {' 'if (false) {'
+# ---- 4. refresh reuse cancels the chain ----------------------------------------------------------------------------------------
+plant reuse_treated_as_invalid "$O" '    case "invalid":
+    case "reuse":
+    case "revoked":
+      return { outcome: result.outcome };' '    case "invalid":
+    case "reuse":
+    case "revoked":
+      return { outcome: "invalid" };'
+plant refresh_ok_without_access_id "$O" 'if (!result.access_token_id || !Array.isArray(result.scopes)) return { outcome: "error" };' ''
+# ---- 5. only hashes stored ------------------------------------------------------------------------------------------------------
+plant raw_access_token_stored "$T" 'token_hash: hashToken(rawToken),' 'token_hash: rawToken,'
+plant raw_code_stored "$O" 'code_hash: sha256Hex(rawCode),' 'code_hash: rawCode,'
+plant raw_refresh_stored "$O" '    token_hash: sha256Hex(rawRefreshToken),
+    access_token_id' '    token_hash: rawRefreshToken,
+    access_token_id'
+plant raw_ip_stored "$O" 'return createHmac("sha256", `ulm-mcp-registration-ip:${secret}`).update(ip, "utf8").digest("hex");' 'return ip;'
+plant ip_hash_unkeyed "$O" '`ulm-mcp-registration-ip:${secret}`' '"ulm-mcp-registration-ip"'
+# ---- 6. deleted / banned person, revoked / expired token ---------------------------------------------------------------------
+plant deleted_person_active "$AU" '  if (user.deleted_at) return false;' ''
+plant banned_person_active "$AU" '  if (user.banned_until && new Date(user.banned_until).getTime() > Date.now()) return false;' ''
+plant active_check_skipped_at_acting "$AA" '  if (!(await isUserActive(serviceClient, verified.userId))) return null;' ''
+plant active_check_skipped_at_token "$RT" 'if (!(await isUserActive(supabase, consumed.userId))) {' 'if (false) {'
+plant revoked_token_accepted "$T" '  if (row.revoked_at) return null;
+  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked' '  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked'
+plant expired_token_accepted "$T" '  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked' ''
+plant signs_even_when_inactive "$AA" '  if (!(await isUserActive(serviceClient, verified.userId))) return null;
+' '  await isUserActive(serviceClient, verified.userId);
+'
+# ---- 7. consent: real redirect host, a click, same origin ---------------------------------------------------------------------
+plant consent_shows_app_name_not_host "$AP" '<strong>${escapeHtml(redirectHost)}</strong>' '<strong>${escapeHtml(params.clientName ?? "")}</strong>'
+plant consent_name_not_escaped "$AP" '${escapeHtml(params.clientName ?? "Unnamed app")}' '${params.clientName ?? "Unnamed app"}'
+plant consent_same_origin_not_checked "$RA" 'if (!isSameOriginRequest(request.headers, origins)) {' 'if (false) {'
+plant consent_default_allow "$RA" 'if (decision !== "allow") {' 'if (false) {'
+plant consent_session_not_rechecked "$RA" '      const user = await getAuthedUser();
+      if (!user) return html(renderLoginRequiredPage(loginUrlFor(params)));' '      const user = { id: "someone" };'
+plant consent_resource_not_checked "$RA" 'if (!isAllowedResource(resource, origins)) {' 'if (false) {'
+plant consent_default_scope_widened "$RA" ': ["read"];' ': ["read", "write", "jobs"];'
+# ---- 8. limits on failed tries and on registration --------------------------------------------------------------------------
+plant failures_not_counted_at_token "$RT" '  if (error === "invalid_grant" || error === "invalid_request") {' '  if (false) {'
+plant failure_limit_huge "$AF" 'export const AUTH_FAILURE_LIMIT = 30;' 'export const AUTH_FAILURE_LIMIT = 30000;'
+plant registration_not_limited "$O" 'if ((recent ?? []).length >= MAX_REGISTRATIONS_PER_IP_PER_HOUR) {' 'if (false) {'
+plant registration_off_by_one "$O" 'if ((recent ?? []).length >= MAX_REGISTRATIONS_PER_IP_PER_HOUR) {' 'if ((recent ?? []).length > MAX_REGISTRATIONS_PER_IP_PER_HOUR) {'
+plant registration_address_not_hashed_in_route "$RR" 'ipHash: hashRegistrationIp(clientIpFromHeaders(request.headers)),' 'ipHash: null,'
+# ---- 9. nothing secret in logs ---------------------------------------------------------------------------------------------------
+plant log_new_access_token "$O" '  const newAccessToken = generateRawToken();' '  const newAccessToken = generateRawToken();
+  console.log(newAccessToken);'
+plant log_code "$O" '  const rawCode = randomToken(CODE_PREFIX);' '  const rawCode = randomToken(CODE_PREFIX);
+  console.info(rawCode);'
+plant log_refresh_token "$O" '  const rawRefreshToken = randomToken(REFRESH_PREFIX);' '  const rawRefreshToken = randomToken(REFRESH_PREFIX);
+  console.warn(rawRefreshToken);'
+plant log_caller_address "$AF" '  const ipHash = hashRegistrationIp(clientIpFromHeaders(request.headers));' '  const ipHash = hashRegistrationIp(clientIpFromHeaders(request.headers));
+  console.log(clientIpFromHeaders(request.headers));'
+# ---- 10. off unless switched on, with a fixed public address -------------------------------------------------------------------
+plant switch_not_required "$EN" '  if ((env.ULM_CONNECTOR_ENABLED ?? "").trim() !== "true") return false;' ''
+plant switch_any_value "$EN" '.trim() !== "true") return false;' '.trim() === "") return false;'
+plant public_address_not_required "$EN" '  return publicOrigin(env) !== null;' '  return true;'
+plant legacy_secret_not_required "$EN" '"SUPABASE_LEGACY_JWT_SECRET",
+' ''
+plant gate_missing_at_token "$RT" "$GATE" ''
+plant gate_missing_at_register "$RR" "$GATE" ''
+plant gate_missing_at_authorize "$RA" "$GATE" ''
+plant gate_missing_at_well_known "$WK" "$GATE" ''
+plant origin_http_any_host "$PO" 'if (url.protocol === "https:") return url.origin;' 'if (url.protocol === "https:" || url.protocol === "http:") return url.origin;'
+plant origin_loopback_in_production "$PO" ' && env.NODE_ENV !== "production"' ''
+plant origin_credentials_allowed "$PO" '  if (url.username || url.password || url.search || url.hash) return null;' ''
+plant origin_path_allowed "$PO" '  if (url.pathname !== "/" || raw.replace(/\/+$/, "").includes("/", raw.indexOf("//") + 2)) return null;' ''
+plant authorize_trusts_request_origin "$RA" '  return own ? [own] : [];' '  return own ? [own, "https://evil.example.com"] : [];'
+plant well_known_uses_request_host "$WK" '  const origin = publicOrigin();
+  if (!origin) return connectorOffResponse();' '  const origin = new URL(request.url).origin;'
+# ---- 11. the signed session ------------------------------------------------------------------------------------------------------
+plant session_issuer_missing "$S" '    .setIssuer(`${url.replace(/\/+$/, "")}/auth/v1`)
+' ''
+plant session_long_lived "$S" 'export const SESSION_TTL_SECONDS = 5 * 60;' 'export const SESSION_TTL_SECONDS = 24 * 60 * 60;'
+plant session_for_other_id "$S" '.setSubject(userId)' '.setSubject("00000000-0000-0000-0000-000000000000")'
+plant session_wrong_role "$S" '{ role: "authenticated", aud: "authenticated" }' '{ role: "service_role", aud: "authenticated" }'
+plant session_secret_in_error "$S" 'throw new Error("The connector'"'"'s session secret is not set.");' 'throw new Error("The connector'"'"'s session secret is not set. " + process.env.SUPABASE_LEGACY_JWT_SECRET);'
+plant act_as_signs_unchecked_id "$AA" 'jwt = await mintSessionJwt(verified.userId);' 'jwt = await mintSessionJwt(rawToken);'
+# ---- 12. scopes ----------------------------------------------------------------------------------------------------------------------
+plant kill_list_scope_back "$T" 'export const MCP_SCOPES = ["read", "write", "jobs"] as const;' 'export const MCP_SCOPES = ["read", "write", "jobs", "kill_list"] as const;'
+plant jobs_scope_widened "$T" '  return scopes.includes("jobs") && JOBS_SCOPE_OPERATIONS.has(operation);' '  return scopes.includes("jobs");'
+# ---- 13. the proxy and the guards ----------------------------------------------------------------------------------------------
+plant open_paths_by_prefix "$RX" 'if (PUBLIC_PAGES.includes(pathname) || PUBLIC_ROUTE_HANDLERS.includes(pathname)) return "public";' 'if (PUBLIC_PAGES.includes(pathname) || PUBLIC_ROUTE_HANDLERS.some((p) => pathname.startsWith(p))) return "public";'
+plant oauth_route_dropped_from_list "$RX" '  "/api/mcp/oauth/token",
+' ''
+plant guard_gate_not_checked "$G" '    if (!CONNECTOR_GATE.test(h.body)) {' '    if (false) {'
+plant guard_same_origin_not_checked "$G" '      if (same < 0) problems.push(' '      if (false) problems.push('
+plant guard_cookie_session_not_required "$G" '    if (!/\bgetAuthedUser\s*\(/.test(code)) problems.push(' '    if (false) problems.push('
+plant guard_signer_import_not_checked "$G" '    if (imports.some(resolves)) problems.push(' '    if (false) problems.push('
+plant guard_admin_exception_too_wide "$G" '        if (uses.some((name) => name !== "getUserById")) problems.push(' '        if (false) problems.push('
+plant guard_service_role_list_too_wide "$G" '  "/api/mcp/oauth/authorize",
+].map(' '  "/api/mcp/oauth/authorize",
+  "/api/mcp/oauth/x",
+].map('
+
+echo "unit plants: $n planted, $bad not caught"
+[ $bad -eq 0 ]
