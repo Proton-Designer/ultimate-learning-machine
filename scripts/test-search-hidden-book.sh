@@ -41,6 +41,8 @@ b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 H=$(printf '{"alg":"HS256","typ":"JWT"}' | b64); P=$(printf '{"sub":"%s","role":"authenticated","aud":"authenticated","exp":%s}' "$A" $(( $(date +%s) + 3600 )) | b64)
 TOK="$H.$P.$(printf '%s.%s' "$H" "$P" | openssl dgst -sha256 -hmac "$SECRET" -binary | b64)"
 U="http://127.0.0.1:$PORT"
+# PostgREST answers PGRST002 until it has loaded the schema: wait for a real answer before the first check
+for _ in $(seq 1 60); do curl -s -H "Authorization: Bearer $TOK" "$U/source_chunks?limit=0" | grep -q PGRST002 || break; sleep 1; done
 # the app's plain-text query: this user's chunks, with the book joined and hidden books left out
 search() { curl -s -G -H "Authorization: Bearer $TOK" "$U/source_chunks" --data-urlencode "select=id,book_id,text,books!inner(title,deleted_at)" --data-urlencode "user_id=eq.$A" --data-urlencode "books.deleted_at=is.null" --data-urlencode "text=ilike.*uniquewordzebra*"; }
 # the same without the hidden-book filter, to show the filter is what hides it
@@ -51,6 +53,7 @@ check() { # label want got
   if [ "$3" = "$2" ]; then echo "ok: $1 -> $3"; else echo "ERROR: $1: wanted $2 got $3"; fail=1; fi
 }
 check "visible book: the text search finds the chunk" 1 "$(search | n)"
+[ $fail -ne 0 ] && { echo "answer was: $(search | head -c 400)"; }
 curl -s -H "Authorization: Bearer $TOK" -H "Content-Type: application/json" -d '{"p_book_id":"a1000000-0000-0000-0000-0000000000e1"}' "$U/rpc/delete_book" >/dev/null
 check "hidden book: the app's text search finds nothing" 0 "$(search | n)"
 check "hidden book: WITHOUT the filter the chunk is still readable (the table's own rule does not hide it)" 1 "$(search_unfiltered | n)"
