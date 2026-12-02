@@ -44,8 +44,13 @@ export function SpeedTest({ backHref = "/library" }: { backHref?: string }) {
   function applySpeed(wpm: number) {
     setSaved(null);
     startTransition(async () => {
-      const res = await updateReaderSettings({ wpm });
-      setSaved(res.ok ? `Saved: the reader now starts at ${wpm} words per minute.` : res.message);
+      try {
+        const res = await updateReaderSettings({ wpm });
+        setSaved(res.ok ? `Saved: the reader now starts at ${wpm} words per minute.` : res.message);
+      } catch {
+        // The call itself failed (connection lost, server error): say so instead of leaving the button looking unanswered.
+        setSaved("Couldn't save that speed. Check your connection and try again.");
+      }
     });
   }
 

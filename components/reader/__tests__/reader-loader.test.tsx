@@ -129,6 +129,27 @@ describe("ReaderLoader", () => {
     await waitFor(() => expect(screen.getByTestId("reader-root")).toBeInTheDocument());
   });
 
+  it("the server call to prepare a book throws (connection lost): says so and 'Try again' works", async () => {
+    prepare.mockRejectedValueOnce(new Error("fetch failed"));
+    render(<ReaderLoader {...base} status="none" docUrl={null} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't be opened");
+    expect(screen.queryByText("Preparing for reading…")).toBeNull();
+    prepare.mockResolvedValueOnce({ ok: true, preview: {} });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(prepare).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+
+  it("opening the stored document throws: says so and 'Try again' opens the book", async () => {
+    loadDoc.mockRejectedValueOnce(new Error("indexeddb exploded"));
+    render(<ReaderLoader {...base} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't be opened");
+    expect(screen.getByRole("link", { name: "Back to library" })).toHaveAttribute("href", "/library");
+    loadDoc.mockResolvedValue({ ok: true, doc: SAMPLE_DOC, fromCache: false });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByTestId("reader-root")).toBeInTheDocument());
+  });
+
   it("sends a setting changed inside the debounce window when the page is hidden, once", async () => {
     updateSettings.mockClear();
     loadDoc.mockResolvedValue({ ok: true, doc: SAMPLE_DOC, fromCache: false });
@@ -199,5 +220,27 @@ describe("ReaderLoader: late answers never show under another book", () => {
     await act(async () => finishA({ ok: true, preview: {} }));
     expect(refresh).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("B failed");
+  });
+
+  it("a book A call that throws after book B was opened does not put a failure under book B", async () => {
+    let failA: (e: unknown) => void = () => {};
+    prepare.mockImplementation((id: string) => (id === A ? new Promise((_r, rej) => (failA = rej)) : new Promise(() => {})));
+    const { rerender } = render(<ReaderLoader {...base} bookId={A} status="none" docUrl={null} title="Book A" />);
+    rerender(<ReaderLoader {...base} bookId={B} status="none" docUrl={null} title="Book B" />);
+    await act(async () => failA(new Error("offline")));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Preparing");
+  });
+
+  it("the same book got ready while an earlier prepare call was still out: that call failing late does not cover the open book", async () => {
+    let failFirst: (e: unknown) => void = () => {};
+    prepare.mockImplementation(() => new Promise((_r, rej) => (failFirst = rej)));
+    loadDoc.mockResolvedValue({ ok: true, doc: docOf("Book A text"), fromCache: false });
+    const { rerender } = render(<ReaderLoader {...base} bookId={A} status="none" docUrl={null} title="Book A" />);
+    rerender(<ReaderLoader {...base} bookId={A} status="ready" docUrl="https://signed/doc" title="Book A" />); // the page refreshed: now ready
+    await waitFor(() => expect(screen.getByTestId("reader-root")).toBeInTheDocument());
+    await act(async () => failFirst(new Error("offline")));
+    expect(screen.getByTestId("reader-root")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

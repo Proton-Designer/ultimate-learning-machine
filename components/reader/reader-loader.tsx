@@ -57,17 +57,23 @@ function ReaderLoaderForBook(props: ReaderLoaderProps) {
       if (!cancelled) setPhase(p);
     };
     void (async () => {
-      if (status === "ready") {
-        const r = await loadReaderDoc({ bookId, version: docVersion, docUrl, cache: indexedDbDocCache() });
-        set(r.ok ? { kind: "ready", doc: r.doc } : { kind: "failed", message: r.message });
-        return;
+      try {
+        if (status === "ready") {
+          const r = await loadReaderDoc({ bookId, version: docVersion, docUrl, cache: indexedDbDocCache() });
+          set(r.ok ? { kind: "ready", doc: r.doc } : { kind: "failed", message: r.message });
+          return;
+        }
+        if (status === "failed" && attempt === 0) return;
+        set({ kind: "preparing" });
+        const r = await prepareReaderDoc(bookId);
+        if (cancelled) return;
+        if (r.ok) router.refresh(); // the server now reports 'ready' with a signed document URL
+        else set({ kind: "failed", message: r.message });
+      } catch {
+        // The call itself failed (connection lost, server error): say so and offer "Try again" instead of waiting for ever.
+        // `set` ignores it when another book was opened (or the screen left) in the meantime.
+        set({ kind: "failed", message: "This book couldn't be opened. Check your connection and try again." });
       }
-      if (status === "failed" && attempt === 0) return;
-      set({ kind: "preparing" });
-      const r = await prepareReaderDoc(bookId);
-      if (cancelled) return;
-      if (r.ok) router.refresh(); // the server now reports 'ready' with a signed document URL
-      else set({ kind: "failed", message: r.message });
     })();
     return () => {
       cancelled = true;

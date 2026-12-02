@@ -62,4 +62,20 @@ describe("SpeedTest", () => {
     fireEvent.click(screen.getByText("See my result"));
     expect(screen.getByTestId("speed-test-result")).toHaveTextContent("Understanding comes first");
   });
+
+  it("the save call throws (connection lost): the person is told, and can press again", async () => {
+    update.mockRejectedValueOnce(new Error("fetch failed"));
+    render(<SpeedTest />);
+    fireEvent.click(screen.getByText("Start"));
+    vi.advanceTimersByTime(60_000);
+    fireEvent.click(screen.getByText("Done"));
+    answerAll([true, true, true]);
+    fireEvent.click(screen.getByText("See my result"));
+    const use = screen.getByRole("button", { name: /Use \d+ wpm in the reader/ });
+    vi.useRealTimers();
+    fireEvent.click(use);
+    expect(await screen.findByRole("status")).toHaveTextContent(/Couldn't save/);
+    fireEvent.click(use);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/Saved/));
+  });
 });

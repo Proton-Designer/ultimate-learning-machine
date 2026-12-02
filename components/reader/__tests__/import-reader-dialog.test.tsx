@@ -259,4 +259,24 @@ describe("a failure keeps what was typed and says so", () => {
     expect(push).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled(); // the import is still there to try again
   });
+
+  it("the preview: 'Start reading' where the call itself throws keeps the preview and edits, says so, and can be retried", async () => {
+    const user = userEvent.setup();
+    confirm.mockRejectedValueOnce(new Error("fetch failed"));
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByTestId("import-preview");
+    await user.clear(screen.getByLabelText("Title"));
+    await user.type(screen.getByLabelText("Title"), "My own title");
+    await user.click(screen.getByRole("button", { name: "Start reading" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("couldn't add that");
+    expect(alert).toHaveTextContent("Your title and author are still here.");
+    expect(screen.getByLabelText("Title")).toHaveValue("My own title");
+    expect(screen.getByRole("button", { name: "Start reading" })).toBeEnabled(); // not stuck on "Adding to your library…"
+    expect(push).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Start reading" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/read/b-1"));
+  });
 });

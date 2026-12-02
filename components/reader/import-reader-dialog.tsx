@@ -156,7 +156,13 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
   async function handleStart() {
     if (!bookId || !title.trim()) return;
     setBusy("Adding to your library…");
-    const result = await confirmReaderImport(bookId, { title: title.trim(), author: author.trim() || null });
+    let result: Awaited<ReturnType<typeof confirmReaderImport>>;
+    try {
+      result = await confirmReaderImport(bookId, { title: title.trim(), author: author.trim() || null });
+    } catch {
+      // The call itself failed (connection lost, server error): the preview, title and author stay, and the person can try again.
+      result = { ok: false, message: "We couldn't add that to your library. Check your connection and try again." };
+    }
     if (!result.ok) {
       setBusy(null);
       setError(result.message);
