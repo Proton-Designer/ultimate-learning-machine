@@ -13,4 +13,5 @@ export const AUTH_MESSAGES = {
   linkInvalid: "That link is invalid or has expired. Request a new one.",
   passwordMismatch: "The two passwords don't match.",
   genericFailure: "Something went wrong. Try again in a moment.",
+  accountDeleted: "Your account and everything in it has been deleted.",
 } as const;

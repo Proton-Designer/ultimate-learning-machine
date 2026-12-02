@@ -6,12 +6,17 @@ import { AUTH_MESSAGES } from "@/lib/auth/messages";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { signIn } from "../actions";
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; link?: string }> }) {
-  const { next: rawNext, link } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; link?: string; deleted?: string }> }) {
+  const { next: rawNext, link, deleted } = await searchParams;
   const next = safeNextPath(rawNext);
 
   return (
     <AuthCard title="ULM" subtitle="Sign in to continue">
+      {deleted === "1" ? (
+        <p role="status" className="text-sm">
+          {AUTH_MESSAGES.accountDeleted}
+        </p>
+      ) : null}
       {link === "invalid" ? (
         <p role="alert" className="text-sm text-red-600">
           {AUTH_MESSAGES.linkInvalid}

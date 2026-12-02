@@ -7,6 +7,8 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["integration/**/*.itest.ts"],
+    // the account-deletion test needs its own stack (auth service + gateway): scripts/test-delete-account.sh runs it
+    exclude: ["integration/delete-account.itest.ts", "node_modules/**"],
     testTimeout: 180_000,
     hookTimeout: 120_000,
     fileParallelism: false,
