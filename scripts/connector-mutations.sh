@@ -198,6 +198,7 @@ plant register_ignores_shared_helper "$RR" 'ipHash: requestIpHash(request.header
 plant failed_tries_ignores_shared_helper "$AF" 'const ipHash = requestIpHash(request.headers);' 'const ipHash = hashRegistrationIp(clientIpFromHeaders(request.headers));'
 plant authorize_url_unlimited "$RA" '  if (request.url.length > MAX_AUTHORIZE_URL_LENGTH) return' '  if (false) return'
 plant redirect_empty_host_allowed "$O" "  if (!/^https?:\\/\\/[^/\\\\?#\\s]/i.test(uri) || /[\\u0000-\\u001f\\u007f\\\\]/.test(uri)) return false;" ''
+plant redirect_backslash_control_allowed "$O" ' || /[\u0000-\u001f\u007f\\]/.test(uri)) return false;' ') return false;'
 plant consent_site_not_first "$AP" '<div class="client-name"><strong>${escapeHtml(redirectHost)}</strong></div>' '<div class="client-name">${escapeHtml(params.clientName ?? "Unnamed app")}</div>'
 plant consent_not_checked_line "$AP" '<div class="client-detail">ULM has not checked this app.</div>' ''
 plant consent_calls_itself_missing "$AP" 'The app calls itself' 'The app is'
