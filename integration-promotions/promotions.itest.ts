@@ -63,6 +63,11 @@ afterAll(() => {
 });
 
 describe("starting to try a lesson, as two people", () => {
+  it("DEBUG", async () => {
+    const r = await dbA.from("lessons").select("id, books!inner(deleted_at)").eq("id", L1).eq("user_id", A).eq("status", "active").maybeSingle();
+    console.log("DEBUG-RESULT", JSON.stringify(r));
+  });
+
   let promotionId = "";
 
   it("A starts trying a lesson: the check-in is 3 days on at local midnight in A's time zone (not the table's 30-day default)", async () => {

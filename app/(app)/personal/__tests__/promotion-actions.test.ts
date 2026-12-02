@@ -48,6 +48,9 @@ describe("promoteLesson", () => {
     await expect(promoteLesson({ lessonId: LESSON, acceptedText: "x" })).rejects.toThrow("Not authenticated");
     expect(order).toEqual(["requireUser"]);
     expect(promoteCore).not.toHaveBeenCalled();
+    // even with values that would be refused, the person is asked for first (a signed-out caller learns nothing about the values)
+    await expect(promoteLesson({ lessonId: 5, acceptedText: 5 })).rejects.toThrow("Not authenticated");
+    await expect(promoteLesson(undefined)).rejects.toThrow("Not authenticated");
   });
 
   it("hands the core the caller's own id and time zone, the checked lesson id and the trimmed text", async () => {
@@ -92,6 +95,8 @@ describe("recordVerdict", () => {
     await expect(recordVerdict({ promotionId: PROMOTION, verdict: "adopted", reason: "" })).rejects.toThrow("Not authenticated");
     expect(order).toEqual(["requireUser"]);
     expect(verdictCore).not.toHaveBeenCalled();
+    await expect(recordVerdict({ promotionId: 5, verdict: "nonsense" })).rejects.toThrow("Not authenticated");
+    await expect(recordVerdict(null)).rejects.toThrow("Not authenticated");
   });
 
   it("hands the core the caller's own id, the checked promotion id, the verdict and the trimmed reason (cut to 1000)", async () => {
