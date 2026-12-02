@@ -103,6 +103,15 @@ M = {
  'kc_no_lock': [("  perform pg_advisory_xact_lock(hashtextextended('key_check:' || v_uid::text, 0));\n", ""),
                 ("  insert into public.key_check_attempts (user_id) values (v_uid);\n  return jsonb_build_object('allowed', true);", "  perform pg_sleep(0.3);\n  insert into public.key_check_attempts (user_id) values (v_uid);\n  return jsonb_build_object('allowed', true);")],
  'kc_rls_off': ("alter table public.key_check_attempts enable row level security;", "alter table public.key_check_attempts disable row level security;"),
+ # --- third migration (20261202000200_due_card_timer.sql): names start with dt_; the mistake is planted in THAT file
+ 'dt_timer_renamed': ("select cron.schedule(\n  'ulm-due-cards-every-15min',", "select cron.schedule(\n  'ulm-due-cards-renamed',"),
+ 'dt_every_minute': ("'*/15 * * * *',", "'* * * * *',"),
+ 'dt_wrong_path': ("|| '/api/notifications/due',", "|| '/api/notifications/other',"),
+ 'dt_no_secret_check': ("  and exists (select 1 from vault.decrypted_secrets where name = 'cron_secret')\n", ""),
+ 'dt_no_address_check': ("where exists (select 1 from vault.decrypted_secrets where name = 'app_url')\n  and exists", "where true\n  and exists"),
+ 'dt_runs_with_nobody_subscribed': ("\n  and exists (select 1 from public.push_subscriptions);$cmd$);", ";$cmd$);"),
+ 'dt_hard_coded_address': ("url := (select decrypted_secret from vault.decrypted_secrets where name = 'app_url') || '/api/notifications/due',", "url := 'https://ulm.example.com/api/notifications/due',"),
+ 'dt_no_bearer': ("'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')),", "'X-Other', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')),"),
 }
 # The ONLY mutations allowed to be refused while the file is being applied (setup), with the exact error each must give.
 # Any other setup error is a problem with the test run, not a caught mistake.

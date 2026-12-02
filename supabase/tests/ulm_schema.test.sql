@@ -837,6 +837,45 @@ begin
   end loop;
 end $$;
 
+\echo == 5g. the "cards are due" timer (third migration, 20261202000200_due_card_timer.sql)
+-- It exists, hard-codes no address or secret, calls /api/notifications/due, and posts only when the vault has app_url + cron_secret AND somebody has a device.
+do $$
+declare c text; n int; before_n bigint; after_n bigint;
+begin
+  select count(*) into n from cron.job where jobname = 'ulm-due-cards-every-15min' and schedule = '*/15 * * * *';
+  if n <> 1 then raise exception 'due-card timer missing or not every 15 minutes'; end if;
+  select command into c from cron.job where jobname = 'ulm-due-cards-every-15min';
+  if c not like '%/api/notifications/due%' then raise exception 'due-card timer does not call /api/notifications/due'; end if;
+  if c like '%http://%' or c like '%https://%' then raise exception 'due-card timer hard-codes an address'; end if;
+  if c not like '%''cron_secret''%' or c not like '%''app_url''%' then raise exception 'due-card timer does not read both vault secrets'; end if;
+  if c not like '%Bearer%' then raise exception 'due-card timer sends no bearer secret'; end if;
+  -- (a) nothing configured: nothing posted
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into before_n;
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <> before_n then raise exception 'due-card timer posted with no secrets configured'; end if;
+  -- (b) both secrets but nobody has a device: nothing posted
+  perform vault.create_secret('http://127.0.0.1:1', 'app_url');
+  perform vault.create_secret('test-only-cron-secret', 'cron_secret');
+  delete from public.push_subscriptions;
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <> before_n then raise exception 'due-card timer posted with nobody subscribed'; end if;
+  -- (c) only the app address, no cron secret: nothing posted even with a device
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values ('aaaaaaaa-0000-0000-0000-00000000000a', 'https://push.example.net/timer-test', repeat('B', 87), repeat('a', 22));
+  delete from vault.secrets where name = 'cron_secret';
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <> before_n then raise exception 'due-card timer posted without the cron secret'; end if;
+  -- (d) both secrets and a device: one post
+  perform vault.create_secret('test-only-cron-secret', 'cron_secret');
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <= before_n then raise exception 'due-card timer did not post with both secrets and a device'; end if;
+  delete from vault.secrets where name in ('app_url', 'cron_secret');
+  delete from public.push_subscriptions where endpoint = 'https://push.example.net/timer-test';
+end $$;
+
 \echo == 6. user B sees and changes nothing of user A (every table)
 begin;
 set local role authenticated;
