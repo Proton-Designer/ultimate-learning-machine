@@ -86,7 +86,9 @@ afterAll(() => {
 });
 
 const ENTITIES = ["book", "book_section", "lesson", "card", "card_state", "lesson_promotion", "lesson_verdict", "source_chunk"];
-const argsFor = (entity: string, bookId: string) => ({ domain: "self_mastery", entity, detail: "full" as const, ...(entity === "book_section" || entity === "source_chunk" ? { filter: { book_id: bookId } } : {}) });
+/** The entities that can be filtered by their book: the direct "read the hidden book's rows" test names the hidden book for these. */
+const BY_BOOK = ["book_section", "source_chunk", "lesson", "card", "card_state"];
+const argsFor = (entity: string, bookId: string) => ({ domain: "self_mastery", entity, detail: "full" as const, ...(BY_BOOK.includes(entity) ? { filter: { book_id: bookId } } : {}) });
 
 describe("a hidden book and everything of it stays out (the row rules alone do not hide it)", () => {
   it("control: the database really still holds the hidden book's rows, visible to its owner's own session", async () => {
@@ -110,7 +112,7 @@ describe("a hidden book and everything of it stays out (the row rules alone do n
   });
 
   it.each(ENTITIES.filter((e) => e !== "book"))("%s: reading the hidden book's rows directly (filter by its id) finds nothing", async (entity) => {
-    if (entity === "card_state" || entity === "lesson_promotion" || entity === "lesson_verdict") return; // not filterable by book; covered by the full read above
+    if (!BY_BOOK.includes(entity)) return; // promotions and verdicts are not filterable by book (they reach it through their lesson); the by-id test below covers them
     const { out, text } = await run(dbA, A, argsFor(entity, H.book));
     expect(out.items, entity).toHaveLength(0);
     expect(text).not.toContain(HIDDEN_WORD);
