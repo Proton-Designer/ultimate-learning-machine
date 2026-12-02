@@ -16,6 +16,12 @@ describe("validate", () => {
     expect(() => parseWordIndex(Infinity)).toThrow();
     expect(parseWordIndex(0)).toBe(0);
   });
+  it("the word index stops at 20,000,000: that is accepted, one more is refused (the column is a 32-bit integer, so a bigger number must never reach it)", () => {
+    expect(parseWordIndex(20_000_000)).toBe(20_000_000);
+    expect(() => parseWordIndex(20_000_001)).toThrow(ReaderInputError);
+    expect(() => parseWordIndex(Number.MAX_SAFE_INTEGER)).toThrow(ReaderInputError);
+    expect(() => parseWordIndex(-1)).toThrow(ReaderInputError);
+  });
   it("highlight text is whitespace-collapsed and capped at the column limit", () => {
     const h = parseHighlightInput({ bookId: "33333333-3333-4333-8333-333333333333", startWord: 0, endWord: 1, text: `a \n b ${"z".repeat(5000)}` });
     expect(h.text.startsWith("a b ")).toBe(true);

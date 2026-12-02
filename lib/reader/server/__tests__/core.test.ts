@@ -5,6 +5,7 @@ import {
   confirmReaderImportCore,
   createHighlightCore,
   createReaderImportCore,
+  deleteHighlightCore,
   deleteBookCore,
   getReaderBootstrapCore,
   getReadingStatsCore,
@@ -381,6 +382,17 @@ describe("highlights", () => {
 
   it("won't highlight in a book you don't own", async () => {
     expect((await createHighlightCore(db(), OTHER, hl())).ok).toBe(false);
+  });
+
+  it("deleting a highlight removes only the caller's own: another person's id is not deleted (the caller filter is pinned here, the fake has no row rule)", async () => {
+    const mine = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const theirs = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const row = (id: string, user: string) => ({ id, user_id: user, book_id: BOOK, start_word: 1, end_word: 2, text: "t", note: null, created_at: "2026-10-19T10:00:00Z" });
+    fake.seed("reader_highlights", [row(mine, ME), row(theirs, OTHER)]);
+    expect(await deleteHighlightCore(db(), ME, theirs)).toEqual({ ok: true }); // nothing to delete for ME: not an error, not a deletion
+    expect(fake.tables.reader_highlights.map((h) => h.id).sort()).toEqual([mine, theirs]);
+    expect(await deleteHighlightCore(db(), ME, mine)).toEqual({ ok: true });
+    expect(fake.tables.reader_highlights.map((h) => h.id)).toEqual([theirs]);
   });
 });
 
