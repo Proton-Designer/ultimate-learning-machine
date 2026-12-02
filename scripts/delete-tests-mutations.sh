@@ -70,6 +70,8 @@ plant guard_only_typescript "$G" '|json|md|mdx|sh|sql|ya?ml|toml|env|txt|py|css|
 plant guard_test_by_substring "$G" 'const isTestFile = (rel: string) => /(?:^|\/)__tests__\//.test(rel) ||' 'const isTestFile = (rel: string) => rel.includes("test") ||'
 plant guard_allows_by_file_name "$G" 'SERVICE_ROLE_KEY_NAME_ALLOWED.includes(rel)' 'SERVICE_ROLE_KEY_NAME_ALLOWED.some((a) => rel.endsWith(a.split("/").pop() as string))'
 plant guard_allows_a_second_module "$G" '["lib/supabase/service-role.ts", ".env.example", "lib/auth/source-guards.ts"]' '["lib/supabase/service-role.ts", ".env.example", "lib/auth/source-guards.ts", "lib/account/delete-account-server.ts"]'
+plant guard_skip_removed "$G" 'isPrivateSettingsFile(rel) || ' ''
+plant guard_skips_every_env_file "$G" '(?:\.local|\..+\.local)?$/.test(rel)' '(?:\..+)?$/.test(rel)'
 plant_file real_repo_second_reader "lib/zz-planted-reader.ts" "export const k = process.env.$KN;"
 plant_file real_repo_name_in_a_component "components/zz-planted.tsx" "// $KN"
 

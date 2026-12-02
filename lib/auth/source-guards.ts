@@ -378,6 +378,12 @@ export const SERVICE_ROLE_KEY_NAME = "SUPABASE_SERVICE_ROLE_KEY";
 export const SERVICE_ROLE_KEY_NAME_ALLOWED: readonly string[] = ["lib/supabase/service-role.ts", ".env.example", "lib/auth/source-guards.ts"];
 const KEY_SCAN_SKIP_DIRS = new Set(["node_modules", ".next", ".git", ".claude", ".agent-team", "coverage", "dist", "build", "out"]);
 const KEY_SCAN_TEXT_FILE = /(?:\.(?:tsx?|jsx?|mjs|cjs|json|md|mdx|sh|sql|ya?ml|toml|env|txt|py|css|html)|(?:^|\/)\.env[^/]*)$/;
+/**
+ * The private settings files a developer's computer holds and git ignores (.env, .env.local, .env.<name>.local): they legitimately hold
+ * the key, and they are never read here (skipped before any file is opened). Any OTHER .env* file (.env.production, .env.example copies
+ * in other folders, ...) is treated like every other file. Only the NAME is ever looked for: no value is read into a result or printed.
+ */
+const isPrivateSettingsFile = (rel: string) => /(?:^|\/)\.env(?:\.local|\..+\.local)?$/.test(rel);
 const isTestFile = (rel: string) => /(?:^|\/)__tests__\//.test(rel) || /\.(?:test|itest)\.[tj]sx?$/.test(rel);
 
 /**
@@ -397,7 +403,7 @@ export function findServiceRoleKeyNameUses(root: string): string[] {
         continue;
       }
       const rel = path.relative(root, full).split(path.sep).join("/");
-      if (!KEY_SCAN_TEXT_FILE.test(rel) || isTestFile(rel) || SERVICE_ROLE_KEY_NAME_ALLOWED.includes(rel) || st.size > 2_000_000) continue;
+      if (!KEY_SCAN_TEXT_FILE.test(rel) || isPrivateSettingsFile(rel) || isTestFile(rel) || SERVICE_ROLE_KEY_NAME_ALLOWED.includes(rel) || st.size > 2_000_000) continue;
       if (readFileSync(full, "utf8").includes(SERVICE_ROLE_KEY_NAME)) found.push(rel);
     }
   };

@@ -87,6 +87,30 @@ describe("planted mistakes are caught (in a throwaway folder)", () => {
     expect(findServiceRoleKeyNameUses(dir)).toEqual(["app/.env.example", "docs/.env.example", "lib/other/service-role.ts"]);
   });
 
+  it("PRIVATE SETTINGS FILES (.env, .env.local, .env.<name>.local) hold the key on a normal computer and are skipped; they are never opened", () => {
+    const dir = tree({ ...ALLOWED, ".env": `${NAME}=x\n`, ".env.local": `${NAME}=x\n`, ".env.development.local": `${NAME}=x\n`, "apps/web/.env.local": `${NAME}=x\n` });
+    expect(findServiceRoleKeyNameUses(dir)).toEqual([]);
+  });
+
+  it("any OTHER settings file is still checked: .env.production, .env.staging, .env.local.bak, a file such as env.local or .environment", () => {
+    const dir = tree({
+      ...ALLOWED,
+      ".env.production": `${NAME}=\n`,
+      ".env.staging": `${NAME}=\n`,
+      ".env.local.bak": `${NAME}=\n`,
+      ".env.localx": `${NAME}=\n`,
+      "config/.env.test.example": `${NAME}=\n`,
+    });
+    expect(findServiceRoleKeyNameUses(dir)).toEqual([".env.local.bak", ".env.localx", ".env.production", ".env.staging", "config/.env.test.example"]);
+  });
+
+  it("a result is only a list of file paths: a value written after the name never appears in it", () => {
+    const dir = tree({ ...ALLOWED, "lib/leaky.ts": `const k = "${NAME}=eyJhbGciSECRETVALUE";` });
+    const found = findServiceRoleKeyNameUses(dir);
+    expect(found).toEqual(["lib/leaky.ts"]);
+    expect(JSON.stringify(found)).not.toContain("SECRETVALUE");
+  });
+
   it("build output, dependencies and notes folders are skipped (they are not source)", () => {
     const dir = tree({ ...ALLOWED, "node_modules/p/i.js": `${NAME}`, ".next/server/a.js": `${NAME}`, ".claude/notes.md": `${NAME}` });
     expect(findServiceRoleKeyNameUses(dir)).toEqual([]);
