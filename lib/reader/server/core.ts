@@ -85,6 +85,8 @@ export type CreateImportResult =
   | { ok: true; bookId: string; upload: { path: string; token: string; contentType: string } | null }
   | Fail;
 
+const ATTEMPT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function createReaderImportCore(db: Db, userId: string, raw: unknown, now = new Date()): Promise<CreateImportResult> {
   return guard(async () => {
     const o = asObject(raw);
@@ -124,29 +126,40 @@ export async function createReaderImportCore(db: Db, userId: string, raw: unknow
 
     await sweepAbandonedImports(db, userId, now);
 
-    const { data: inserted, error } = await db
-      .from("books")
-      .insert({
-        user_id: userId,
-        title: title ?? IMPORT_PLACEHOLDER_TITLE,
-        author,
-        // A reader-only book never goes through LLM ingestion: it is "ready" from the start with no
-        // lessons and no ingestion_jobs row, so it can never appear in the ingestion banner.
-        status: "ready",
-        stage: "done",
-        progress_pct: 100,
-        ready_at: now.toISOString(),
-        lesson_count: 0,
-        ingestion_mode: "reader",
-        reader_status: "preparing",
-        reader_source: source,
-        reader_source_url: sourceUrl,
-        file_size_bytes: o.kind === "file" ? (o.fileSizeBytes as number) : null,
-      })
-      .select("id")
-      .single();
-    if (error || !inserted) throw error ?? new Error("insert returned no row");
-    const bookId = inserted.id;
+    // The screen makes one random id per attempt and keeps it for every retry. If the first try created the book but its answer never arrived,
+    // the retry finds that book (the caller's own, still unconfirmed) and goes on with it instead of making a second one.
+    const attemptId = typeof o.attemptId === "string" && ATTEMPT_ID_PATTERN.test(o.attemptId) ? o.attemptId : null;
+    let bookId: string | null = null;
+    if (attemptId) {
+      const { data: earlier } = await db.from("books").select("id, ingestion_mode, reader_status").eq("id", attemptId).eq("user_id", userId).maybeSingle();
+      if (earlier && earlier.ingestion_mode === "reader" && earlier.reader_status === "preparing") bookId = earlier.id;
+    }
+    if (!bookId) {
+      const { data: inserted, error } = await db
+        .from("books")
+        .insert({
+          ...(attemptId ? { id: attemptId } : {}),
+          user_id: userId,
+          title: title ?? IMPORT_PLACEHOLDER_TITLE,
+          author,
+          // A reader-only book never goes through LLM ingestion: it is "ready" from the start with no
+          // lessons and no ingestion_jobs row, so it can never appear in the ingestion banner.
+          status: "ready",
+          stage: "done",
+          progress_pct: 100,
+          ready_at: now.toISOString(),
+          lesson_count: 0,
+          ingestion_mode: "reader",
+          reader_status: "preparing",
+          reader_source: source,
+          reader_source_url: sourceUrl,
+          file_size_bytes: o.kind === "file" ? (o.fileSizeBytes as number) : null,
+        })
+        .select("id")
+        .single();
+      if (error || !inserted) throw error ?? new Error("insert returned no row");
+      bookId = inserted.id;
+    }
 
     if (!ext) return { ok: true, bookId, upload: null };
 

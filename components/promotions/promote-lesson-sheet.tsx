@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { promoteLesson } from "@/app/(app)/personal/promotion-actions";
+import { runSave } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { hasAction, type PromotionOfLesson } from "@/lib/promotions/types";
 
 const TEXTAREA_CLASS =
@@ -37,6 +39,7 @@ export function PromoteLessonSheet({
   const [open, setOpen] = useState(false);
   const [acceptedText, setAcceptedText] = useState(actionTemplate ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   // Which lesson a save is running for. Saving belongs to ONE lesson: another lesson given to this component is not 'saving'.
   const [savingFor, setSavingFor] = useState<string | null>(null);
   const isPending = savingFor === lessonId;
@@ -65,16 +68,22 @@ export function PromoteLessonSheet({
 
   async function handleSubmit() {
     setError(null);
+    setSignedOut(false);
     const forLesson = lessonId;
     setSavingFor(forLesson);
     try {
-      let result;
-      try {
-        result = await promoteLesson({ lessonId: forLesson, acceptedText });
-      } catch {
-        if (shownLesson.current === forLesson) setError("That didn't go through. What you wrote is still here: try again.");
+      // A lesson already being tried is refused ("You're already trying this lesson"), so a second try after "may not have been saved" cannot start it twice.
+      const outcome = await runSave(() => promoteLesson({ lessonId: forLesson, acceptedText }), {
+        failedMessage: "That didn't go through. What you wrote is still here: try again.",
+      });
+      if (!outcome.ok) {
+        if (shownLesson.current === forLesson) {
+          setError(outcome.message);
+          setSignedOut(outcome.failure === "signed_out");
+        }
         return;
       }
+      const result = outcome.value;
       if (result.ok) router.refresh(); // the data changed, whichever lesson is on screen now
       if (shownLesson.current !== forLesson) return;
       if (!result.ok) {
@@ -125,6 +134,12 @@ export function PromoteLessonSheet({
         {error && (
           <p className="text-sm text-destructive" role="alert" data-testid="promote-error">
             {error}
+            {signedOut ? (
+              <>
+                {" "}
+                <SignInLink />
+              </>
+            ) : null}
           </p>
         )}
         <DialogFooter>

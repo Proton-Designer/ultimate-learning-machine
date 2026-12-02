@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCw } from "lucide-react";
+import { runSave } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { retryBookIngestion } from "@/app/(app)/personal/self-mastery-actions";
 import { isRetryableBookError } from "@/lib/self-mastery/ingestion/failure-messages";
 import { Button } from "@/components/ui/button";
@@ -16,19 +18,22 @@ export function RetryBookButton({ bookId, title, errorMessage }: { bookId: strin
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
 
   if (!isRetryableBookError(errorMessage)) return null;
 
   function retry() {
     setError(null);
+    setSignedOut(false);
     startTransition(async () => {
-      try {
-        const result = await retryBookIngestion(bookId);
-        if (result.ok) router.refresh();
-        else setError(result.message);
-      } catch {
-        setError("Couldn't restart this book. Please try again.");
-      }
+      // Restarting resets the job and the book in one step and only a FAILED book can be restarted, so a repeat after "may not have been
+      // saved" cannot start it twice (the second one is refused with its own message).
+      const outcome = await runSave(() => retryBookIngestion(bookId), { failedMessage: "Couldn't restart this book. Please try again." });
+      if (!outcome.ok) {
+        setError(outcome.message);
+        setSignedOut(outcome.failure === "signed_out");
+      } else if (outcome.value.ok) router.refresh();
+      else setError(outcome.value.message);
     });
   }
 
@@ -41,6 +46,12 @@ export function RetryBookButton({ bookId, title, errorMessage }: { bookId: strin
       {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}
+          {signedOut ? (
+            <>
+              {" "}
+              <SignInLink />
+            </>
+          ) : null}
         </p>
       ) : null}
     </div>

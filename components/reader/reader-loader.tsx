@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { createHighlight, deleteHighlight, getReadingStats, prepareReaderDoc } from "@/app/(app)/personal/reader-actions";
+import { runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 import { indexedDbDocCache, loadReaderDoc } from "@/lib/reader/doc-cache";
 import type { HighlightItem } from "@/lib/reader/highlights";
 import { createPositionSync, sendPositionBeacon } from "@/lib/reader/position-sync";
@@ -65,8 +66,17 @@ function ReaderLoaderForBook(props: ReaderLoaderProps) {
         }
         if (status === "failed" && attempt === 0) return;
         set({ kind: "preparing" });
-        const r = await prepareReaderDoc(bookId);
+        // Building the document can take a while (a long PDF): the long limit, but never for ever. Preparing again is safe (it rebuilds the same document).
+        const prepared = await runSave(() => prepareReaderDoc(bookId), {
+          timeoutMs: SLOW_SAVE_TIMEOUT_MS,
+          failedMessage: "This book couldn't be opened. Check your connection and try again.",
+        });
         if (cancelled) return;
+        if (!prepared.ok) {
+          set({ kind: "failed", message: prepared.message });
+          return;
+        }
+        const r = prepared.value;
         if (r.ok) router.refresh(); // the server now reports 'ready' with a signed document URL
         else set({ kind: "failed", message: r.message });
       } catch {
@@ -164,21 +174,15 @@ function ReaderLoaderForBook(props: ReaderLoaderProps) {
   );
   const onCreateHighlight = useCallback(
     async (range: { startWord: number; endWord: number; text: string }): Promise<HighlightItem | null> => {
-      try {
-        const r = await createHighlight({ bookId, ...range });
-        return r.ok ? r.highlight : null;
-      } catch {
-        return null;
-      }
+      // The same passage twice returns the existing highlight (see createHighlightCore), so a second try after a timeout cannot stack one.
+      const outcome = await runSave(() => createHighlight({ bookId, ...range }));
+      return outcome.ok && outcome.value.ok ? outcome.value.highlight : null;
     },
     [bookId]
   );
   const onDeleteHighlight = useCallback(async (id: string) => {
-    try {
-      return (await deleteHighlight(id)).ok;
-    } catch {
-      return false;
-    }
+    const outcome = await runSave(() => deleteHighlight(id));
+    return outcome.ok && outcome.value.ok;
   }, []);
 
   // The stored document carries the title it was built with; a rename changes books.title only, so the database name wins.

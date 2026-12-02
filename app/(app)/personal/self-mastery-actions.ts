@@ -71,6 +71,7 @@ export interface PrepareBookUploadResult {
 }
 
 const BOOKS_BUCKET = "books";
+const ATTEMPT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const NOT_A_VALID_FILE: Record<LessonSourceKind, string> = {
   pdf: "That file isn't a valid PDF. Check it opens on your device, then try again.",
   epub: "That file isn't a valid EPUB. Check it opens on your device, then try again.",
@@ -106,6 +107,11 @@ export async function prepareBookUpload(
   fileSizeBytes: number,
   /** The picked file's NAME; only its extension is used (to choose the stored extension and content type). */
   filename: string,
+  /**
+   * A random id the screen makes once per attempt and keeps for every retry of it. If a first try got no answer but did create the book,
+   * the retry carries the same id, finds that row and reuses it, so one attempt can never make two books. Anything that is not a UUID is ignored.
+   */
+  attemptId?: string,
 ): Promise<PrepareBookUploadResult | UploadBookError> {
   const { supabase, userId } = await requireUser();
 
@@ -128,8 +134,10 @@ export async function prepareBookUpload(
   // Anything other than the literal "batch" is "standard" (the column's default), never the other way round.
   const resolvedIngestionMode: "standard" | "batch" = ingestionMode === "batch" ? "batch" : "standard";
 
+  const wantedId = typeof attemptId === "string" && ATTEMPT_ID_PATTERN.test(attemptId) ? attemptId : null;
   const { data: inserted, error: insertError } = await untypedFrom(supabase, "books")
     .insert({
+      ...(wantedId ? { id: wantedId } : {}),
       user_id: userId,
       title: trimmedTitle,
       author: typeof author === "string" ? author.trim().slice(0, 300) || null : null,
@@ -142,9 +150,22 @@ export async function prepareBookUpload(
     .select("id")
     .single()
     .returns<{ id: string }>();
-  if (insertError) return { ok: false, message: GENERIC_UPLOAD_ERROR };
-
-  const bookId = inserted.id;
+  let bookId: string;
+  if (insertError) {
+    // The same attempt again (the first try's answer never arrived): its row is already there, still 'uploading' and the caller's own. Reuse it.
+    // The row is looked up by the caller's own id AND the attempt id, so another person's row (or any other kind of row) is never taken over.
+    if (!wantedId || (insertError as { code?: string }).code !== "23505") return { ok: false, message: GENERIC_UPLOAD_ERROR };
+    const { data: earlier } = await untypedFrom(supabase, "books")
+      .select("id, status")
+      .eq("id", wantedId)
+      .eq("user_id", userId)
+      .maybeSingle()
+      .returns<{ id: string; status: string } | null>();
+    if (!earlier || earlier.status !== "uploading") return { ok: false, message: GENERIC_UPLOAD_ERROR };
+    bookId = earlier.id;
+  } else {
+    bookId = inserted.id;
+  }
   const path = `${userId}/${bookId}.${sourceExt}`;
 
   const { data: signed, error: signError } = await supabase.storage.from(BOOKS_BUCKET).createSignedUploadUrl(path);
@@ -173,12 +194,14 @@ export async function finalizeBookUpload(bookId: string, path: string): Promise<
   if (!pathKind || !sourceExt || path !== expectedPath) return { ok: false, message: GENERIC_UPLOAD_ERROR };
 
   const { data: bookRow, error: bookFetchError } = await untypedFrom(supabase, "books")
-    .select("id, status")
+    .select("id, status, file_path")
     .eq("id", bookId)
     .eq("user_id", userId)
     .maybeSingle()
-    .returns<{ id: string; status: string } | null>();
+    .returns<{ id: string; status: string; file_path: string | null } | null>();
   if (bookFetchError || !bookRow) return { ok: false, message: GENERIC_UPLOAD_ERROR };
+  // Finalizing twice (the first try's answer never arrived) must not fail or queue a second job: a book already queued from THIS file is done.
+  if (bookRow.status === "processing" && bookRow.file_path === path) return { ok: true, bookId };
   if (bookRow.status !== "uploading") return { ok: false, message: GENERIC_UPLOAD_ERROR };
 
   // What Storage really holds: size and content type from the object's own metadata, never from the browser.

@@ -1,6 +1,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { act } from "@testing-library/react";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { SAVE_TIMEOUT_MS, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 
 const pushMock = vi.fn();
 vi.mock("next/navigation", () => ({
@@ -23,8 +25,9 @@ vi.mock("@/app/(app)/personal/self-mastery-actions", () => ({
 }));
 
 const uploadToSignedUrlMock = vi.fn(async (..._args: unknown[]) => ({ data: {} as object | null, error: null as { message: string } | null }));
+const getSessionMock = vi.fn(async () => ({ data: { session: { access_token: "t" } as object | null } }));
 vi.mock("@/lib/supabase/client", () => ({
-  createClient: () => ({ storage: { from: () => ({ uploadToSignedUrl: uploadToSignedUrlMock }) } }),
+  createClient: () => ({ auth: { getSession: () => getSessionMock() }, storage: { from: () => ({ uploadToSignedUrl: uploadToSignedUrlMock }) } }),
 }));
 
 import { UploadBookDialog } from "../upload-book-dialog";
@@ -81,7 +84,7 @@ describe("UploadBookDialog -- direct-to-storage upload", () => {
     await user.click(screen.getByRole("button", { name: "Add to library" }));
 
     await waitFor(() => expect(finalizeBookUploadMock).toHaveBeenCalledTimes(1));
-    expect(prepareBookUploadMock).toHaveBeenCalledWith("A Book", "", "standard", expect.any(Number), "book.pdf");
+    expect(prepareBookUploadMock).toHaveBeenCalledWith("A Book", "", "standard", expect.any(Number), "book.pdf", expect.stringMatching(/^[0-9a-f-]{36}$/));
     expect(uploadToSignedUrlMock).toHaveBeenCalledWith("user-1/book-1.pdf", "tok-1", expect.any(File), { contentType: "application/pdf" });
     expect(finalizeBookUploadMock).toHaveBeenCalledWith("book-1", "user-1/book-1.pdf");
     expect(cancelBookUploadMock).not.toHaveBeenCalled();
@@ -207,7 +210,7 @@ describe("UploadBookDialog -- direct-to-storage upload", () => {
       await user.click(screen.getByRole("button", { name: "Add to library" }));
 
       await waitFor(() => expect(prepareBookUploadMock).toHaveBeenCalledTimes(1));
-      expect(prepareBookUploadMock).toHaveBeenCalledWith("A Book", "", "standard", expect.any(Number), "book.pdf");
+      expect(prepareBookUploadMock).toHaveBeenCalledWith("A Book", "", "standard", expect.any(Number), "book.pdf", expect.stringMatching(/^[0-9a-f-]{36}$/));
     });
 
     it("clicking Batch then submitting sends ingestion_mode=batch", async () => {
@@ -220,7 +223,7 @@ describe("UploadBookDialog -- direct-to-storage upload", () => {
       await user.click(screen.getByRole("button", { name: "Add to library" }));
 
       await waitFor(() => expect(prepareBookUploadMock).toHaveBeenCalledTimes(1));
-      expect(prepareBookUploadMock).toHaveBeenCalledWith("A Book", "", "batch", expect.any(Number), "book.pdf");
+      expect(prepareBookUploadMock).toHaveBeenCalledWith("A Book", "", "batch", expect.any(Number), "book.pdf", expect.stringMatching(/^[0-9a-f-]{36}$/));
     });
 
     it("closing and reopening the dialog resets the mode back to Standard, never carrying a stale Batch choice into a new upload", async () => {
@@ -241,7 +244,7 @@ describe("UploadBookDialog -- direct-to-storage upload", () => {
       await user.click(screen.getByRole("button", { name: "Add to library" }));
 
       await waitFor(() => expect(prepareBookUploadMock).toHaveBeenCalledTimes(1));
-      expect(prepareBookUploadMock).toHaveBeenCalledWith("A Book", "", "standard", expect.any(Number), "book.pdf");
+      expect(prepareBookUploadMock).toHaveBeenCalledWith("A Book", "", "standard", expect.any(Number), "book.pdf", expect.stringMatching(/^[0-9a-f-]{36}$/));
     });
   });
 
@@ -266,7 +269,7 @@ describe("UploadBookDialog -- direct-to-storage upload", () => {
       await user.click(screen.getByRole("button", { name: "Add to library" }));
 
       await waitFor(() => expect(finalizeBookUploadMock).toHaveBeenCalledTimes(1));
-      expect(prepareBookUploadMock).toHaveBeenCalledWith("Atomic Habits", "", "standard", expect.any(Number), "Atomic Habits.epub");
+      expect(prepareBookUploadMock).toHaveBeenCalledWith("Atomic Habits", "", "standard", expect.any(Number), "Atomic Habits.epub", expect.stringMatching(/^[0-9a-f-]{36}$/));
       expect(uploadToSignedUrlMock).toHaveBeenCalledWith("user-1/book-1.epub", "tok-1", expect.any(File), { contentType: "application/epub+zip" });
       expect(finalizeBookUploadMock).toHaveBeenCalledWith("book-1", "user-1/book-1.epub");
     });
@@ -411,5 +414,99 @@ describe("UploadBookDialog -- books with no AI key (agent work queue)", () => {
     await openAndPickFile(userEvent.setup());
     expect(await screen.findByLabelText("Title")).toBeInTheDocument();
     expect(screen.queryByTestId("agent-estimate")).not.toBeInTheDocument();
+  });
+});
+
+describe("UploadBookDialog when the server gives no answer (P8): one attempt, never two books", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.clearAllMocks();
+    pushMock.mockReset();
+    getBookProcessingRouteMock.mockReset().mockResolvedValue("inline");
+    prepareBookUploadMock.mockReset().mockResolvedValue({ ok: true, bookId: "book-1", path: "user-1/book-1.pdf", token: "tok-1", contentType: "application/pdf" });
+    finalizeBookUploadMock.mockReset().mockResolvedValue({ ok: true, bookId: "book-1" });
+    cancelBookUploadMock.mockReset().mockResolvedValue(undefined);
+    uploadToSignedUrlMock.mockReset().mockResolvedValue({ data: {}, error: null });
+    getSessionMock.mockReset().mockResolvedValue({ data: { session: { access_token: "t" } } });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const setup = () => userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+
+  async function fillAndSubmit(user: ReturnType<typeof setup>) {
+    await openAndPickFile(user);
+    await user.clear(screen.getByLabelText("Title"));
+    await user.type(screen.getByLabelText("Title"), "A Book");
+    await user.click(screen.getByRole("button", { name: "Add to library" }));
+  }
+
+  it("a prepare that never answers ends with a plain error that keeps the form, and the retry carries the SAME attempt id", async () => {
+    const user = setup();
+    prepareBookUploadMock.mockReturnValueOnce(new Promise(() => undefined));
+    await fillAndSubmit(user);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 100);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/may not have been saved/);
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A Book");
+    expect(uploadToSignedUrlMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await waitFor(() => expect(finalizeBookUploadMock).toHaveBeenCalledTimes(1));
+    const first = prepareBookUploadMock.mock.calls[0][5];
+    const second = prepareBookUploadMock.mock.calls[1][5];
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second).toBe(first);
+    expect(pushMock).toHaveBeenCalledWith("/library/book-1");
+  });
+
+  it("a finish (finalize) that never answers says so, and the retry only finishes: no second book row, no second upload", async () => {
+    const user = setup();
+    finalizeBookUploadMock.mockReturnValueOnce(new Promise(() => undefined));
+    await fillAndSubmit(user);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SLOW_SAVE_TIMEOUT_MS + 100);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/may not have been saved/);
+    expect(cancelBookUploadMock).not.toHaveBeenCalled(); // it may well be queued: nothing is removed on a timeout
+    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/library/book-1"));
+    expect(prepareBookUploadMock).toHaveBeenCalledTimes(1);
+    expect(uploadToSignedUrlMock).toHaveBeenCalledTimes(1);
+    expect(finalizeBookUploadMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("the upload of the file itself is never cut off, however long it takes", async () => {
+    const user = setup();
+    uploadToSignedUrlMock.mockImplementationOnce(() => new Promise((res) => setTimeout(() => res({ data: {}, error: null }), 20 * 60_000)));
+    await fillAndSubmit(user);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20 * 60_000 + 10);
+    });
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/library/book-1"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("closing the dialog after an attempt that got no answer takes the unfinished book back out, by the attempt id", async () => {
+    const user = setup();
+    prepareBookUploadMock.mockReturnValueOnce(new Promise(() => undefined));
+    await fillAndSubmit(user);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 100);
+    });
+    const attempt = prepareBookUploadMock.mock.calls[0][5];
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(cancelBookUploadMock).toHaveBeenCalledWith(attempt));
+  });
+
+  it("a person signed out in another tab is told so, with a sign-in link, and the form is kept (P13)", async () => {
+    const user = setup();
+    getSessionMock.mockResolvedValue({ data: { session: null } });
+    prepareBookUploadMock.mockRejectedValueOnce(new Error("masked"));
+    await fillAndSubmit(user);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/signed out/));
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toMatch(/^\/login/);
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A Book");
+    expect(uploadToSignedUrlMock).not.toHaveBeenCalled();
   });
 });

@@ -2,17 +2,20 @@ import { NextResponse, type NextRequest } from "next/server";
 import { readSession, withSessionCookies } from "@/lib/supabase/proxy-session";
 import { classifyPath, HOME_PATH, isApiPath, isSignedOutOnly, LOGIN_PATH } from "@/lib/auth/route-access";
 import { safeNextPath } from "@/lib/auth/safe-next";
+import { unavailableJson, unavailablePage } from "@/lib/auth/unavailable-response";
 
 /**
  * First wall for every request that is not a static file: no session, no private page, no private API.
  * - signed out + private page  -> /login (remembering a safe return path)
  * - signed out + private API   -> 401 JSON, never a redirect
  * - signed in + login/signup   -> home
+ * - the auth service cannot be reached (neither signed in nor signed out is known) + private path -> 503, closed: a plain
+ *   "can't be reached" page, or 503 JSON for an API. Never the sign-in page (the person may well be signed in) and never the content.
  * Pages, actions and route handlers still check the session themselves (see lib/supabase/auth.ts).
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  const { userId, response } = await readSession(request);
+  const { userId, unavailable, response } = await readSession(request);
 
   if (classifyPath(pathname) === "public") {
     if (userId && isSignedOutOnly(pathname)) {
@@ -22,6 +25,8 @@ export async function proxy(request: NextRequest) {
   }
 
   if (userId) return response;
+
+  if (unavailable) return isApiPath(pathname) ? unavailableJson() : unavailablePage();
 
   if (isApiPath(pathname)) {
     return withSessionCookies(NextResponse.json({ error: "unauthorized" }, { status: 401 }), response);

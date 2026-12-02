@@ -11,7 +11,8 @@ const BOOK = "33333333-3333-4333-8333-333333333333";
 // ---- fakes: one place that records every table call and every storage call -------------------------------------------------------
 type Call = { op: "select" | "insert" | "update" | "delete"; values?: Record<string, unknown>; filters: Record<string, unknown> };
 let calls: Record<string, Call[]>;
-let bookRow: { id: string; status: string } | null;
+let bookRow: { id: string; status: string; file_path?: string | null } | null;
+let insertBookErrorCode: string | undefined;
 let insertBookError: boolean;
 let jobInsertError: boolean;
 let stored: { status: "found"; size: number | null; mimetype: string | null } | { status: "missing" } | { status: "error"; message: string };
@@ -38,7 +39,7 @@ function tableFake(table: string) {
     call.op = "insert";
     call.values = values;
     record();
-    if (table === "books") return { select: () => ({ single: () => ({ returns: async () => (insertBookError ? { data: null, error: { message: "x" } } : { data: { id: BOOK }, error: null }) }) }) };
+    if (table === "books") return { select: () => ({ single: () => ({ returns: async () => (insertBookError ? { data: null, error: { message: "x", code: insertBookErrorCode } } : { data: { id: BOOK }, error: null }) }) }) };
     return Promise.resolve({ error: table === "ingestion_jobs" && jobInsertError ? { message: "x" } : null });
   });
   c.update = vi.fn((values: Record<string, unknown>) => {
@@ -87,6 +88,7 @@ beforeEach(() => {
   calls = {};
   bookRow = { id: BOOK, status: "uploading" };
   insertBookError = false;
+  insertBookErrorCode = undefined;
   jobInsertError = false;
   stored = { status: "found", size: 1000, mimetype: "application/pdf" };
   signError = false;
@@ -310,5 +312,78 @@ describe("every action checks the session first", () => {
     expect(removeMock).not.toHaveBeenCalled();
     expect(createSignedUploadUrlMock).not.toHaveBeenCalled();
     expect(calls).toEqual({});
+  });
+});
+
+
+describe("one attempt can never make two books (P8: a retry after no answer)", () => {
+  const ATTEMPT = "44444444-4444-4444-8444-444444444444";
+
+  it("makes the book with the attempt's id when it is a real id, and ignores anything else", async () => {
+    const { prepareBookUpload } = await actions();
+    await prepareBookUpload("T", "A", "standard", 1000, "x.pdf", ATTEMPT);
+    expect(writes("books")[0].values?.id).toBe(ATTEMPT);
+    calls = {};
+    await prepareBookUpload("T", "A", "standard", 1000, "x.pdf", "not-a-uuid");
+    expect(writes("books")[0].values).not.toHaveProperty("id");
+    calls = {};
+    await prepareBookUpload("T", "A", "standard", 1000, "x.pdf");
+    expect(writes("books")[0].values).not.toHaveProperty("id");
+  });
+
+  it("a retry of the same attempt whose first try already made the book reuses that book and hands out a fresh upload address (no second book)", async () => {
+    const { prepareBookUpload } = await actions();
+    insertBookError = true;
+    insertBookErrorCode = "23505";
+    bookRow = { id: ATTEMPT, status: "uploading" };
+    const r = await prepareBookUpload("T", "A", "standard", 1000, "x.pdf", ATTEMPT);
+    expect(r).toMatchObject({ ok: true, bookId: ATTEMPT, path: `${USER}/${ATTEMPT}.pdf`, token: "tok" });
+    expect(writes("books")).toHaveLength(1); // the one refused insert; no second row, no delete
+    expect(writes("books").every((c) => c.op === "insert")).toBe(true);
+  });
+
+  it("looks the earlier book up by the caller's own id, so it can never take over somebody else's row", async () => {
+    const { prepareBookUpload } = await actions();
+    insertBookError = true;
+    insertBookErrorCode = "23505";
+    bookRow = { id: ATTEMPT, status: "uploading" };
+    await prepareBookUpload("T", "A", "standard", 1000, "x.pdf", ATTEMPT);
+    const lookup = (calls.books ?? []).find((c) => c.op === "select");
+    expect(lookup?.filters).toMatchObject({ id: ATTEMPT, user_id: USER });
+  });
+
+  it("refuses when the id is taken by a book that is not an upload in progress, or when the lookup finds nothing (RLS hides another person's row)", async () => {
+    const { prepareBookUpload } = await actions();
+    insertBookError = true;
+    insertBookErrorCode = "23505";
+    bookRow = { id: ATTEMPT, status: "processing" };
+    expect(await prepareBookUpload("T", "A", "standard", 1000, "x.pdf", ATTEMPT)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    bookRow = null;
+    expect(await prepareBookUpload("T", "A", "standard", 1000, "x.pdf", ATTEMPT)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+  });
+
+  it("any other insert failure is still just an error (only a duplicate id means 'same attempt')", async () => {
+    const { prepareBookUpload } = await actions();
+    insertBookError = true;
+    insertBookErrorCode = "42501";
+    expect(await prepareBookUpload("T", "A", "standard", 1000, "x.pdf", ATTEMPT)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    insertBookErrorCode = "23505";
+    expect(await prepareBookUpload("T", "A", "standard", 1000, "x.pdf")).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+  });
+
+  it("finalizing twice for the same file is done, not an error, and queues no second job", async () => {
+    const { finalizeBookUpload } = await actions();
+    bookRow = { id: BOOK, status: "processing", file_path: `${USER}/${BOOK}.pdf` };
+    expect(await finalizeBookUpload(BOOK, `${USER}/${BOOK}.pdf`)).toEqual({ ok: true, bookId: BOOK });
+    expect(writes("ingestion_jobs")).toHaveLength(0);
+    expect(writes("books")).toHaveLength(0);
+  });
+
+  it("a book that is 'processing' from a DIFFERENT file, or in another state, is still refused", async () => {
+    const { finalizeBookUpload } = await actions();
+    bookRow = { id: BOOK, status: "processing", file_path: `${USER}/${BOOK}.epub` };
+    expect(await finalizeBookUpload(BOOK, `${USER}/${BOOK}.pdf`)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    bookRow = { id: BOOK, status: "failed", file_path: `${USER}/${BOOK}.pdf` };
+    expect(await finalizeBookUpload(BOOK, `${USER}/${BOOK}.pdf`)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
   });
 });

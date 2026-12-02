@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { recordVerdict } from "@/app/(app)/personal/promotion-actions";
+import { runSave } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import type { DuePromotion, Verdict } from "@/lib/promotions/types";
 
 const TEXTAREA_CLASS =
@@ -25,6 +27,7 @@ export function VerdictCard({ promotion }: { promotion: DuePromotion }) {
   const [reason, setReason] = useState("");
   const [showReason, setShowReason] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   // Which promotion a save is running for (saving belongs to ONE card).
   const [savingFor, setSavingFor] = useState<string | null>(null);
   const isPending = savingFor === promotion.id;
@@ -43,16 +46,22 @@ export function VerdictCard({ promotion }: { promotion: DuePromotion }) {
 
   async function save(verdict: Verdict) {
     setError(null);
+    setSignedOut(false);
     const forPromotion = promotion.id;
     setSavingFor(forPromotion);
     try {
-      let result;
-      try {
-        result = await recordVerdict({ promotionId: forPromotion, verdict, reason });
-      } catch {
-        if (shownPromotion.current === forPromotion) setError("That didn't go through. Nothing was saved, and what you wrote is still here: try again.");
+      // A verdict is saved once (the database refuses a second final answer), so a second try after "may not have been saved" cannot double it.
+      const outcome = await runSave(() => recordVerdict({ promotionId: forPromotion, verdict, reason }), {
+        failedMessage: "That didn't go through. Nothing was saved, and what you wrote is still here: try again.",
+      });
+      if (!outcome.ok) {
+        if (shownPromotion.current === forPromotion) {
+          setError(outcome.message);
+          setSignedOut(outcome.failure === "signed_out");
+        }
         return;
       }
+      const result = outcome.value;
       if (result.ok) router.refresh(); // the data changed, whichever card is on screen now
       if (shownPromotion.current !== forPromotion) return;
       if (!result.ok) setError(result.message);
@@ -106,6 +115,12 @@ export function VerdictCard({ promotion }: { promotion: DuePromotion }) {
       {error && (
         <p className="mt-2 text-sm text-destructive" role="alert" data-testid="verdict-error">
           {error}
+          {signedOut ? (
+            <>
+              {" "}
+              <SignInLink />
+            </>
+          ) : null}
         </p>
       )}
 

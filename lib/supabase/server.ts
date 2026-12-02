@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { supabasePublicEnv } from "./env";
+import { timeoutFetch } from "./timeout-fetch";
 import type { Database } from "./database.types";
 
 /** Server client for pages, actions and route handlers: anon key plus the request's own session cookies. */
@@ -10,6 +11,7 @@ export async function createClient() {
   const { url, anonKey } = supabasePublicEnv();
 
   return createServerClient<Database>(url, anonKey, {
+    global: { fetch: timeoutFetch },
     cookies: {
       getAll: () => cookieStore.getAll(),
       setAll: (cookiesToSet) => {

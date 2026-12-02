@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { saveApiKey, removeApiKey, testStoredKey, type KeyStatus } from "@/app/(app)/settings/api-key-actions";
+import { runSave, SLOW_SAVE_TIMEOUT_MS, type SaveFailure } from "@/lib/client/run-save";
+import { SaveProblemNotice } from "@/components/ui/save-problem";
 
 export interface ProviderInfo {
   id: string;
@@ -25,14 +27,17 @@ export interface ProviderInfo {
  * The key itself never comes back from the server, only its last four characters, so this component cannot display or
  * leak one even by accident. Every call is wrapped: a failed request shows a message and never clears the field.
  */
-const REQUEST_FAILED: { ok: boolean; message: string } = { ok: false, message: "That didn't go through. Try again." };
+type Result = { ok: boolean; message: string; failure?: SaveFailure };
+const REQUEST_FAILED = "That didn't go through. Try again.";
 
-async function attempt(run: () => Promise<{ ok: boolean; message: string }>): Promise<{ ok: boolean; message: string }> {
-  try {
-    return await run();
-  } catch {
-    return REQUEST_FAILED;
-  }
+/**
+ * Connecting a key checks it with the provider and testing calls the provider, so these get the long limit: a slow answer is not cut off,
+ * but no request hangs for ever. Saving the same key again, removing a key that is gone and testing again are all safe to repeat,
+ * which is what a person does after "may not have been saved".
+ */
+async function attempt(run: () => Promise<{ ok: boolean; message: string }>): Promise<Result> {
+  const outcome = await runSave(run, { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: REQUEST_FAILED });
+  return outcome.ok ? outcome.value : { ok: false, message: outcome.message, failure: outcome.failure };
 }
 
 export function ApiKeySettings({
@@ -46,7 +51,7 @@ export function ApiKeySettings({
 }) {
   const [statuses, setStatuses] = useState<KeyStatus[]>(initialStatuses);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [result, setResult] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const [result, setResult] = useState<Record<string, Result>>({});
   const [isPending, startTransition] = useTransition();
 
   const statusFor = (id: string) => statuses.find((s) => s.provider === id) ?? null;
@@ -166,7 +171,9 @@ export function ApiKeySettings({
               </div>
             )}
 
-            {res ? (
+            {res?.failure ? (
+              <SaveProblemNotice problem={{ failure: res.failure, message: res.message }} />
+            ) : res ? (
               <p role="status" className={`text-xs ${res.ok ? "text-muted-foreground" : "text-destructive"}`}>{res.message}</p>
             ) : null}
             </CollapsibleContent>

@@ -2,17 +2,20 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "./server";
 import { LOGIN_PATH } from "@/lib/auth/route-access";
+import { ServiceUnavailableError, verifyClaims } from "./availability";
 
 /**
  * The signed-in person for THIS request, or null. Memoized per request (React cache), so every page, layout and
  * action can check on its own without paying again. Reads the verified token claims (checked locally).
+ * Null means signed out (no session, or a bad or expired one). When the auth service cannot be reached it THROWS
+ * ServiceUnavailableError instead: closed (no person is handed out), and not a sign-out (the session may be fine).
  */
 export const getAuthedUser = cache(async () => {
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.getClaims();
-  if (error || !data) return null;
-  const { claims } = data;
-  if (typeof claims.sub !== "string" || claims.sub.length === 0) return null;
+  const outcome = await verifyClaims(supabase.auth);
+  if (outcome.kind === "unavailable") throw new ServiceUnavailableError();
+  if (outcome.kind !== "user") return null;
+  const { claims } = outcome;
   return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : null };
 });
 
@@ -45,6 +48,8 @@ export const getProfile = cache(async () => {
 
   const existing = await supabase.from("profiles").select("*").eq("user_id", user.id).maybeSingle();
   if (existing.data) return existing.data;
+  // Every private page reads this row first, so it is also where a stopped database shows: say so (closed) instead of going on to an empty app.
+  if (existing.error && (existing.status === 0 || existing.status >= 500)) throw new ServiceUnavailableError();
 
   await supabase.from("profiles").upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true });
   const created = await supabase.from("profiles").select("*").eq("user_id", user.id).maybeSingle();

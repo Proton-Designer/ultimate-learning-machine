@@ -2,6 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { saveReviewSettings } from "@/app/(app)/settings/review-settings-actions";
+import { runSave, type SaveProblem } from "@/lib/client/run-save";
+import { SaveProblemNotice } from "@/components/ui/save-problem";
 import {
   MAX_DAILY_NEW_LIMIT,
   MAX_SESSION_MINUTES,
@@ -19,6 +21,7 @@ export function ReviewSettings({ initial }: { initial: SelfMasterySessionSetting
   const [newCards, setNewCards] = useState(String(initial.dailyNewLimit));
   const [minutes, setMinutes] = useState(String(initial.sessionTargetMinutes));
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [isPending, startTransition] = useTransition();
 
   function save() {
@@ -30,13 +33,20 @@ export function ReviewSettings({ initial }: { initial: SelfMasterySessionSetting
       return;
     }
     setMessage(null);
+    setProblem(null);
     startTransition(async () => {
-      try {
-        const res = await saveReviewSettings(next);
-        setMessage(res.ok ? { ok: true, text: "Saved." } : { ok: false, text: res.message });
-      } catch {
-        setMessage({ ok: false, text: "Couldn't save your settings. Try again." });
-      }
+      // The same numbers saved twice are the same row, so trying again after "may not have been saved" is safe. The typed numbers stay.
+      const outcome = await runSave(() => saveReviewSettings(next), {
+        failedMessage: "Couldn't save your settings. Try again.",
+        onLate: (late) => {
+          if (late.ok && late.value.ok) {
+            setProblem(null);
+            setMessage({ ok: true, text: "Saved." });
+          }
+        },
+      });
+      if (!outcome.ok) setProblem({ failure: outcome.failure, message: outcome.message });
+      else setMessage(outcome.value.ok ? { ok: true, text: "Saved." } : { ok: false, text: outcome.value.message });
     });
   }
 
@@ -88,6 +98,7 @@ export function ReviewSettings({ initial }: { initial: SelfMasterySessionSetting
             {message.text}
           </span>
         )}
+        {problem && <SaveProblemNotice problem={problem} />}
       </div>
     </div>
   );

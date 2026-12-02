@@ -9,6 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { prepareBookUpload, finalizeBookUpload, cancelBookUpload, getBookProcessingRoute } from "@/app/(app)/personal/self-mastery-actions";
 import { createClient } from "@/lib/supabase/client";
+import { runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { BOOK_MAX_BYTES, BOOK_MAX_SIZE_MESSAGE } from "@/lib/self-mastery/book-upload-limits";
 import { estimateAgentSteps, agentEstimateMessage } from "@/lib/self-mastery/agent-estimate";
 import { lessonSourceKind } from "@/lib/self-mastery/ingestion/documents";
@@ -34,7 +36,15 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
   /** "standard" (one AI call per section) or "batch" (several sections per call: lower cost, slower first cards). */
   const [ingestionMode, setIngestionMode] = useState<"standard" | "batch">("standard");
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   const [isPending, startTransition] = useTransition();
+  /**
+   * One random id per attempt, kept for every retry of it: the server makes the book with this id, so a retry after "no answer" finds the
+   * first try's book instead of making a second one (see prepareBookUpload). It is also the book's id, which lets closing the dialog clean up.
+   */
+  const attemptId = useRef<string | null>(null);
+  /** Set once the file is in Storage: a retry then only asks the server to finish (finalize is safe to repeat), it does not upload again. */
+  const uploaded = useRef<{ bookId: string; path: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** How this book would be processed (own key / a connected agent / neither yet). Asked once a file is picked; a failure shows nothing extra. */
   const [route, setRoute] = useState<"inline" | "queue" | "none" | null>(null);
@@ -56,6 +66,9 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
   }, [file]);
 
   function reset() {
+    attemptId.current = null;
+    uploaded.current = null;
+    setSignedOut(false);
     setFile(null);
     setTitle("");
     setAuthor("");
@@ -66,6 +79,9 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
 
   function handleOpenChange(next: boolean) {
     if (isPending) return; // an upload in flight cannot be abandoned half way
+    // A book from an attempt that never finished (it got no answer, then the person gave up) is taken back out. This only ever touches
+    // a book of this person that is still 'uploading'; one that moved on is left alone.
+    if (!next && attemptId.current) void cancelBookUpload(attemptId.current).catch(() => {});
     setOpen(next);
     if (!next) reset();
   }
@@ -96,36 +112,57 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
       return;
     }
     setError(null);
+    setSignedOut(false);
     startTransition(async () => {
-      let prepared;
-      try {
-        prepared = await prepareBookUpload(title.trim(), author.trim(), ingestionMode, file.size, file.name);
-      } catch {
-        setError(UPLOAD_CUT_OFF_MESSAGE);
-        return;
-      }
-      if (!prepared.ok) {
-        setError(prepared.message);
-        return;
-      }
-      const { bookId, path, token, contentType } = prepared;
-      try {
-        const supabase = createClient();
-        const { error: uploadError } = await supabase.storage.from(BOOKS_BUCKET).uploadToSignedUrl(path, token, file, { contentType });
-        if (uploadError) throw uploadError;
-
-        const result = await finalizeBookUpload(bookId, path);
-        if (!result.ok) {
-          await cancelBookUpload(bookId).catch(() => {});
-          setError(result.message);
-          return;
+      const fail = (message: string, failure?: string) => {
+        setError(message);
+        setSignedOut(failure === "signed_out");
+      };
+      // The title, author and file stay in the form after any failure, so trying again is one tap.
+      let bookId: string;
+      let path: string;
+      if (uploaded.current) {
+        ({ bookId, path } = uploaded.current);
+      } else {
+        attemptId.current ??= crypto.randomUUID();
+        const prepared = await runSave(() => prepareBookUpload(title.trim(), author.trim(), ingestionMode, file.size, file.name, attemptId.current ?? undefined), {
+          failedMessage: UPLOAD_CUT_OFF_MESSAGE,
+        });
+        if (!prepared.ok) return fail(prepared.message, prepared.failure);
+        if (!prepared.value.ok) {
+          attemptId.current = null; // refused (not a connection problem): nothing exists, the next try starts fresh
+          return fail(prepared.value.message);
         }
-        handleOpenChange(false);
-        router.push(`/library/${result.bookId}`);
-      } catch (err) {
-        await cancelBookUpload(bookId).catch(() => {});
-        setError(friendlyUploadError(err));
+        ({ bookId, path } = prepared.value);
+        const { token, contentType } = prepared.value;
+        try {
+          const supabase = createClient();
+          const { error: uploadError } = await supabase.storage.from(BOOKS_BUCKET).uploadToSignedUrl(path, token, file, { contentType });
+          if (uploadError) throw uploadError;
+        } catch (err) {
+          await runSave(() => cancelBookUpload(bookId), { timeoutMs: 10_000 });
+          attemptId.current = null;
+          return fail(friendlyUploadError(err));
+        }
+        uploaded.current = { bookId, path };
       }
+
+      // Finishing re-reads what Storage holds and queues the book. The long limit; never cut off the upload itself (that step above has no limit at all).
+      const result = await runSave(() => finalizeBookUpload(bookId, path), { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: UPLOAD_CUT_OFF_MESSAGE });
+      if (!result.ok) {
+        // No answer: the book may or may not be queued, so nothing is removed here. Trying again only finishes it (safe to repeat).
+        return fail(result.message, result.failure);
+      }
+      if (!result.value.ok) {
+        await runSave(() => cancelBookUpload(bookId), { timeoutMs: 10_000 });
+        attemptId.current = null;
+        uploaded.current = null;
+        return fail(result.value.message);
+      }
+      attemptId.current = null; // done: closing must not cancel it
+      uploaded.current = null;
+      handleOpenChange(false);
+      router.push(`/library/${result.value.bookId}`);
     });
   }
 
@@ -205,6 +242,12 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
           {error ? (
             <p role="alert" className="text-xs text-destructive">
               {error}
+              {signedOut ? (
+                <>
+                  {" "}
+                  <SignInLink />
+                </>
+              ) : null}
             </p>
           ) : null}
         </div>

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReaderImportPreview } from "@/lib/reader/types";
 
 const push = vi.fn();
@@ -18,7 +19,8 @@ vi.mock("@/app/(app)/personal/reader-actions", () => ({
   cancelReaderImport: (id: string) => cancel(id),
 }));
 const upload = vi.fn(async (..._a: unknown[]) => ({ data: {}, error: null as { message: string } | null }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ storage: { from: () => ({ uploadToSignedUrl: upload }) } }) }));
+const getSession = vi.fn(async () => ({ data: { session: { access_token: "t" } as object | null } }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { getSession: () => getSession() }, storage: { from: () => ({ uploadToSignedUrl: upload }) } }) }));
 
 import { ImportReaderDialog, readingTimeLabel } from "../import-reader-dialog";
 
@@ -39,6 +41,8 @@ async function openWithFile(user: ReturnType<typeof userEvent.setup>, name = "de
   await user.upload(screen.getByTestId("import-file-input") as HTMLInputElement, new File(["PK"], name));
 }
 
+const UUID = /^[0-9a-f-]{36}$/;
+
 describe("ImportReaderDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -53,7 +57,7 @@ describe("ImportReaderDialog", () => {
     await openWithFile(user);
     await user.click(screen.getByRole("button", { name: "Import" }));
     expect(await screen.findByTestId("import-preview")).toBeInTheDocument();
-    expect(createImport).toHaveBeenCalledWith({ kind: "file", filename: "deep.epub", fileSizeBytes: 2 });
+    expect(createImport).toHaveBeenCalledWith({ kind: "file", filename: "deep.epub", fileSizeBytes: 2, attemptId: expect.stringMatching(UUID) });
     expect(upload).toHaveBeenCalledWith("u/b-1/source.epub", "t", expect.any(File), { contentType: "application/epub+zip" });
     expect(screen.getByTestId("import-stats")).toHaveTextContent("61,234 words");
     expect(screen.getByText(/2 pages had no text/)).toBeInTheDocument();
@@ -91,7 +95,7 @@ describe("ImportReaderDialog", () => {
     fireEvent.drop(zone, { dataTransfer: { files: [small] } });
     expect(screen.getByTestId("import-file-label")).toHaveTextContent("dropped.epub");
     await user.click(screen.getByRole("button", { name: "Import" }));
-    await waitFor(() => expect(createImport).toHaveBeenCalledWith({ kind: "file", filename: "dropped.epub", fileSizeBytes: 2 }));
+    await waitFor(() => expect(createImport).toHaveBeenCalledWith({ kind: "file", filename: "dropped.epub", fileSizeBytes: 2, attemptId: expect.stringMatching(UUID) }));
   });
 
   it("an oversized dropped file is refused with the size message and not selected", async () => {
@@ -146,7 +150,7 @@ describe("ImportReaderDialog", () => {
     createImport.mockResolvedValueOnce({ ok: true, bookId: "b-2", upload: { path: "u/b-2/source.txt", token: "t2", contentType: "text/plain" } });
     await user.click(screen.getByRole("button", { name: "Import" }));
     await screen.findByTestId("import-preview");
-    expect(createImport).toHaveBeenLastCalledWith({ kind: "paste" });
+    expect(createImport).toHaveBeenLastCalledWith({ kind: "paste", attemptId: expect.stringMatching(UUID) });
     expect(upload).toHaveBeenCalledWith("u/b-2/source.txt", "t2", expect.any(Blob), { contentType: "text/plain" });
   });
 
@@ -159,7 +163,7 @@ describe("ImportReaderDialog", () => {
     await user.type(screen.getByLabelText("Article link"), "https://example.com/post");
     await user.click(screen.getByRole("button", { name: "Import" }));
     await screen.findByTestId("import-preview");
-    expect(createImport).toHaveBeenCalledWith({ kind: "url", url: "https://example.com/post" });
+    expect(createImport).toHaveBeenCalledWith({ kind: "url", url: "https://example.com/post", attemptId: expect.stringMatching(UUID) });
     expect(upload).not.toHaveBeenCalled();
   });
 
@@ -278,5 +282,80 @@ describe("a failure keeps what was typed and says so", () => {
     expect(cancel).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Start reading" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/read/b-1"));
+  });
+});
+
+describe("ImportReaderDialog when the server gives no answer (P8, P13)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    [createImport, prepare, confirm, cancel, upload, push].forEach((m) => m.mockReset());
+    getSession.mockReset().mockResolvedValue({ data: { session: { access_token: "t" } } });
+    createImport.mockResolvedValue({ ok: true, bookId: "b-1", upload: { path: "u/b-1/source.epub", token: "t", contentType: "application/epub+zip" } });
+    prepare.mockResolvedValue({ ok: true, preview: PREVIEW });
+    confirm.mockResolvedValue({ ok: true });
+    cancel.mockResolvedValue({ ok: true });
+    upload.mockResolvedValue({ data: {}, error: null });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const setup = () => userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+
+  it("a create that never answers ends with a plain error, keeps the chosen file, and the retry carries the same attempt id (so it cannot make a second book)", async () => {
+    const user = setup();
+    createImport.mockReturnValueOnce(new Promise(() => undefined));
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 100);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/may not have been saved/);
+    expect(screen.getByRole("alert")).toHaveTextContent("Your file is still chosen.");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(createImport).toHaveBeenCalledTimes(2));
+    const ids = createImport.mock.calls.map((c) => (c[0] as { attemptId: string }).attemptId);
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ids[1]).toBe(ids[0]);
+  });
+
+  it("closing after an attempt that got no answer takes the unfinished import back out, by the attempt id", async () => {
+    const user = setup();
+    createImport.mockReturnValueOnce(new Promise(() => undefined));
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 100);
+    });
+    const attempt = (createImport.mock.calls[0][0] as { attemptId: string }).attemptId;
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith(attempt));
+  });
+
+  it("a person signed out in another tab is told so, with a sign-in link, and the file stays chosen (P13)", async () => {
+    const user = setup();
+    getSession.mockResolvedValue({ data: { session: null } });
+    createImport.mockRejectedValueOnce(new Error("masked"));
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/signed out/));
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toMatch(/^\/login/);
+    expect(screen.getByRole("alert")).toHaveTextContent("Your file is still chosen.");
+  });
+
+  it("confirming that gets no answer keeps the preview, title and author, and trying again is the same request", async () => {
+    const user = setup();
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText("Ready to read");
+    confirm.mockReturnValueOnce(new Promise(() => undefined));
+    await user.click(screen.getByRole("button", { name: /Start reading/ }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 100);
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/may not have been saved/);
+    expect(screen.getByDisplayValue("Deep Work")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Start reading/ }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/read/b-1"));
+    expect(confirm).toHaveBeenCalledTimes(2);
   });
 });

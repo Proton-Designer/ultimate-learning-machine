@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { runSave } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { cancelAgentBookWork } from "@/app/(app)/personal/self-mastery-actions";
 import type { AgentBookProgress } from "@/lib/self-mastery/agent-book-progress";
 
@@ -14,6 +16,7 @@ export function AgentWorkCard({ bookId, progress }: { bookId: string; progress: 
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const counts = progress.total > 0 ? `${progress.done} of ${progress.total} steps done` : `${progress.done} steps done`;
@@ -22,10 +25,15 @@ export function AgentWorkCard({ bookId, progress }: { bookId: string; progress: 
 
   function cancel() {
     setError(null);
+    setSignedOut(false);
     startTransition(async () => {
-      const res = await cancelAgentBookWork(bookId).catch(() => ({ ok: false }));
-      if (res.ok) router.refresh();
-      else setError("Couldn't cancel. Please try again.");
+      // Cancelling work that is already cancelled changes nothing, so trying again after "may not have been saved" is safe.
+      const outcome = await runSave(() => cancelAgentBookWork(bookId), { failedMessage: "Couldn't cancel. Please try again." });
+      if (outcome.ok && outcome.value.ok) router.refresh();
+      else {
+        setError(outcome.ok ? "Couldn't cancel. Please try again." : outcome.message);
+        setSignedOut(!outcome.ok && outcome.failure === "signed_out");
+      }
     });
   }
 
@@ -58,6 +66,12 @@ export function AgentWorkCard({ bookId, progress }: { bookId: string; progress: 
       {error ? (
         <p role="alert" className="mt-2 text-xs text-destructive">
           {error}
+          {signedOut ? (
+            <>
+              {" "}
+              <SignInLink />
+            </>
+          ) : null}
         </p>
       ) : null}
     </div>
