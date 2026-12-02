@@ -92,7 +92,7 @@ if [ "$MODE" = stack ]; then
     redirect_uri: params.redirectUri,' '    user_id: "aaaaaaaa-4444-0000-0000-00000000000a",
     redirect_uri: params.redirectUri,'
   plant st_session_for_other_person "$S" '.setSubject(userId)' '.setSubject("aaaaaaaa-4444-0000-0000-00000000000a")'
-  plant st_session_wrong_role "$S" '{ role: "authenticated", aud: "authenticated" }' '{ role: "service_role", aud: "authenticated" }'
+  plant st_session_wrong_role "$S" 'role: "authenticated", aud: "authenticated"' 'role: "service_role", aud: "authenticated"'
   plant st_refresh_hash_not_sent "$O" 'p_refresh_token_hash: sha256Hex(rawRefreshToken),' 'p_refresh_token_hash: rawRefreshToken,'
   plant st_failures_not_counted "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${ipHash}:${Math.random()}`,'
   plant st_failure_key_not_hashed "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${request.headers.get("x-forwarded-for")}`,'
