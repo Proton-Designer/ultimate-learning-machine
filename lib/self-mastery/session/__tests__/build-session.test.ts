@@ -295,9 +295,9 @@ describe("countDueCards vs countNewCards -- the day-one distinction", () => {
   });
 });
 
-describe("the counts leave out the cards of a hidden (deleted) book, as get_session_queue does", () => {
-  // The session itself never serves a hidden book's cards. If the numbers on the Review page and the library entry
-  // card counted them, a person would see "3 due" and open an empty session.
+describe("the counts leave out what get_session_queue skips: cards of a hidden (deleted) book and paused (suspended) cards", () => {
+  // The session itself never serves these cards. If the numbers on the Review page and the library entry card counted
+  // them, a person would see "3 due" and open an empty session.
   const NOW = new Date("2026-09-01T12:00:00Z");
   const readers: [string, (c: Parameters<typeof hydrateQueueCards>[0]) => Promise<unknown>][] = [
     ["countDueCards", (c) => countDueCards(c, "user-1", NOW)],
@@ -305,7 +305,7 @@ describe("the counts leave out the cards of a hidden (deleted) book, as get_sess
     ["fetchDueCardDetail", (c) => fetchDueCardDetail(c, "user-1", NOW)],
   ];
 
-  it.each(readers)("%s joins the book (inner) and keeps only books whose deleted_at is null", async (_name, run) => {
+  it.each(readers)("%s joins the book and the card (inner) and keeps only a book with deleted_at null and a card with suspended_at null", async (_name, run) => {
     const chain = makeChain({ data: [], error: null });
     const client = { from: vi.fn(() => chain) } as unknown as Parameters<typeof hydrateQueueCards>[0];
 
@@ -314,16 +314,20 @@ describe("the counts leave out the cards of a hidden (deleted) book, as get_sess
     expect(client.from).toHaveBeenCalledWith("card_states");
     const columns = chain.select.mock.calls[0]![0] as string;
     expect(columns, "the select must join the book as an inner join, or a hidden book's rows would stay").toContain("books!inner(deleted_at)");
+    expect(columns, "the select must join the card as an inner join, or a paused card's row would stay").toContain("cards!inner(suspended_at)");
     expect(chain.is).toHaveBeenCalledWith("books.deleted_at", null);
+    expect(chain.is).toHaveBeenCalledWith("cards.suspended_at", null);
   });
 
-  it("a hidden book's cards are not counted: only rows the database returns after the filter are counted", async () => {
-    // The fake database applies the filter it was given, like PostgREST would: one visible book and one hidden book, a due card and a new card each.
+  it("hidden-book cards and paused cards are not counted: only rows the database returns after the filters are counted", async () => {
+    // The fake database applies the filters it was given, like PostgREST would.
     const rows = [
-      { book: "visible", state: "review", due: "2026-08-31T00:00:00Z", deleted_at: null },
-      { book: "hidden", state: "review", due: "2026-08-31T00:00:00Z", deleted_at: "2026-08-30T00:00:00Z" },
-      { book: "visible", state: "new", due: null, deleted_at: null },
-      { book: "hidden", state: "new", due: null, deleted_at: "2026-08-30T00:00:00Z" },
+      { state: "review", due: "2026-08-31T00:00:00Z", bookHidden: false, paused: false },
+      { state: "review", due: "2026-08-31T00:00:00Z", bookHidden: true, paused: false },
+      { state: "review", due: "2026-08-31T00:00:00Z", bookHidden: false, paused: true },
+      { state: "new", due: null, bookHidden: false, paused: false },
+      { state: "new", due: null, bookHidden: true, paused: false },
+      { state: "new", due: null, bookHidden: false, paused: true },
     ];
     const makeClient = () => {
       const filters: ((r: (typeof rows)[number]) => boolean)[] = [];
@@ -332,7 +336,12 @@ describe("the counts leave out the cards of a hidden (deleted) book, as get_sess
         eq: (col: string, v: unknown) => (col === "state" && filters.push((r) => r.state === v), chain),
         neq: (col: string, v: unknown) => (col === "state" && filters.push((r) => r.state !== v), chain),
         lte: (col: string, v: string) => (col === "due_at" && filters.push((r) => r.due !== null && r.due <= v), chain),
-        is: (col: string, v: null) => (col === "books.deleted_at" && v === null && filters.push((r) => r.deleted_at === null), chain),
+        is: (col: string, v: null) => {
+          if (v !== null) return chain;
+          if (col === "books.deleted_at") filters.push((r) => !r.bookHidden);
+          if (col === "cards.suspended_at") filters.push((r) => !r.paused);
+          return chain;
+        },
         then: (resolve: (v: { count: number; error: null }) => void) => resolve({ count: rows.filter((r) => filters.every((f) => f(r))).length, error: null }),
       };
       return { from: () => chain } as unknown as Parameters<typeof hydrateQueueCards>[0];
