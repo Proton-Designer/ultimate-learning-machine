@@ -8,13 +8,13 @@
 agent-job test -- scripts/test-schema.sh
 ```
 
-To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 46 mutations):
+To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 63 mutations):
 
 ```
 agent-job test -- scripts/test-schema-mutations.sh
 ```
 
-Needs Docker. It runs four times, each in a new `supabase/postgres` container that is removed afterwards:
+Needs Docker. It runs five times (phases A to E), each in a new `supabase/postgres` container that is removed afterwards:
 
 - **A. empty database:** applies the migration, runs `tests/ulm_schema.test.sql`, then (in a new session) `tests/function_coverage.test.sql`, which fails if any function in the schema was never executed.
 - **B. what a new Supabase project already has:** first creates, as another role, pgvector in the `extensions` schema, the platform's `rls_auto_enable()` and `ensure_rls`, a private `books` bucket with its own limits, a public `public-assets` bucket and two foreign functions in `public` (`tests/preexisting-objects.sql`). The migration must apply cleanly, leave every one of them exactly as it was (`tests/preexisting-objects.check.sql`), and still pass all tests.
@@ -56,6 +56,10 @@ School (classes, class_assessments, questions, `submit_question_review`, questio
 
 ## Security differences (deliberate)
 
+- `delete_book` removes a book for good only if it has NO study history; with reviews, an adopted lesson (a promotion and its verdicts) or a self-explanation it is hidden instead (`restore_book` brings it back). Before, only reviews counted, and a book with an adopted lesson could not be deleted at all (the verdict log is append-only).
+- `books.file_size_bytes` must be between 0 and 52428800 (50 MB): the owner can write that column, so the database bounds it. The app should still read the real size from Storage.
+- A signed-in person can READ their own `ingestion_jobs` and INSERT one new job for their own book at the start (stage `queued`, default attempts, nothing claimed). They cannot update or delete one (no policy, and the privileges are revoked): stage, attempts and lease belong to the worker.
+
 - Nothing is executable or readable by `anon`. Every function is closed by default and opened explicitly at the end of the migration; the user-callable ones go to `authenticated` + `service_role`, the worker/connector ones to `service_role` only. `get_vault_secrets` is service-role only.
 - Every policy is limited to `authenticated`. Signed-in users cannot TRUNCATE. Future tables and functions in `public` start closed.
 - `book_is_deleted` answers a signed-in caller only about their own books (it used to answer for any book id); the server, with no caller, can still ask about any.
@@ -65,6 +69,9 @@ School (classes, class_assessments, questions, `submit_question_review`, questio
 - Three tables have row-level security and no policy on purpose (server only): `ingestion_driver_heartbeats`, `mcp_oauth_clients`, `mcp_rate_limit_buckets`.
 
 ## Still to do after applying it (not part of the SQL)
+
+- Check the safety net is in place (the file only prints a WARNING, and goes on, if it cannot install it): `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row. If it does not, every new table must enable row-level security by itself.
+- Read the warnings the file printed: one per OTHER rule found on `storage.objects` (not ours, left as it is). Permissive rules are OR-ed, so one that lets people into each other's folders would defeat the folder rule.
 
 - Set the timer's two vault secrets; until both exist the timer does nothing: `select vault.create_secret('<app address>', 'app_url');` and `select vault.create_secret('<long random secret>', 'self_mastery_ingestion_secret');` (same value as the app's `SELF_MASTERY_INGESTION_SECRET`).
 - The second timer (notifications, weekly recap, cleanup jobs such as `sweep_agent_jobs`, `mcp_rate_limit_prune`, `mcp_oauth_prune_stale_clients`) is not created here: it depends on the app's heartbeat endpoint, which does not exist yet.

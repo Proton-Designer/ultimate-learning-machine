@@ -40,6 +40,9 @@ grant execute on function public.other_app_fn_admin(), public.other_app_fn_pg() 
 create policy "books_own_folder_delete" on storage.objects for delete to authenticated
   using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
+-- a rule of another app on the same table (harmless for the folder rule: it is about another bucket); the migration must list it in a warning
+create policy "some_other_app_rule" on storage.objects for select to authenticated using (bucket_id = 'public-assets');
+
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('books', 'books', false, 1234, array['application/pdf']),
        ('public-assets', 'public-assets', true, 777, null);
@@ -52,6 +55,7 @@ union all select 'fn_oid', oid::text from pg_proc where proname = 'rls_auto_enab
 union all select 'other_admin_acl', (select proacl::text from pg_proc where proname = 'other_app_fn_admin')
 union all select 'other_pg_acl', (select proacl::text from pg_proc where proname = 'other_app_fn_pg')
 union all select 'rule_delete_oid', (select oid::text from pg_policy where polname = 'books_own_folder_delete')
+union all select 'other_rule_oid', (select oid::text from pg_policy where polname = 'some_other_app_rule')
 union all select 'evt_oid', oid::text from pg_event_trigger where evtname = 'ensure_rls'
 union all select 'evt_owner', pg_get_userbyid(evtowner) from pg_event_trigger where evtname = 'ensure_rls'
 union all select 'bucket_books', (select row(id, public, file_size_limit, allowed_mime_types)::text from storage.buckets where id = 'books')

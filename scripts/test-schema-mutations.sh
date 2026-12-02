@@ -63,6 +63,13 @@ PY
          docker rm -f "$name" >/dev/null; return 0
        fi
        if [ -n "$exp" ]; then echo "MUTATION $m: EXPECTED SETUP REFUSAL MISSING (the file applied; wanted: $exp)"; docker rm -f "$name" >/dev/null; return 1; fi
+       # the warning about OTHER rules on storage.objects: none on an empty database; on a database that has one, it is named, and ours are not
+       if [ "$mode" = A ] && grep -q "storage.objects has another rule" "$out"; then
+         echo "MUTATION $m: caught -> a warning about other storage rules on an empty database"; docker rm -f "$name" >/dev/null; return 0
+       fi
+       if [ "$mode" = B ] && { ! grep -q 'storage.objects has another rule "some_other_app_rule"' "$out" || grep -q 'storage.objects has another rule "books_own_folder_' "$out"; }; then
+         echo "MUTATION $m: caught -> the other storage rule was not reported, or ours was"; docker rm -f "$name" >/dev/null; return 0
+       fi
        if [ "$mode" = B ] && ! pgsql < supabase/tests/preexisting-objects.check.sql >"$out" 2>&1; then
          echo "MUTATION $m: caught -> $(grep -m1 -E '^ERROR' "$out" | cut -c1-170)"; docker rm -f "$name" >/dev/null; return 0
        fi
