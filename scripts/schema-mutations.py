@@ -75,6 +75,19 @@ M = {
  'purge_skips_verdicts': ("  alter table public.lesson_verdicts disable trigger lesson_verdicts_no_update;\n", ""),
  'reviews_not_append_only': ("CREATE TRIGGER reviews_no_update BEFORE UPDATE ON public.reviews FOR EACH ROW EXECUTE FUNCTION public.reject_review_mutation();", "-- (trigger removed)"),
  'storage_policy_any_folder': ("using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],\n    ['books_own_folder_insert'", "using (bucket_id = 'books')$p$],\n    ['books_own_folder_insert'"),
+ # --- second migration (20261202000100_key_check_limit.sql): names start with kc_; the mistake is planted in THAT file
+ # (the schema file is applied unchanged first, then the broken second file)
+ 'kc_limit_one_too_high': ("v_max constant integer := 10;", "v_max constant integer := 11;"),
+ 'kc_limit_one_too_low': ("v_max constant integer := 10;", "v_max constant integer := 9;"),
+ 'kc_window_ignored': ("and attempted_at > now() - v_window;", ";"),
+ 'kc_no_caller_check': ("  if v_uid is null then\n    raise exception 'not authenticated' using errcode = '28000';\n  end if;\n", ""),
+ 'kc_anon_may_call': ("grant execute on function public.consume_key_check() to authenticated;", "grant execute on function public.consume_key_check() to authenticated, anon;"),
+ 'kc_service_role_may_call': ("grant execute on function public.consume_key_check() to authenticated;", "grant execute on function public.consume_key_check() to authenticated, service_role;"),
+ 'kc_table_left_open': ("revoke all on public.key_check_attempts from anon, authenticated;", "grant select, insert, update, delete on public.key_check_attempts to authenticated;\ncreate policy open_all on public.key_check_attempts for all to authenticated using (true) with check (true);"),
+ 'kc_table_open_to_anon': ("revoke all on public.key_check_attempts from anon, authenticated;", "grant select, insert, update, delete on public.key_check_attempts to anon;\ncreate policy open_anon on public.key_check_attempts for all to anon using (true) with check (true);"),
+ 'kc_old_rows_kept': ("  delete from public.key_check_attempts where user_id = v_uid and attempted_at < now() - interval '1 day';\n", ""),
+ 'kc_counts_everyone': ("   where user_id = v_uid and attempted_at > now() - v_window;", "   where attempted_at > now() - v_window;"),
+ 'kc_rls_off': ("alter table public.key_check_attempts enable row level security;", "-- (row security left off)"),
 }
 # The ONLY mutations allowed to be refused while the file is being applied (setup), with the exact error each must give.
 # Any other setup error is a problem with the test run, not a caught mistake.

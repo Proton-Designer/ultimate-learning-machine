@@ -52,11 +52,11 @@ do $$
 declare r record; n int;
 begin
   -- every public table has RLS on and at least one policy
-  -- (three server-only tables deliberately have NO policy: RLS then denies every client request)
+  -- (four server-only tables deliberately have NO policy: RLS then denies every client request; key_check_attempts comes from the second migration, 20261202000100_key_check_limit.sql)
   for r in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
            where n.nspname = 'public' and c.relkind = 'r' and (not c.relrowsecurity
               or (not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname)
-                  and c.relname not in ('ingestion_driver_heartbeats', 'mcp_oauth_clients', 'mcp_rate_limit_buckets'))) loop
+                  and c.relname not in ('ingestion_driver_heartbeats', 'mcp_oauth_clients', 'mcp_rate_limit_buckets', 'key_check_attempts'))) loop
     raise exception 'table % lacks RLS or a policy', r.relname;
   end loop;
   -- every policy is limited to signed-in users
@@ -737,6 +737,85 @@ do $$
 begin
   if not exists (select 1 from public.ai_feedback_notes where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' and feedback_text <> 'hijacked') then raise exception 'A note is gone or changed'; end if;
 end $$;
+
+\echo == 5f. key checks (second migration, 20261202000100_key_check_limit.sql): a signed-in person may start 10 in any 10 minutes
+-- public.consume_key_check() is for SIGNED-IN callers only (authenticated): the limit is per person and the person is taken from auth.uid().
+-- The server key (service_role) is not granted it: it has no caller, and the server never needs it (the app calls it as the signed-in person).
+-- key_check_attempts has row security on and NO policy on purpose (named in section 1): only this function touches it.
+-- (a) ten checks pass, the eleventh is refused with a wait time
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare i int; r jsonb;
+begin
+  for i in 1..10 loop
+    r := public.consume_key_check();
+    if (r->>'allowed')::boolean is not true then raise exception 'check % was refused: %', i, r; end if;
+  end loop;
+  r := public.consume_key_check();
+  if (r->>'allowed')::boolean is not false then raise exception 'the 11th check was allowed'; end if;
+  if (r->>'retry_after_seconds')::int not between 1 and 600 then raise exception 'odd retry_after_seconds: %', r; end if;
+end $$;
+commit;
+-- (b) another person is not affected by A's checks
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-00000000000b","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-00000000000b', true);
+do $$
+begin
+  if (public.consume_key_check()->>'allowed')::boolean is not true then raise exception 'B was refused because of A'; end if;
+end $$;
+commit;
+-- (c) the table cannot be read or written directly (signed in or signed out), and a signed-in person cannot reset their own count
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select count(*) from public.key_check_attempts$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.key_check_attempts (user_id) values (auth.uid())$q$, '42501');
+  perform ulm_test.expect_err($q$update public.key_check_attempts set attempted_at = now() - interval '1 day'$q$, '42501');
+  perform ulm_test.expect_err($q$delete from public.key_check_attempts$q$, '42501');
+  if (public.consume_key_check()->>'allowed')::boolean is not false then raise exception 'A is no longer limited'; end if;
+end $$;
+commit;
+begin;
+set local role anon;
+do $$
+begin
+  perform ulm_test.expect_err($q$select count(*) from public.key_check_attempts$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.key_check_attempts (user_id) values ('aaaaaaaa-0000-0000-0000-00000000000a')$q$, '42501');
+  perform ulm_test.expect_err($q$delete from public.key_check_attempts$q$, '42501');
+end $$;
+commit;
+-- (d) who may call it: signed-in people only. Signed-out: no right to run it. The server key: no right either. No caller at all: refused (28000).
+begin;
+set local role anon;
+do $$ begin perform ulm_test.expect_err($q$select public.consume_key_check()$q$, '42501'); end $$;
+commit;
+begin;
+set local role service_role;
+do $$ begin perform ulm_test.expect_err($q$select public.consume_key_check()$q$, '42501'); end $$;
+commit;
+do $$ begin perform ulm_test.expect_err($q$select public.consume_key_check()$q$, '28000'); end $$;   -- postgres role, no caller
+-- (e) old attempts stop counting (window of 10 minutes) and very old rows are removed
+update public.key_check_attempts set attempted_at = now() - interval '11 minutes' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+insert into public.key_check_attempts (user_id, attempted_at) values ('aaaaaaaa-0000-0000-0000-00000000000a', now() - interval '2 days');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  if (public.consume_key_check()->>'allowed')::boolean is not true then raise exception 'A still refused after the window passed'; end if;
+end $$;
+commit;
+do $$
+begin
+  if exists (select 1 from public.key_check_attempts where attempted_at < now() - interval '1 day') then raise exception 'rows older than a day were kept'; end if;
+  if (select count(*) from public.key_check_attempts where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' and attempted_at > now() - interval '10 minutes') <> 1 then raise exception 'expected exactly one new row for A inside the window'; end if;
+end $$;
+-- (f) deleting the account removes the attempts: checked for A in section 9 (every table with a user_id)
 
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$

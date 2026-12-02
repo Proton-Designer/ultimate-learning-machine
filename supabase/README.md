@@ -2,13 +2,15 @@
 
 `migrations/20261202000000_ulm_schema.sql` is the whole starting schema, for an EMPTY Supabase project (run once, as the `postgres` role). It was written from the final state of the database objects ULM uses in the app it is being extracted from, not by replaying that app's 200+ migrations.
 
+`migrations/20261202000100_key_check_limit.sql` is the second file (apply it after the first, also as `postgres`): the table `key_check_attempts` and the function `consume_key_check()`, which limits how often a signed-in person may start a check of an AI key (10 in any 10 minutes; each check makes a real call to an outside AI provider). The table has row security and NO policy on purpose (only the function touches it; named as a server-only exception in the tests). The function takes the caller from `auth.uid()`, so it is granted to `authenticated` ONLY: signed-out callers and the server key (`service_role`, which has no caller) have no right to run it, and a call with no caller is refused (sqlstate 28000). The tests apply EVERY file in `migrations/` in name order, so both files are covered by the same runs (section 5f of `tests/ulm_schema.test.sql`: ten pass and the eleventh is refused with a wait time, another person is not affected, the table cannot be read or written by signed-in or signed-out callers, who can call it, the 10-minute window and the one-day clean-up).
+
 ## Test it (local, empty, throwaway; never touches a real project)
 
 ```
 agent-job test -- scripts/test-schema.sh
 ```
 
-To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 63 mutations):
+To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 74 mutations, 11 of them planted in the second migration):
 
 ```
 agent-job test -- scripts/test-schema-mutations.sh
@@ -26,7 +28,7 @@ Needs Docker. It runs five times (phases A to E), each in a new `supabase/postgr
 
 ## What is in it
 
-38 tables: books, book_sections, source_chunks, lessons, cards, sources, card_states, reviews, self_explanations, study_sessions, user_settings, user_stats, fsrs_user_parameters, ingestion_jobs, ingestion_job_stage_attempts, ingestion_driver_heartbeats, pending_storage_deletions, lesson_promotions, lesson_verdicts, reader_positions, reader_highlights, reader_sessions, ulm_weekly_recaps, ai_feedback_notes, agent_jobs, user_api_keys, user_ai_preferences, ai_usage_log, push_subscriptions, book_ready_notification_log, due_card_notification_log, profiles, and the connector tables mcp_access_tokens, mcp_audit_log, mcp_oauth_clients, mcp_oauth_codes, mcp_oauth_refresh_tokens, mcp_rate_limit_buckets.
+38 tables in the first file (the second adds `key_check_attempts`, 39 in all): books, book_sections, source_chunks, lessons, cards, sources, card_states, reviews, self_explanations, study_sessions, user_settings, user_stats, fsrs_user_parameters, ingestion_jobs, ingestion_job_stage_attempts, ingestion_driver_heartbeats, pending_storage_deletions, lesson_promotions, lesson_verdicts, reader_positions, reader_highlights, reader_sessions, ulm_weekly_recaps, ai_feedback_notes, agent_jobs, user_api_keys, user_ai_preferences, ai_usage_log, push_subscriptions, book_ready_notification_log, due_card_notification_log, profiles, and the connector tables mcp_access_tokens, mcp_audit_log, mcp_oauth_clients, mcp_oauth_codes, mcp_oauth_refresh_tokens, mcp_rate_limit_buckets.
 
 Also: the private `books` storage bucket and its per-user folder rules, the `ensure_rls` safety net, and the every-minute book-processing timer.
 
