@@ -4,7 +4,8 @@
  * REAL: the database (both migrations, row security, the verdict log's triggers), PostgREST, and the app's own write and read code
  * (lib/promotions/actions-core.ts, read-core.ts) called with each person's own database client. Nothing is faked.
  */
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { PostgrestClient } from "@supabase/postgrest-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { signJwt } from "../integration/fake-services";
@@ -38,7 +39,9 @@ let read: typeof import("@/lib/promotions/read-core");
 function psqlAs(id: string, sql: string): string {
   return psql(`begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${id}","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '${id}', true); ${sql}; commit;`);
 }
-const asPerson = (id: string) => createClient<Database>(`http://127.0.0.1:${PORT}`, signJwt(SECRET, { sub: id, role: "authenticated" }), { auth: { persistSession: false, autoRefreshToken: false } });
+// PostgREST is reached directly (no gateway), so the table API client is used: the cores only use .from() and .rpc().
+const asPerson = (id: string) =>
+  new PostgrestClient<Database>(`http://127.0.0.1:${PORT}`, { headers: { Authorization: `Bearer ${signJwt(SECRET, { sub: id, role: "authenticated" })}` } }) as unknown as SupabaseClient<Database>;
 const rows = (sql: string) => Number(psql(sql));
 const refused = async (p: Promise<unknown>) => (await p.then(() => null, (e: Error) => e.message)) ?? "(not refused)";
 
@@ -63,10 +66,6 @@ afterAll(() => {
 });
 
 describe("starting to try a lesson, as two people", () => {
-  it("DEBUG", async () => {
-    const r = await dbA.from("lessons").select("id, books!inner(deleted_at)").eq("id", L1).eq("user_id", A).eq("status", "active").maybeSingle();
-    console.log("DEBUG-RESULT", JSON.stringify(r));
-  });
 
   let promotionId = "";
 
