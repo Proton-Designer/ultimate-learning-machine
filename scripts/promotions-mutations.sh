@@ -85,9 +85,10 @@ plant stack stack_check_in_time_not_set "$AC" "      verdict_due_at: checkInDueA
 " ""
 plant unit hidden_book_join_removed "$AC" '.select("id, books!inner(deleted_at)")' '.select("id")'
 plant stack stack_hidden_book_join_removed "$AC" '.select("id, books!inner(deleted_at)")' '.select("id")'
-plant stack stack_hidden_books_ask_for_check_in "$RC" '.is("deleted_at", null)' ""
-plant stack stack_answered_twice_allowed "$AC" "if (promotion.retired_at) throw new Error(ALREADY_ANSWERED);" ""
 
+# (Two more stack plants were tried and are NOT kept, because on the real database they change nothing: the book rule already hides a hidden
+# book from its owner, so "hidden books ask for a check-in" cannot show there, and the database's own trigger refuses a second answer with
+# the same sentence, so "the read of the ended promotion removed" cannot show there. Both are caught by the unit plants above.)
 rm -f "$ORIG"
 echo "PLANTED MISTAKES: $n tried, $bad not caught ($skipped stack plants skipped: they run inside scripts/test-promotions.sh with ULM_PR_MUTATIONS=1)"
 [ $bad -eq 0 ]
