@@ -268,7 +268,7 @@ plant session_issuer_missing "$S" '    .setIssuer(`${url.replace(/\/+$/, "")}/au
 ' ''
 plant session_long_lived "$S" 'export const SESSION_TTL_SECONDS = 5 * 60;' 'export const SESSION_TTL_SECONDS = 24 * 60 * 60;'
 plant session_for_other_id "$S" '.setSubject(userId)' '.setSubject("00000000-0000-0000-0000-000000000000")'
-plant session_wrong_role "$S" '{ role: "authenticated", aud: "authenticated" }' '{ role: "service_role", aud: "authenticated" }'
+plant session_wrong_role "$S" 'role: "authenticated", aud: "authenticated"' 'role: "service_role", aud: "authenticated"'
 plant session_secret_in_error "$S" 'throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL environment variable.");' 'throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL environment variable. " + secret);'
 plant act_as_signs_unchecked_id "$AA" 'jwt = await mintSessionJwt(verified.userId);' 'jwt = await mintSessionJwt(rawToken);'
 # ---- 12. scopes ----------------------------------------------------------------------------------------------------------------------
