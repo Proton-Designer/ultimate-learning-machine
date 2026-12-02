@@ -248,6 +248,33 @@ plant entry_token_not_required "$ENT" 'withMcpAuth(handler, verifyToken, { requi
 plant entry_scope_check_off "$EX" '  if (!tokenAllowsOperation(auth.scopes, requiredScope, operation)) {' '  if (false) {'
 plant entry_rate_limit_off "$EX" '  if (!rateLimit.ok) {' '  if (false) {'
 plant entry_audit_not_failing_the_call "$EX" '    return failure("audit_failed", AUDIT_FAILED_MESSAGE);' '    void 0;'
+# ---- 14b round 2 (lead's points on the entry route and the audit record) --------------------------------------------------------
+plant entry_address_from_request "$ENT" 'withMcpAuth(limitedHandler, verifyToken, { required: true, resourceUrl: origin })' 'withMcpAuth(limitedHandler, verifyToken, { required: true })'
+plant entry_address_hard_coded "$ENT" '  const origin = publicOrigin();' '  const origin = "https://ulm.example.com";'
+plant entry_body_unlimited "$ENT" 'const text = await readLimitedText(request, BODY_LIMIT_MCP);' 'const text: string | null = await request.text();'
+plant entry_limit_skipped "$ENT" '  if (request.method !== "POST") return baseHandler(request);
+  const text' '  return baseHandler(request);
+  const text'
+plant entry_rebuilt_request_drops_auth "$ENT" '  (forwarded as Request & { auth?: unknown }).auth = (request as Request & { auth?: unknown }).auth;' ''
+plant entry_counts_tokenless_requests "$ENT" '  if (!carriedToken(request)) return noStore(response);' ''
+plant entry_get_open "$ENT" '  if (!connectorEnabled()) return connectorOffResponse();
+  return methodNotAllowed();
+}
+export async function POST' '  if (!connectorEnabled()) return connectorOffResponse();
+  return new Response("open", { status: 200 });
+}
+export async function POST'
+plant entry_delete_open "$ENT" '  return methodNotAllowed();
+}
+' '  return new Response("open", { status: 200 });
+}
+'
+plant audit_unexpected_error_text_kept "$EX" ': UNEXPECTED_ERROR_SUMMARY;' ': (e instanceof Error ? e.message.slice(0, 500) : "Unknown error");'
+plant audit_expected_error_unbounded "$EX" '(e as Error).message.slice(0, AUDIT_EXPECTED_ERROR_CHARS)' '(e as Error).message'
+plant audit_every_rate_limit_denial "$EX" 'if (code !== "rate_limited" || shouldAuditRateLimitDenial(auth.tokenId)) {' 'if (true) {'
+plant audit_rate_limit_never_again "$EX" 'if (last !== undefined && now - last < RATE_LIMIT_AUDIT_WINDOW_MS) return false;' 'if (last !== undefined) return false;'
+plant audit_rate_limit_window_never_set "$EX" '  lastRateLimitAudit.set(tokenId, now);
+  return true;' '  return true;'
 # ---- 10. off unless switched on, with a fixed public address -------------------------------------------------------------------
 plant switch_not_required "$EN" '  if ((env.ULM_CONNECTOR_ENABLED ?? "").trim() !== "true") return false;' ''
 plant switch_any_value "$EN" '.trim() !== "true") return false;' '.trim() === "") return false;'

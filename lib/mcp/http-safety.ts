@@ -11,6 +11,8 @@ export const NO_STORE: Readonly<Record<string, string>> = { "cache-control": "no
 export const BODY_LIMIT_REGISTER = 16 * 1024;
 export const BODY_LIMIT_TOKEN = 8 * 1024;
 export const BODY_LIMIT_AUTHORIZE = 16 * 1024;
+/** One call to /api/mcp (a JSON-RPC message with the tool's arguments): generous for a note, far below anything that hurts. */
+export const BODY_LIMIT_MCP = 256 * 1024;
 
 export async function readLimitedText(request: Request, maxBytes: number): Promise<string | null> {
   const declared = request.headers.get("content-length");

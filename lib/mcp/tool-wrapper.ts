@@ -6,29 +6,17 @@ import type { AuthInfoLike } from "./auth-info";
 import { executeOperation, type ToolOutcome } from "@/lib/agent-api/execute";
 
 /**
- * The MCP adapter over the transport-neutral operation core
- * (lib/agent-api/execute.ts, P4-02). Every MCP tool handler — and the
- * scheduler runner, which fires through the same path — still calls
- * `runMcpTool` with the same arguments it always has; the chain itself
- * (scope check, rate limit, session mint, the tool's own logic, audit
- * write, in that order) now lives in `executeOperation`, once, so the REST
- * adapter can compose exactly the same guarantees.
+ * The MCP adapter over the operation core (lib/agent-api/execute.ts). Every MCP tool handler calls `runMcpTool`; the chain itself (scope
+ * check, rate limit, the tool's own logic as the person, audit write, in that order) lives in `executeOperation`, once.
  *
- * This file's only job is the mapping back to MCP: a success returns the
- * tool's own `CallToolResult` object untouched, and a typed failure becomes
- * `{content:[{type:"text", text: message}], isError: true}` — byte-for-byte
- * the response runMcpTool produced before the extraction.
+ * This file's only job is the mapping back to MCP: a success returns the tool's own `CallToolResult` object untouched, and a typed
+ * failure becomes `{content:[{type:"text", text: message}], isError: true}`.
  *
- * Results are typed as the SDK's own `CallToolResult`, not a hand-rolled
- * lookalike: `registerTool`'s callback return type is a union with
- * `InputRequiredResult` (the multi-round-trip elicitation shape), and a
- * locally-defined type that is merely *structurally close* to
- * `CallToolResult` fails to satisfy that union in a way that reports as a
- * missing `InputRequiredResult` field — a confusing error for a tool that
- * was never trying to be one. Using the SDK's type directly sidesteps it.
+ * Results are typed as the SDK's own `CallToolResult`, not a hand-rolled lookalike: `registerTool`'s callback return type is a union
+ * with `InputRequiredResult` (the multi-round-trip elicitation shape), and a locally-defined type that is merely structurally close to
+ * `CallToolResult` fails to satisfy that union in a way that reports as a missing `InputRequiredResult` field.
  */
 
-/** Kept under its original name so every tool and test importing it is untouched. */
 export type RunMcpToolOutcome = ToolOutcome;
 
 export async function runMcpTool(
@@ -38,8 +26,8 @@ export async function runMcpTool(
   operation: string,
   requiredScope: McpScope,
   args: unknown,
-  // Untyped on purpose: TOOL-ARCHITECTURE.md's `read`/`write` dispatch over
-  // a registry-driven table/column set (lib/mcp/registry.ts) cannot be
+  // Untyped on purpose: the `read` dispatch over a registry-driven
+  // table/column set (lib/mcp/registry.ts) cannot be
   // statically typed against the generated `Database` union — the table
   // name is a runtime string, not a literal this client's types can know
   // about.

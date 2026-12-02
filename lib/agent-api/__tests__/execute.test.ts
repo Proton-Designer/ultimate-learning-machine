@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AuthInfoLike } from "@/lib/mcp/auth-info";
 import { ToolInputError, ToolNotFoundError } from "@/lib/mcp/tool-input-error";
-import { executeOperation, GENERIC_TOOL_ERROR_MESSAGE, AUDIT_FAILED_MESSAGE, type OperationSpec } from "../execute";
+import { executeOperation, GENERIC_TOOL_ERROR_MESSAGE, AUDIT_FAILED_MESSAGE, AUDIT_EXPECTED_ERROR_CHARS, UNEXPECTED_ERROR_SUMMARY, shouldAuditRateLimitDenial, __resetRateLimitAuditForTests, type OperationSpec } from "../execute";
 
 /**
  * The operation core: scope -> rate limit -> run as the person (with the client the request was authenticated with) -> audit.
@@ -46,7 +46,10 @@ function op(overrides: Partial<OperationSpec> = {}): OperationSpec {
   return { toolName: "read", operation: "self_mastery.book.read", requiredScope: "read", args: { domain: "self_mastery", entity: "book" }, run: vi.fn(async () => ({ result: TOOL_RESULT, summary: "1 book" })), ...overrides };
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  __resetRateLimitAuditForTests();
+});
 
 describe("executeOperation", () => {
   it("runs as the person's own client, returns the tool's own result untouched, and audits one ok row", async () => {
@@ -125,5 +128,44 @@ describe("executeOperation", () => {
   it("never signs a session itself (the mocked signer throws if called)", async () => {
     const svc = makeServiceClient();
     expect((await executeOperation(svc.client, auth(["read"]), op(), "mcp")).ok).toBe(true);
+  });
+});
+
+describe("the audit record keeps no raw error text (lead's 14b point 4)", () => {
+  it("an unexpected error (a database error that repeats a value from the call) is recorded as a fixed code, never its text", async () => {
+    const svc = makeServiceClient();
+    const spec = op({ run: vi.fn(async () => { throw new Error('duplicate key value violates unique constraint "x": Key (title)=(my private note about the chapter) already exists'); }) });
+    const result = await executeOperation(svc.client, auth(["read"]), spec, "mcp");
+    expect(result).toMatchObject({ ok: false, code: "internal" });
+    expect(svc.inserts[0]).toMatchObject({ outcome: "error", result_summary: UNEXPECTED_ERROR_SUMMARY });
+    expect(JSON.stringify(svc.inserts[0])).not.toContain("private note");
+  });
+  it("an expected error (a bad argument) keeps its own text, cut to a short length", async () => {
+    const svc = makeServiceClient();
+    const spec = op({ run: vi.fn(async () => { throw new ToolInputError("x".repeat(AUDIT_EXPECTED_ERROR_CHARS + 100)); }) });
+    await executeOperation(svc.client, auth(["read"]), spec, "mcp");
+    expect((svc.inserts[0].result_summary as string).length).toBe(AUDIT_EXPECTED_ERROR_CHARS);
+    const svc2 = makeServiceClient();
+    await executeOperation(svc2.client, auth(["read"]), op({ run: vi.fn(async () => { throw new ToolNotFoundError("No book found with id \"b\"."); }) }), "mcp");
+    expect(svc2.inserts[0].result_summary).toBe('No book found with id "b".');
+  });
+});
+
+describe("a looping app past its rate limit cannot fill the audit table (lead's 14b point 5)", () => {
+  it("only the first rate-limited denial of a token in a minute writes an audit row; the answer is still the denial every time", async () => {
+    const svc = makeServiceClient({ rateLimited: true });
+    for (let i = 0; i < 5; i++) expect(await executeOperation(svc.client, auth(["read"]), op(), "mcp")).toMatchObject({ ok: false, code: "rate_limited" });
+    expect(svc.inserts.filter((r) => r.outcome === "denied")).toHaveLength(1);
+  });
+  it("a different token has its own minute, and after the minute a row is written again", () => {
+    expect(shouldAuditRateLimitDenial("t1", 1_000)).toBe(true);
+    expect(shouldAuditRateLimitDenial("t1", 30_000)).toBe(false);
+    expect(shouldAuditRateLimitDenial("t2", 30_000)).toBe(true);
+    expect(shouldAuditRateLimitDenial("t1", 62_000)).toBe(true);
+  });
+  it("a missing-permission denial is always written (it is not a flood by itself)", async () => {
+    const svc = makeServiceClient();
+    for (let i = 0; i < 3; i++) await executeOperation(svc.client, auth([]), op(), "mcp");
+    expect(svc.inserts.filter((r) => r.outcome === "denied")).toHaveLength(3);
   });
 });

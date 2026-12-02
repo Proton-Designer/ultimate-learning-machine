@@ -195,3 +195,92 @@ describe("app/api/mcp/route: off unless switched on", () => {
     expect(rpcMock).not.toHaveBeenCalled();
   });
 });
+
+describe("app/api/mcp/route: the sign-in address in the 401 is the fixed public address (lead's 14b point 1)", () => {
+  const forged = [
+    ["Host", { host: "attacker.example" }],
+    ["X-Forwarded-Host", { "x-forwarded-host": "attacker.example" }],
+    ["X-Forwarded-Host with X-Forwarded-Proto", { "x-forwarded-host": "attacker.example", "x-forwarded-proto": "http" }],
+    ["Forwarded", { forwarded: "host=attacker.example;proto=http" }],
+  ] as const;
+  it.each(forged)("a forged %s does not change where the 401 sends the app", async (_name, headers) => {
+    const { POST } = await import("../route");
+    const res = await POST(mcpRequest(INITIALIZE_BODY, { ...headers, "x-forwarded-for": "203.0.113.90" }));
+    expect(res.status).toBe(401);
+    const challenge = res.headers.get("www-authenticate") ?? "";
+    expect(challenge).not.toContain("attacker.example");
+    expect(challenge).toContain("https://ulm.example.com/.well-known/oauth-protected-resource");
+  });
+  it("the address is read when the request arrives, not when the file loads (the setting changed since)", async () => {
+    const { POST } = await import("../route");
+    const prior = process.env.ULM_PUBLIC_URL;
+    process.env.ULM_PUBLIC_URL = "https://changed.example.com";
+    try {
+      const res = await POST(mcpRequest(INITIALIZE_BODY));
+      expect(res.headers.get("www-authenticate") ?? "").toContain("https://changed.example.com/.well-known/oauth-protected-resource");
+    } finally {
+      process.env.ULM_PUBLIC_URL = prior;
+    }
+  });
+});
+
+describe("app/api/mcp/route: a body over the limit is refused before it is parsed (lead's 14b point 2)", () => {
+  async function authedPost(body: BodyInit, headers: Record<string, string> = {}) {
+    verifyAccessTokenMock.mockResolvedValue({ userId: "user-1", tokenId: "tok-1", scopes: ["read"] });
+    const { POST } = await import("../route");
+    const { BODY_LIMIT_MCP } = await import("@/lib/mcp/http-safety");
+    void BODY_LIMIT_MCP;
+    return POST(new Request("http://localhost/api/mcp", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: "Bearer ulm_pat_x", ...headers }, body, ...(typeof body === "string" ? {} : { duplex: "half" }) } as RequestInit));
+  }
+  it("a declared length over the limit is refused with 413 without being read", async () => {
+    const res = await authedPost("{}", { "content-length": String(10 * 1024 * 1024) });
+    expect(res.status).toBe(413);
+  });
+  it("a body that really is over the limit, with no declared length, is refused with 413", async () => {
+    const { BODY_LIMIT_MCP } = await import("@/lib/mcp/http-safety");
+    const big = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { pad: "x".repeat(BODY_LIMIT_MCP + 10) } });
+    const stream = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(big)); c.close(); } });
+    const res = await authedPost(stream as unknown as BodyInit, { "content-length": "5" });
+    expect(res.status).toBe(413);
+  });
+  it("a normal call still works (not 413, not 401)", async () => {
+    const res = await authedPost(JSON.stringify(INITIALIZE_BODY));
+    expect([200, 202]).toContain(res.status);
+  });
+  it("an unauthenticated call with a huge declared body is a 401 (the body is never read)", async () => {
+    const { POST } = await import("../route");
+    const res = await POST(mcpRequest(INITIALIZE_BODY, { "content-length": String(10 * 1024 * 1024) }));
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("app/api/mcp/route: only a token that was given and refused counts as a failed try (lead's 14b point 3)", () => {
+  it("a first request with no token at all is a 401 that is not counted", async () => {
+    const { POST } = await import("../route");
+    const res = await POST(mcpRequest(INITIALIZE_BODY, { "x-forwarded-for": "203.0.113.91" }));
+    expect(res.status).toBe(401);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+  it("a token that was given and refused is counted", async () => {
+    const { POST } = await import("../route");
+    const res = await POST(mcpRequest(INITIALIZE_BODY, { Authorization: "Bearer wrong", "x-forwarded-for": "203.0.113.92" }));
+    expect(res.status).toBe(401);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+  });
+  it("a 'Bearer' with nothing after it is not a given token either", async () => {
+    const { POST } = await import("../route");
+    await POST(mcpRequest(INITIALIZE_BODY, { Authorization: "Bearer ", "x-forwarded-for": "203.0.113.93" }));
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("app/api/mcp/route: GET and DELETE (lead's 14b point 6)", () => {
+  it.each(["GET", "DELETE"])("%s answers 405 with Allow: POST, keeps nothing open, never caches, and reads no token", async (method) => {
+    const route = await import("../route");
+    const res = await route[method as "GET" | "DELETE"]();
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("POST");
+    expect(res.headers.get("cache-control") ?? "").toContain("no-store");
+    expect(verifyAccessTokenMock).not.toHaveBeenCalled();
+  });
+});

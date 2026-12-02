@@ -30,7 +30,7 @@ export interface ToolOutcome {
 
 /**
  * An already-resolved operation: which tool, the audit `operation` string
- * (e.g. "deen.prayer.log", computed from args BEFORE dispatch so an
+ * (e.g. "self_mastery.book.read", computed from args BEFORE dispatch so an
  * args-only failure still logs what was attempted), the scope it needs,
  * the raw args (audited verbatim), and the function that runs it.
  */
@@ -42,6 +42,26 @@ export interface OperationSpec {
   // Untyped client on purpose: a registry-driven dispatcher's table name is
   // a runtime string, which the generated `Database` union can't type.
   run: (userClient: SupabaseClient, userId: string, caller: { tokenId: string }) => Promise<ToolOutcome>;
+}
+
+/** The most of an expected error's text that goes into the audit record. */
+export const AUDIT_EXPECTED_ERROR_CHARS = 200;
+/** What the audit record says for an error nobody expected (the text itself is never kept). */
+export const UNEXPECTED_ERROR_SUMMARY = "unexpected_error";
+
+const RATE_LIMIT_AUDIT_WINDOW_MS = 60_000;
+const MAX_TRACKED_TOKENS = 1000;
+const lastRateLimitAudit = new Map<string, number>();
+/** True for the first rate-limit denial of a token in each minute (this server's memory; a restart or another instance may write one more). */
+export function shouldAuditRateLimitDenial(tokenId: string, now: number = Date.now()): boolean {
+  const last = lastRateLimitAudit.get(tokenId);
+  if (last !== undefined && now - last < RATE_LIMIT_AUDIT_WINDOW_MS) return false;
+  if (lastRateLimitAudit.size >= MAX_TRACKED_TOKENS) lastRateLimitAudit.clear();
+  lastRateLimitAudit.set(tokenId, now);
+  return true;
+}
+export function __resetRateLimitAuditForTests(): void {
+  lastRateLimitAudit.clear();
 }
 
 export type OperationErrorCode = "unauthenticated" | "insufficient_scope" | "rate_limited" | "invalid_input" | "not_found" | "audit_failed" | "internal";
@@ -73,7 +93,7 @@ export interface OperationFailure {
   status: number;
   /** Always safe to show the caller: static text, or a ToolInputError's own message. Never a raw internal error. */
   message: string;
-  /** P4-14: only on `rate_limited` -- seconds until the window resets (REST sends it as Retry-After; the MCP text says it). */
+  /** Only on `rate_limited`: seconds until the window resets (REST sends it as Retry-After; the MCP text says it). */
   retryAfterSeconds?: number;
 }
 
@@ -99,7 +119,7 @@ export async function executeOperation(
   serviceClient: SupabaseClient,
   authInfo: AuthInfoLike | undefined,
   op: OperationSpec,
-  // Recorded on every audit row below (mcp_audit_log.transport, migration 215).
+  // Recorded on every audit row below (mcp_audit_log.transport).
   transport: AgentTransport,
 ): Promise<OperationResult> {
   const { toolName, operation, requiredScope, args } = op;
@@ -116,16 +136,19 @@ export async function executeOperation(
   // A denial's own audit write is awaited and NOT caught: if it fails, this
   // rejects, exactly as runMcpTool always has.
   const deny = async (code: "insufficient_scope" | "rate_limited", message: string, retryAfterSeconds?: number): Promise<OperationFailure> => {
-    await writeAuditRow(serviceClient, {
-      userId: auth.userId,
-      tokenId: auth.tokenId,
-      toolName,
-      operation,
-      args,
-      outcome: "denied",
-      resultSummary: message,
-      transport,
-    });
+    // A looping app past its rate limit must not be able to fill the audit table: one "denied" row per token per window.
+    if (code !== "rate_limited" || shouldAuditRateLimitDenial(auth.tokenId)) {
+      await writeAuditRow(serviceClient, {
+        userId: auth.userId,
+        tokenId: auth.tokenId,
+        toolName,
+        operation,
+        args,
+        outcome: "denied",
+        resultSummary: message,
+        transport,
+      });
+    }
     void touchLastUsed(serviceClient, auth.tokenId).catch(() => {});
     const denied = failure(code, message);
     return retryAfterSeconds !== undefined ? { ...denied, retryAfterSeconds } : denied;
@@ -135,10 +158,7 @@ export async function executeOperation(
     return deny("insufficient_scope", `This token doesn't have "${requiredScope}" permission.`);
   }
 
-  // P4-14: one atomic RPC (migration 220) -- per token AND per user, all or
-  // nothing, and a denial consumes nothing. Scheduled fires draw on their own
-  // lane so a busy interactive session can't make them fail; MCP and REST
-  // share the interactive lane (one budget per token across both).
+  // One atomic database call: a limit per token AND per user, all or nothing, and a denial consumes nothing.
   const rateLimit = await consumeRateLimit(serviceClient, {
     tokenId: auth.tokenId,
     userId: auth.userId,
@@ -158,7 +178,10 @@ export async function executeOperation(
     result = { ok: true, data: toolResult.structuredContent ?? null, text: textOfResult(toolResult), summary, toolResult };
   } catch (e) {
     outcome = "error";
-    resultSummary = e instanceof Error ? e.message.slice(0, 500) : "Unknown error";
+    // An expected error (a bad argument, nothing found) was written by this code and is safe to keep, bounded. Anything else (a database
+    // error, a bug) can repeat values from the call, so only a fixed short code goes into the audit record.
+    const expected = e instanceof ToolInputError || e instanceof ToolNotFoundError;
+    resultSummary = expected ? (e as Error).message.slice(0, AUDIT_EXPECTED_ERROR_CHARS) : UNEXPECTED_ERROR_SUMMARY;
     // ToolInputError (lib/mcp/tool-input-error.ts) is the ONE exception to
     // the generic message — its message is written to be safe to hand back
     // verbatim (see that class's own doc comment on exactly what it may and
