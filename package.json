@@ -11,6 +11,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "check:settings": "node --env-file-if-exists=.env.local scripts/check-settings.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

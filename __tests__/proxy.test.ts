@@ -52,10 +52,16 @@ describe("signed out", () => {
     expect(await res.json()).toEqual({ error: "unauthorized" });
   });
 
-  it.each(["/", "/login", "/signup", "/forgot-password", "/auth/confirm"])("lets the public path %s through", async (path) => {
+  it.each(["/", "/login", "/signup", "/forgot-password", "/auth/confirm", "/api/health"])("lets the public path %s through", async (path) => {
     const res = await proxy(req(path));
     expect(res.status).toBe(200);
     expect(res.headers.get("location")).toBeNull();
+  });
+
+  it.each(["/api/health/", "/api/health/details", "/api/healthz", "/api/Health"])("keeps a lookalike of the health address, %s, private", async (path) => {
+    signedOut();
+    const res = await proxy(req(path));
+    expect(res.status).not.toBe(200);
   });
 
   it("treats a lookalike of a public path as private", async () => {
