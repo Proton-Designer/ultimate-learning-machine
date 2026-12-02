@@ -312,7 +312,7 @@ function oauthRouteProblems(where: string, url: string, rawSrc: string, handlers
     if (/\bcookies\b|getAuthedUser|requireUser|requirePageUser/.test(code) || imported.some((spec) => /lib\/supabase\/(server|auth)$/.test(spec))) {
       problems.push(`${where}: ${url} is called by an outside app: it must not read a cookie or a person's session`);
     }
-    const needed = url.endsWith("/token") ? /\bnoteAuthFailure\s*\(/ : /\bhashRegistrationIp\s*\(/;
+    const needed = url.endsWith("/token") ? /\bnoteAuthFailure\s*\(/ : /\b(?:hashRegistrationIp|requestIpHash)\s*\(/;
     if (!needed.test(code)) problems.push(`${where}: ${url} must keep its limit (${needed.source})`);
   } else {
     if (!/\bgetAuthedUser\s*\(/.test(code)) problems.push(`${where}: ${url} must read the person's cookie session itself (getAuthedUser)`);

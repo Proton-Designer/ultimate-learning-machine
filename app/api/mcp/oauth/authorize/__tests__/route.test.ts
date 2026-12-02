@@ -8,6 +8,8 @@ const createClient = vi.fn(async () => "user-client-marker");
 vi.mock("@/lib/supabase/server", () => ({ createClient: () => createClient() }));
 
 vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: vi.fn(() => "service-client-marker"), serviceRoleConfigured: () => true }));
+const noteAuthFailure = vi.fn(async (..._a: unknown[]) => ({ limited: false as const }));
+vi.mock("@/lib/mcp/auth-failure-limit", async (importActual) => ({ ...(await importActual<typeof import("@/lib/mcp/auth-failure-limit")>()), noteAuthFailure: (...a: unknown[]) => noteAuthFailure(...a) }));
 
 const getOAuthClient = vi.fn();
 const mintAuthorizationCode = vi.fn();

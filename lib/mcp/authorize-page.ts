@@ -103,8 +103,10 @@ export function renderConsentPage(params: ConsentPageParams): string {
     `<h1>Allow this app to access ULM?</h1>
      <p class="sub">Check that this is the app you meant to connect before allowing it.</p>
      <div class="client">
-       <div class="client-name">${escapeHtml(params.clientName ?? "Unnamed app")}</div>
-       <div class="client-detail">Will send you to: <strong>${escapeHtml(redirectHost)}</strong></div>
+       <div class="client-name"><strong>${escapeHtml(redirectHost)}</strong></div>
+       <div class="client-detail">The website this app sends you back to. This is the part to check.</div>
+       <div class="client-detail">The app calls itself &ldquo;${escapeHtml(params.clientName ?? "Unnamed app")}&rdquo;. It chose that name itself.</div>
+       <div class="client-detail">ULM has not checked this app.</div>
        <div class="client-detail">Client ID: ${escapeHtml(params.clientId)}</div>
      </div>
      <div class="client-detail">Signing in as: <strong>${escapeHtml(params.accountEmail ?? "your account")}</strong></div>

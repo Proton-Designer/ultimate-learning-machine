@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { clientIpFromHeaders, hashRegistrationIp } from "./oauth";
+import { requestIpHash } from "./oauth";
 
 /**
  * P4-14: a cheap per-IP limit on FAILED authentication -- a bearer token that
@@ -37,7 +37,7 @@ const blockedUntil = new Map<string, number>();
 export type AuthFailureVerdict = { limited: false } | { limited: true; retryAfterSeconds: number };
 
 export async function noteAuthFailure(serviceClient: SupabaseClient, request: Request, now: number = Date.now()): Promise<AuthFailureVerdict> {
-  const ipHash = hashRegistrationIp(clientIpFromHeaders(request.headers));
+  const ipHash = requestIpHash(request.headers);
   if (!ipHash) return { limited: false };
 
   const cachedUntil = blockedUntil.get(ipHash);

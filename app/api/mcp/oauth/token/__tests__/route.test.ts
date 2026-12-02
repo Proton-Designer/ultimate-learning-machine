@@ -2,6 +2,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { connectorOnForTests } from "@/lib/mcp/__tests__/connector-env";
 
 vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: vi.fn(() => "service-client-marker"), serviceRoleConfigured: () => true }));
+const noteAuthFailure = vi.fn(async (..._a: unknown[]) => ({ limited: false as const }));
+vi.mock("@/lib/mcp/auth-failure-limit", async (importActual) => ({ ...(await importActual<typeof import("@/lib/mcp/auth-failure-limit")>()), noteAuthFailure: (...a: unknown[]) => noteAuthFailure(...a) }));
 const isUserActive = vi.fn(async (..._args: unknown[]) => true);
 vi.mock("@/lib/mcp/active-user", () => ({ isUserActive: (...args: unknown[]) => isUserActive(...args) }));
 
@@ -207,6 +209,14 @@ describe("POST /api/mcp/oauth/token", () => {
       expect(response.status).toBe(200);
       const body = await response.json();
       expect(body).toEqual({ access_token: "ulm_pat_new", token_type: "Bearer", expires_in: 30 * 24 * 60 * 60, scope: "read", refresh_token: "ulm_oauthrefresh_new" });
+    });
+
+    it("the answer's scope is what the grant carried forward, never the scope the request asked for (point 10)", async () => {
+      findAccessTokenForRefreshToken.mockResolvedValueOnce(FOUND);
+      getOAuthClient.mockResolvedValueOnce({ client_id: "cid", client_name: "Claude", redirect_uris: [], created_at: "x" });
+      runRefreshGrant.mockResolvedValueOnce({ outcome: "ok", accessToken: "a", refreshToken: "r", accessTokenId: "t", scopes: ["read"] });
+      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt-live", client_id: "cid", scope: "read write jobs" }));
+      expect((await response.json()).scope).toBe("read");
     });
 
     it.each([

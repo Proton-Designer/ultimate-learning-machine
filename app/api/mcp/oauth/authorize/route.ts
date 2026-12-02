@@ -164,8 +164,12 @@ async function clientErrorResponse(request: Request, message: string): Promise<R
   return html(renderErrorPage(message), 400);
 }
 
+/** The longest address (query included) the consent page will read; every real request is far shorter. */
+const MAX_AUTHORIZE_URL_LENGTH = 8192;
+
 export async function GET(request: Request) {
   if (!connectorEnabled()) return connectorOffResponse();
+  if (request.url.length > MAX_AUTHORIZE_URL_LENGTH) return html(renderErrorPage("This sign-in link is too long."), 414);
   const { searchParams } = new URL(request.url);
   const result = await resolveAuthorizeRequest(searchParams, ownOrigins());
 

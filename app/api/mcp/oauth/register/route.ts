@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { BODY_LIMIT_REGISTER, NO_STORE, readLimitedText } from "@/lib/mcp/http-safety";
 import { connectorEnabled, connectorOffResponse } from "@/lib/mcp/enabled";
-import { clientIpFromHeaders, hashRegistrationIp, registerOAuthClient } from "@/lib/mcp/oauth";
+import { registerOAuthClient, requestIpHash } from "@/lib/mcp/oauth";
 
 /**
  * RFC 7591 Dynamic Client Registration. Claude's connector UI requires DCR
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
   const supabase = createServiceRoleClient();
   // P4-13: limited per client IP per hour (keyed hash only; see hashRegistrationIp).
   const result = await registerOAuthClient(supabase, body as Record<string, unknown>, {
-    ipHash: hashRegistrationIp(clientIpFromHeaders(request.headers) ?? "unknown"),
+    ipHash: requestIpHash(request.headers),
   });
 
   if (!result.ok) {

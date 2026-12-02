@@ -159,7 +159,15 @@ plant redirect_length_unlimited "$O" '  if (uri.length > MAX_REDIRECT_URI_LENGTH
 plant consent_no_account "$AP" '<strong>${escapeHtml(params.accountEmail ?? "your account")}</strong>' '<strong>your account</strong>'
 plant consent_scope_words_hidden "$AP" '${escapeHtml(SCOPE_PLAIN_WORDS[sc] ?? "An unknown permission")}' ''
 plant consent_no_viewport "$AP" '<meta name="viewport" content="width=device-width, initial-scale=1">' ''
-plant registration_unknown_address_unlimited "$RR" 'clientIpFromHeaders(request.headers) ?? "unknown"' 'clientIpFromHeaders(request.headers)'
+plant registration_unknown_address_unlimited "$O" 'return hashRegistrationIp(clientIpFromHeaders(headers) ?? UNKNOWN_ADDRESS);' 'return hashRegistrationIp(clientIpFromHeaders(headers));'
+plant register_ignores_shared_helper "$RR" 'ipHash: requestIpHash(request.headers),' 'ipHash: hashRegistrationIp(clientIpFromHeaders(request.headers)),'
+plant failed_tries_ignores_shared_helper "$AF" 'const ipHash = requestIpHash(request.headers);' 'const ipHash = hashRegistrationIp(clientIpFromHeaders(request.headers));'
+plant authorize_url_unlimited "$RA" '  if (request.url.length > MAX_AUTHORIZE_URL_LENGTH) return' '  if (false) return'
+plant redirect_empty_host_allowed "$O" "  if (!/^https?:\\/\\/[^/\\\\?#\\s]/i.test(uri) || /[\\u0000-\\u001f\\u007f\\\\]/.test(uri)) return false;" ''
+plant consent_site_not_first "$AP" '<div class="client-name"><strong>${escapeHtml(redirectHost)}</strong></div>' '<div class="client-name">${escapeHtml(params.clientName ?? "Unnamed app")}</div>'
+plant consent_not_checked_line "$AP" '<div class="client-detail">ULM has not checked this app.</div>' ''
+plant consent_calls_itself_missing "$AP" 'The app calls itself' 'The app is'
+plant token_refresh_scope_from_request "$RT" 'scope: grant.scopes.join(" ")' 'scope: String(form.get("scope") ?? grant.scopes.join(" "))'
 
 # ---- 9. nothing secret in logs ---------------------------------------------------------------------------------------------------
 plant log_new_access_token "$O" '  const newAccessToken = generateRawToken();' '  const newAccessToken = generateRawToken();
@@ -168,8 +176,8 @@ plant log_code "$O" '  const rawCode = randomToken(CODE_PREFIX);' '  const rawCo
   console.info(rawCode);'
 plant log_refresh_token "$O" '  const rawRefreshToken = randomToken(REFRESH_PREFIX);' '  const rawRefreshToken = randomToken(REFRESH_PREFIX);
   console.warn(rawRefreshToken);'
-plant log_caller_address "$AF" '  const ipHash = hashRegistrationIp(clientIpFromHeaders(request.headers));' '  const ipHash = hashRegistrationIp(clientIpFromHeaders(request.headers));
-  console.log(clientIpFromHeaders(request.headers));'
+plant log_caller_address "$AF" '  const ipHash = requestIpHash(request.headers);' '  const ipHash = requestIpHash(request.headers);
+  console.log(request.headers.get("x-forwarded-for"));'
 # ---- 10. off unless switched on, with a fixed public address -------------------------------------------------------------------
 plant switch_not_required "$EN" '  if ((env.ULM_CONNECTOR_ENABLED ?? "").trim() !== "true") return false;' ''
 plant switch_any_value "$EN" '.trim() !== "true") return false;' '.trim() === "") return false;'

@@ -36,6 +36,21 @@ describe("renderConsentPage — client_name is attacker-controlled, per oauth.ts
     expect(html).toContain("Claude");
   });
 
+  it("shows the website first and in bold, the app's own name as 'calls itself', and says ULM has not checked it (point 12)", () => {
+    const html = renderConsentPage({
+      clientName: "Totally Trusted Bank",
+      clientId: "ulm_client_abc",
+      redirectUri: "https://attacker.example/cb",
+      scopes: ["read"],
+      hiddenFields: {},
+      formAction: "/api/mcp/oauth/authorize",
+    });
+    expect(html).toContain("<strong>attacker.example</strong>");
+    expect(html.indexOf("attacker.example")).toBeLessThan(html.indexOf("Totally Trusted Bank"));
+    expect(html).toMatch(/calls itself\s+&ldquo;Totally Trusted Bank&rdquo;/);
+    expect(html).toContain("ULM has not checked this app");
+  });
+
   it("falls back to a neutral label when the client registered no name", () => {
     const html = renderConsentPage({
       clientName: null,

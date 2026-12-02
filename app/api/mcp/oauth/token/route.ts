@@ -174,8 +174,7 @@ export async function POST(request: Request) {
     //   - a REVOKED access token (Settings, or reuse detection) is never
     //     refreshed; an EXPIRED one is (P4-12's normal path).
     //   - otherwise: rotate, revoke the old token, mint the new one with the
-    //     SAME scopes (never widened), move scheduled actions onto it (P4-11,
-    //     now atomic), mint the next refresh token.
+    //     SAME scopes (never widened), mint the next refresh token.
     const grant = await runRefreshGrant(supabase, rawRefreshToken, {
       label: formatOAuthTokenLabel(client),
       expiresAt: oauthTokenOptions().expiresAt,
