@@ -64,7 +64,7 @@ describe("signed out", () => {
     expect(res.status).not.toBe(200);
   });
 
-  it.each(["/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/api/mcp/oauth/register", "/api/mcp/oauth/token", "/api/mcp/oauth/authorize"])(
+  it.each(["/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/api/mcp/oauth/register", "/api/mcp/oauth/token", "/api/mcp/oauth/authorize", "/api/mcp"])(
     "lets the connector sign-in path %s through with no session (each handler is its own wall)",
     async (path) => {
       signedOut();
@@ -74,7 +74,7 @@ describe("signed out", () => {
     },
   );
 
-  it.each(["/api/mcp", "/api/mcp/", "/api/mcp/oauth/token/x", "/api/mcp/oauth/authorize/x", "/api/mcp/oauth/revoke", "/api/mcp/OAUTH/token"])(
+  it.each(["/api/mcp/", "/api/mcpx", "/api/mcp/x", "/api/mcp/oauth/token/x", "/api/mcp/oauth/authorize/x", "/api/mcp/oauth/revoke", "/api/mcp/OAUTH/token"])(
     "keeps %s, near the connector's open paths, private: 401 with no session",
     async (path) => {
       signedOut();

@@ -292,8 +292,8 @@ const CONNECTOR_GATE = /^\s*\{\s*if\s*\(\s*!\s*connectorEnabled\s*\(\s*\)\s*\)\s
 function oauthRouteProblems(where: string, url: string, rawSrc: string, handlers: ExportedFunction[]): string[] {
   const problems: string[] = [];
   const code = blank(rawSrc);
-  const kind = url.startsWith("/.well-known/") ? "discovery" : url.endsWith("/authorize") ? "consent" : "machine";
-  const allowed: readonly string[] = kind === "discovery" ? ["GET", "OPTIONS"] : kind === "consent" ? ["GET", "POST"] : ["POST"];
+  const kind = url.startsWith("/.well-known/") ? "discovery" : url === "/api/mcp" ? "bearer" : url.endsWith("/authorize") ? "consent" : "machine";
+  const allowed: readonly string[] = kind === "discovery" ? ["GET", "OPTIONS"] : kind === "consent" ? ["GET", "POST"] : kind === "bearer" ? ["GET", "POST", "DELETE"] : ["POST"];
 
   for (const h of handlers) {
     if (!allowed.includes(h.name)) problems.push(`${where}: ${url} may only answer ${allowed.join("/")} (found ${h.name})`);
@@ -308,6 +308,14 @@ function oauthRouteProblems(where: string, url: string, rawSrc: string, handlers
     if (/createClient|createServiceRoleClient|\bcookies\b|\bheaders\s*\(|\bsupabase\b|getAuthedUser|requireUser/.test(code)) {
       problems.push(`${where}: ${url} is a static document: it must not touch a database, a cookie or a session`);
     }
+  } else if (kind === "bearer") {
+    // the entry address: a bearer token is its only way in, through the one verified path (verify, active person, sign)
+    if (/\bcookies\b|getAuthedUser|requireUser|requirePageUser/.test(code) || imported.some((spec) => /lib\/supabase\/(server|auth)$/.test(spec))) {
+      problems.push(`${where}: ${url} is called by an outside app: it must not read a cookie or a person's session`);
+    }
+    if (!/\bactAsTokenOwner\s*\(/.test(code)) problems.push(`${where}: ${url} must authenticate through actAsTokenOwner (verify, active person, sign)`);
+    if (!/\bnoteAuthFailure\s*\(/.test(code)) problems.push(`${where}: ${url} must keep its failed-try limit (noteAuthFailure)`);
+    if (/\bmintSessionJwt\b|\bbuildUserScopedClient\b/.test(code)) problems.push(`${where}: ${url} must not sign a session itself`);
   } else if (kind === "machine") {
     if (/\bcookies\b|getAuthedUser|requireUser|requirePageUser/.test(code) || imported.some((spec) => /lib\/supabase\/(server|auth)$/.test(spec))) {
       problems.push(`${where}: ${url} is called by an outside app: it must not read a cookie or a person's session`);
@@ -337,6 +345,7 @@ export const SERVICE_ROLE_ROUTE_FILES: readonly string[] = [
   "/api/mcp/oauth/register",
   "/api/mcp/oauth/token",
   "/api/mcp/oauth/authorize",
+  "/api/mcp",
 ].map((url) => `app${url}/route.ts`);
 
 /** Files that import the RLS-bypassing client from user-facing code (app/ or components/), except the named secret-guarded route files. */

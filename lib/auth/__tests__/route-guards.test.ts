@@ -286,6 +286,7 @@ describe("the files allowed to use the RLS-bypassing client are named one by one
       "app/api/mcp/oauth/register/route.ts",
       "app/api/mcp/oauth/token/route.ts",
       "app/api/mcp/oauth/authorize/route.ts",
+      "app/api/mcp/route.ts",
     ]);
     expect(SERVICE_ROLE_ROUTE_FILES.slice(0, 1)).toEqual(Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`));
   });
@@ -463,17 +464,19 @@ describe("the connector's open sign-in routes: each one is its own wall", () => 
   const REGISTER = `import { hashRegistrationIp } from "@/lib/mcp/oauth";\nexport async function POST(request: Request) {\n${GATE}  const h = hashRegistrationIp("x");\n  return Response.json({});\n}\n`;
   const TOKEN = `import { noteAuthFailure } from "@/lib/mcp/auth-failure-limit";\nexport async function POST(request: Request) {\n${GATE}  await noteAuthFailure(null, request);\n  return Response.json({});\n}\n`;
   const AUTHORIZE = `import { getAuthedUser } from "@/lib/supabase/auth";\nimport { isSameOriginRequest } from "@/lib/mcp/authorize-guards";\nexport async function GET(request: Request) {\n${GATE}  const u = await getAuthedUser();\n  return Response.json({});\n}\nexport async function POST(request: Request) {\n${GATE}  if (!isSameOriginRequest(request.headers, [])) return Response.json({}, { status: 403 });\n  const form = await request.formData();\n  const u = await getAuthedUser();\n  return Response.json({});\n}\n`;
+  const BEARER = `import { actAsTokenOwner } from "@/lib/mcp/act-as";\nimport { noteAuthFailure } from "@/lib/mcp/auth-failure-limit";\nexport async function GET(request: Request) {\n${GATE}  await actAsTokenOwner(null, "t");\n  await noteAuthFailure(null, request);\n  return Response.json({});\n}\nexport async function POST(request: Request) {\n${GATE}  await actAsTokenOwner(null, "t");\n  await noteAuthFailure(null, request);\n  return Response.json({});\n}\nexport async function DELETE(request: Request) {\n${GATE}  await actAsTokenOwner(null, "t");\n  await noteAuthFailure(null, request);\n  return Response.json({});\n}\n`;
+  const BEARER_FILE = "api/mcp/route.ts";
   const DISCOVERY = ".well-known/oauth-authorization-server/route.ts";
   const REGISTER_FILE = "api/mcp/oauth/register/route.ts";
   const TOKEN_FILE = "api/mcp/oauth/token/route.ts";
   const AUTHORIZE_FILE = "api/mcp/oauth/authorize/route.ts";
-  const ALL: Record<string, string> = { [DISCOVERY]: DOC, [REGISTER_FILE]: REGISTER, [TOKEN_FILE]: TOKEN, [AUTHORIZE_FILE]: AUTHORIZE };
+  const ALL: Record<string, string> = { [BEARER_FILE]: BEARER, [DISCOVERY]: DOC, [REGISTER_FILE]: REGISTER, [TOKEN_FILE]: TOKEN, [AUTHORIZE_FILE]: AUTHORIZE };
 
   it("passes the shapes that are meant", () => {
     expect(problemsOf(ALL)).toEqual([]);
   });
 
-  it.each([DISCOVERY, REGISTER_FILE, TOKEN_FILE, AUTHORIZE_FILE])("catches %s without the first-statement gate", (file) => {
+  it.each([BEARER_FILE, DISCOVERY, REGISTER_FILE, TOKEN_FILE, AUTHORIZE_FILE])("catches %s without the first-statement gate", (file) => {
     const src = ALL[file].replace(GATE, "");
     expect(problemsOf({ ...ALL, [file]: src }).join("\n")).toMatch(/must start with `if \(!connectorEnabled\(\)\) return connectorOffResponse\(\);`/);
   });
@@ -515,6 +518,14 @@ describe("the connector's open sign-in routes: each one is its own wall", () => 
     expect(problemsOf({ ...ALL, [TOKEN_FILE]: TOKEN + `export async function GET() {\n${GATE}  return Response.json({});\n}\n` }).join("\n")).toMatch(/may only answer POST/);
   });
 
+  it("catches the entry address that reads a cookie or a person's session, signs itself, or skips the verified path or its limit", () => {
+    expect(problemsOf({ ...ALL, [BEARER_FILE]: BEARER.replace("await actAsTokenOwner(null, \"t\");", "cookies();") }).join("\n")).toMatch(/must not read a cookie|must authenticate through actAsTokenOwner/);
+    expect(problemsOf({ ...ALL, [BEARER_FILE]: BEARER.replace(/await actAsTokenOwner\(null, "t"\);/g, "") }).join("\n")).toMatch(/must authenticate through actAsTokenOwner/);
+    expect(problemsOf({ ...ALL, [BEARER_FILE]: BEARER.replace(/await noteAuthFailure\(null, request\);/g, "") }).join("\n")).toMatch(/must keep its failed-try limit/);
+    expect(problemsOf({ ...ALL, [BEARER_FILE]: BEARER + "const j = mintSessionJwt;\n" }).join("\n")).toMatch(/must not sign a session itself/);
+    expect(problemsOf({ ...ALL, [BEARER_FILE]: BEARER + `export async function PUT() {\n${GATE}  return Response.json({});\n}\n` }).join("\n")).toMatch(/may only answer GET\/POST\/DELETE/);
+  });
+
   it("catches authorize that does not read the cookie session itself", () => {
     expect(problemsOf({ ...ALL, [AUTHORIZE_FILE]: AUTHORIZE.replace(/getAuthedUser\(\)/g, "null") }).join("\n")).toMatch(/must read the person's cookie session itself/);
   });
@@ -526,7 +537,7 @@ describe("the connector's open sign-in routes: each one is its own wall", () => 
   });
 
   it("does not exempt a lookalike path: a longer path under a connector path needs a session like any private route", () => {
-    for (const where of ["api/mcp/oauth/token/extra/route.ts", "api/mcp/oauth/authorize/x/route.ts", ".well-known/oauth-authorization-server/x/route.ts", "api/mcp/oauth/route.ts", "api/mcp/route.ts"]) {
+    for (const where of ["api/mcp/oauth/token/extra/route.ts", "api/mcp/oauth/authorize/x/route.ts", ".well-known/oauth-authorization-server/x/route.ts", "api/mcp/oauth/route.ts", "api/mcp/x/route.ts", "api/mcpx/route.ts"]) {
       expect(problemsOf({ [where]: DOC })[0]).toMatch(/must call requireUser\(\) or getAuthedUser\(\) itself/);
     }
   });
