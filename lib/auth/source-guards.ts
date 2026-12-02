@@ -295,3 +295,78 @@ export function findUseServerOutsideApp(dirs: string[]): string[] {
       return startsWithUseServer(src) || hasInlineUseServer(src);
     });
 }
+
+// ---- account deletion ------------------------------------------------------------------------------------------------------------
+/** The ONE file that may use the server key to delete an account, and the ONE file that may call it. Paths are from the repo root. */
+export const ACCOUNT_SERVER_FILE = "lib/account/delete-account-server.ts";
+export const ACCOUNT_ACTION_FILE = "app/(app)/settings/account-actions.ts";
+
+/**
+ * Keeps account deletion small and tied to the session. Reads app/, components/ and lib/ (tests excluded) under `root` and names:
+ *  - any file other than the action file that calls or imports the server-key module (accountServerOps),
+ *  - an action that passes anything but the session's own id (`user.id`, from getAuthedUser()) to it,
+ *  - an action with a parameter that could carry an id (only `_prev` and `form` are allowed),
+ *  - any other file that calls purge_user_data or the auth service's admin interface,
+ *  - a server-key module that does not start with `import "server-only"`, or another file in lib/account/ that touches the server key.
+ */
+export function findAccountDeletionProblems(root: string): string[] {
+  const problems: string[] = [];
+  const posix = (f: string) => path.relative(root, f).split(path.sep).join("/");
+  const files = ["app", "components", "lib"]
+    .flatMap((d) => {
+      try {
+        return walk(path.join(root, d));
+      } catch {
+        return [];
+      }
+    })
+    .filter((f) => SOURCE_FILE.test(f) && !/\.test\.[tj]sx?$/.test(f) && !/\.itest\.[tj]sx?$/.test(f));
+
+  for (const file of files) {
+    const rel = posix(file);
+    if (rel === "lib/auth/source-guards.ts") continue;
+    const raw = readFileSync(file, "utf8");
+    const code = blank(raw);
+
+    if (rel !== ACCOUNT_SERVER_FILE) {
+      if (/\baccountServerOps\s*\(/.test(code) && rel !== ACCOUNT_ACTION_FILE) problems.push(`${rel}: only ${ACCOUNT_ACTION_FILE} may call accountServerOps`);
+      if (/delete-account-server/.test(stripComments(raw)) && rel !== ACCOUNT_ACTION_FILE) problems.push(`${rel}: only ${ACCOUNT_ACTION_FILE} may import the account server-key module`);
+      if (/\.rpc\(\s*["'`]purge_user_data["'`]/.test(stripComments(raw))) problems.push(`${rel}: purge_user_data may only be called from ${ACCOUNT_SERVER_FILE}`);
+      if (/\.auth\.admin\b|\badmin\.(?:deleteUser|signOut|getUserById|listUsers)\b/.test(code)) problems.push(`${rel}: the auth service's admin interface may only be used from ${ACCOUNT_SERVER_FILE}`);
+      if (rel.startsWith("lib/account/") && /service-role/.test(stripComments(raw))) problems.push(`${rel}: only ${ACCOUNT_SERVER_FILE} in lib/account/ may use the server key`);
+    } else if (!/^\s*(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/\s*)*import\s+["']server-only["']/.test(raw)) {
+      problems.push(`${rel}: must start with import "server-only"`);
+    }
+
+    if (rel === ACCOUNT_ACTION_FILE) {
+      if (!/\bconst\s+user\s*=\s*await\s+getAuthedUser\s*\(\s*\)/.test(code)) problems.push(`${rel}: the person must come from getAuthedUser() (const user = await getAuthedUser())`);
+      const calls = [...code.matchAll(/\baccountServerOps\s*\(/g)];
+      if (calls.length !== 1) problems.push(`${rel}: accountServerOps must be called exactly once (found ${calls.length})`);
+      for (const m of calls) {
+        const open = m.index! + m[0].length - 1;
+        const arg = code.slice(open + 1, matchClose(code, open)).trim();
+        if (arg !== "user.id") problems.push(`${rel}: accountServerOps must be given exactly user.id (the session's own id), found "${arg}"`);
+      }
+      const fn = exportedFunctionParams(code, "deleteMyAccount");
+      if (fn === null) problems.push(`${rel}: deleteMyAccount not found`);
+      else {
+        const names = fn.split(",").map((p) => p.trim().split(/[:=\s]/)[0]).filter(Boolean);
+        const extra = names.filter((n) => n !== "_prev" && n !== "form");
+        if (extra.length > 0) problems.push(`${rel}: deleteMyAccount must take only the form state and the form (found ${extra.join(", ")}): no parameter may carry an id`);
+      }
+    }
+  }
+  return problems;
+}
+
+/** The source with its comments removed (strings kept). */
+function stripComments(raw: string): string {
+  return raw.replace(/\/\*[\s\S]*?\*\/|(^|[^:])\/\/[^\n]*/g, "$1");
+}
+
+function exportedFunctionParams(code: string, name: string): string | null {
+  const m = new RegExp(`export\\s+async\\s+function\\s+${name}\\s*\\(`).exec(code);
+  if (!m) return null;
+  const open = m.index + m[0].length - 1;
+  return code.slice(open + 1, matchClose(code, open));
+}

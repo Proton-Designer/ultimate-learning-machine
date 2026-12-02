@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOwnedStoragePath } from "./ingestion/storage-path";
+import { removeReaderObjects } from "@/lib/reader/server/objects";
 
 /**
  * Rename and delete a book, for the library screens. Plain functions over the caller's OWN client (row security applies),
@@ -89,6 +90,14 @@ export async function deleteBookCore(
     if (error) throw error;
     const result = (data ?? {}) as { hard_deleted?: boolean; storage_path?: string | null };
     const hardDeleted = result.hard_deleted === true;
+    if (hardDeleted) {
+      // The reader's own files (its document and source copy). Only on a real delete: a hidden book can come back. Best-effort.
+      try {
+        await removeReaderObjects(db, userId, bookId);
+      } catch (err) {
+        console.error("[book-admin] could not remove the reader files of a deleted book", err instanceof Error ? err.message : err);
+      }
+    }
     if (hardDeleted && result.storage_path) {
       if (isOwnedStoragePath(userId, result.storage_path)) {
         await db.storage.from(BOOKS_BUCKET).remove([result.storage_path]);

@@ -75,12 +75,35 @@ describe("renameBookCore", () => {
 });
 
 function deleteClient(rpc: { data: unknown; error: unknown }) {
-  const remove = vi.fn(async () => ({ error: null }));
-  const client = { rpc: vi.fn(async () => rpc), storage: { from: vi.fn(() => ({ remove })) } } as never;
-  return { client, remove };
+  const remove = vi.fn(async (_paths: string[]) => ({ error: null }));
+  const list = vi.fn(async (_folder: string, _opts?: unknown) => ({ data: [] as { name: string }[], error: null as { message: string } | null }));
+  const client = { rpc: vi.fn(async () => rpc), storage: { from: vi.fn(() => ({ remove, list })) } } as never;
+  return { client, remove, list };
 }
 
 describe("deleteBookCore", () => {
+  it("a real delete also removes the reader's own files (its folder), and only that folder", async () => {
+    const { client, remove, list } = deleteClient({ data: { hard_deleted: true, storage_path: null }, error: null });
+    list.mockResolvedValueOnce({ data: [{ name: "reader-v1.json" }, { name: "source.epub" }], error: null });
+    expect(await deleteBookCore(client, OWNER, BOOK)).toEqual({ ok: true, hardDeleted: true });
+    expect(list).toHaveBeenCalledWith(`${OWNER}/${BOOK}`, { limit: 100 });
+    expect(remove).toHaveBeenCalledWith([`${OWNER}/${BOOK}/reader-v1.json`, `${OWNER}/${BOOK}/source.epub`]);
+  });
+
+  it("a hidden book (it has history) keeps its reader files, so a restored book still opens", async () => {
+    const { client, remove, list } = deleteClient({ data: { hard_deleted: false, storage_path: `${OWNER}/book.pdf` }, error: null });
+    expect(await deleteBookCore(client, OWNER, BOOK)).toEqual({ ok: true, hardDeleted: false });
+    expect(list).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("a failure to clear the reader files never fails the delete (the book is already gone)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { client, list } = deleteClient({ data: { hard_deleted: true, storage_path: null }, error: null });
+    list.mockRejectedValueOnce(new Error("storage down"));
+    expect(await deleteBookCore(client, OWNER, BOOK)).toEqual({ ok: true, hardDeleted: true });
+  });
+
   it("a real delete removes the original file when it is inside the owner's folder", async () => {
     const { client, remove } = deleteClient({ data: { hard_deleted: true, storage_path: `${OWNER}/book.pdf` }, error: null });
     expect(await deleteBookCore(client, OWNER, BOOK)).toEqual({ ok: true, hardDeleted: true });

@@ -64,7 +64,21 @@ function argsFor(name: string): unknown[] {
     case "revealLessonContext":
     case "fetchCurrentCardState":
     case "finishSession":
+    case "prepareReaderDoc":
+    case "cancelReaderImport":
+    case "getReaderBootstrap":
+    case "deleteHighlight":
+    case "listHighlights":
       return [ID];
+    case "confirmReaderImport":
+      return [ID, { title: "x" }];
+    case "createReaderImport":
+      return [{ kind: "paste" }];
+    case "saveReaderPosition":
+    case "createHighlight":
+    case "recordReaderSession":
+    case "updateReaderSettings":
+      return [{ bookId: ID }];
     case "prepareBookUpload":
       return ["t", "", "standard", 100, "a.pdf"];
     case "finalizeBookUpload":
@@ -101,6 +115,12 @@ function argsFor(name: string): unknown[] {
     }
     case "saveReviewSettings":
       return [{}];
+    case "deleteMyAccount": {
+      const form = new FormData();
+      form.set("password", "pw-12345678");
+      form.set("confirmation", "DELETE MY ACCOUNT");
+      return [{}, form];
+    }
     case "updatePassword": {
       const form = new FormData();
       form.set("password", "longenoughpassword");
@@ -132,6 +152,7 @@ describe("signed out: every private page and server action refuses and touches n
     const mods: Record<string, () => Promise<Record<string, unknown>>> = {
       "app/(app)/actions.ts": () => import("@/app/(app)/actions"),
       "app/(app)/library/book-actions.ts": () => import("@/app/(app)/library/book-actions"),
+      "app/(app)/personal/reader-actions.ts": () => import("@/app/(app)/personal/reader-actions"),
       "app/(app)/personal/self-mastery-actions.ts": () => import("@/app/(app)/personal/self-mastery-actions"),
       "app/(app)/personal/self-mastery-session-actions.ts": () => import("@/app/(app)/personal/self-mastery-session-actions"),
       "app/(app)/personal/teach-back-actions.ts": () => import("@/app/(app)/personal/teach-back-actions"),
@@ -140,6 +161,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/library/search-actions.ts": () => import("@/app/(app)/library/search-actions"),
       "app/(app)/settings/api-key-actions.ts": () => import("@/app/(app)/settings/api-key-actions"),
       "app/(app)/settings/review-settings-actions.ts": () => import("@/app/(app)/settings/review-settings-actions"),
+      "app/(app)/settings/account-actions.ts": () => import("@/app/(app)/settings/account-actions"),
     };
 
     // A new "use server" file must be added to this test, so it cannot ship without being checked here.
