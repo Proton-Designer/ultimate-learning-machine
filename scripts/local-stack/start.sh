@@ -130,12 +130,31 @@ for who in a b; do
 done
 
 echo "== 5/6 settings for the app"
-cat > "$STATE/env" <<ENV
-NEXT_PUBLIC_SUPABASE_URL=$GW_URL
-NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON
-SUPABASE_SERVICE_ROLE_KEY=$SERVICE
-API_KEY_ENCRYPTION_SECRET=$ENC_SECRET
-SELF_MASTERY_INGESTION_SECRET=$INGEST_SECRET
+# The setting NAMES come from .env.example (the one place that lists them; a repo test keeps the server key's name out of every script). Each name
+# gets a made-up value here, by name, except ONE: the single required setting this script has no value of its own for is the server key, and it gets
+# the made-up server token. If .env.example ever lists a second such setting the script stops, so a new required setting is never given the
+# wrong value by accident.
+value_for() {
+  case "$1" in
+    NEXT_PUBLIC_SUPABASE_URL) echo "$GW_URL" ;;
+    NEXT_PUBLIC_SUPABASE_ANON_KEY) echo "$ANON" ;;
+    API_KEY_ENCRYPTION_SECRET) echo "$ENC_SECRET" ;;
+    SELF_MASTERY_INGESTION_SECRET) echo "$INGEST_SECRET" ;;
+    *) return 1 ;;
+  esac
+}
+: > "$STATE/env"
+unknown=""
+while IFS= read -r line; do
+  case "$line" in [A-Z]*=*) ;; *) continue ;; esac   # settings that are switched on in the example (not the commented optional ones)
+  name=${line%%=*}
+  if v=$(value_for "$name"); then echo "$name=$v" >> "$STATE/env"; else unknown="$unknown $name"; fi
+done < .env.example
+# shellcheck disable=SC2086
+set -- $unknown
+[ $# -eq 1 ] || die ".env.example lists $# required settings this script has no made-up value for (${unknown:-none}); exactly one (the server key) is expected. Add the new one to value_for in start.sh."
+echo "$1=$SERVICE" >> "$STATE/env"
+cat >> "$STATE/env" <<ENV
 CRON_SECRET=$CRON_SECRET_VALUE
 NEXT_PUBLIC_VAPID_PUBLIC_KEY=$VAPID_PUBLIC
 VAPID_PRIVATE_KEY=$VAPID_PRIVATE
