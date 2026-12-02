@@ -872,6 +872,12 @@ begin
   execute c;
   select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
   if after_n <= before_n then raise exception 'due-card timer did not post with both secrets and a device'; end if;
+  -- (e) the cron secret and a device but no app address: nothing posted (and no error)
+  delete from vault.secrets where name = 'app_url';
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into before_n;
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <> before_n then raise exception 'due-card timer posted without the app address'; end if;
   delete from vault.secrets where name in ('app_url', 'cron_secret');
   delete from public.push_subscriptions where endpoint = 'https://push.example.net/timer-test';
 end $$;
