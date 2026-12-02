@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+const MIME_BY_EXT: Record<string, string> = { pdf: "application/pdf", epub: "application/epub+zip", txt: "text/plain", md: "text/markdown" };
+
 /**
  * Scanned (image-only) PDFs: detectScannedPdf existed but nothing called it, so a book with no text layer ran every
  * stage and failed hours later with "couldn't find teachable lessons". The chunking stage (the first stage with the
@@ -45,7 +47,16 @@ function makeSupabase() {
         tablesTouched.push(table);
         return chain(table);
       },
-      storage: { from: () => ({ download: async () => ({ data: new Blob([storedFile.bytes as BlobPart]), error: null }) }) },
+      storage: {
+        from: () => ({
+          download: async () => ({ data: new Blob([storedFile.bytes as BlobPart]), error: null }),
+          // Storage's own metadata for the stored object (the chunking stage reads it before downloading)
+          list: async () => ({
+            data: [{ name: storedFile.path.slice(storedFile.path.lastIndexOf("/") + 1), metadata: { size: storedFile.bytes.length, mimetype: MIME_BY_EXT[storedFile.path.split(".").pop() ?? ""] ?? "application/pdf" } }],
+            error: null,
+          }),
+        }),
+      },
     },
   };
 }

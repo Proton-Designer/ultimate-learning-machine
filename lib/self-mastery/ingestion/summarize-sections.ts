@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LlmProvider } from "./llm/types";
 
 /**
- * L9/R6's orchestration half — reads `book_sections`/`source_chunks`
+ * the orchestration half — reads `book_sections`/`source_chunks`
  * (however they got there; this function doesn't care whether section
  * extraction ran today or a year ago), calls the provider ONCE PER SECTION,
  * never once per whole book (the owner's own words: "split it into

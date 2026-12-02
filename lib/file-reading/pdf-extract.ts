@@ -1,11 +1,7 @@
 /**
- * PDF text extraction (A5 item 7a). Ported from ULM's apps/worker/src/pdf.ts
- * — unblocks the `chunking` stage handler, the first thing item 7 needs
- * that this repo genuinely didn't have before. `unpdf` chosen by ULM for
- * running across serverless/edge runtimes without native bindings, which is
- * exactly this repo's own Vercel constraint; zero transitive dependencies
- * (checked via `npm view unpdf dependencies` before installing, not
- * assumed) and 0 vulnerabilities on install.
+ * PDF text extraction, used by the `chunking` stage and by the reader's import. `unpdf` was chosen for running across
+ * serverless/edge runtimes without native bindings (the hosting constraint of this app); zero transitive dependencies and
+ * 0 vulnerabilities on install.
  */
 import { getDocumentProxy, extractText } from "unpdf";
 import type { ExtractedPage, OutlineEntry } from "./types";

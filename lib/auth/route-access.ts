@@ -15,8 +15,18 @@ export const PUBLIC_PAGES: readonly string[] = ["/", "/login", "/signup", "/forg
  */
 export const SIGNED_OUT_ONLY_PAGES: readonly string[] = ["/login", "/signup", "/forgot-password"];
 
-/** Route handlers that must work without a session because they CREATE it (the emailed-link landing). */
-export const PUBLIC_ROUTE_HANDLERS: readonly string[] = ["/auth/confirm"];
+/**
+ * Route handlers the proxy lets through WITHOUT a session. Exact paths only (a longer path under one of them is private again).
+ * Each one needs its own wall, and the source guard (lib/auth/source-guards.ts) insists on it:
+ *   - SESSION_CREATING_ROUTES: the emailed-link landing, which is what creates the session.
+ *   - SECRET_GUARDED_ROUTES: machine callers with no person to sign in (the database timer). Every method of the handler must call the
+ *     named check FIRST and return its refusal; the check compares a shared secret and refuses everything while the secret is unset.
+ */
+export const SESSION_CREATING_ROUTES: readonly string[] = ["/auth/confirm"];
+export const SECRET_GUARDED_ROUTES: Readonly<Record<string, RegExp>> = {
+  "/api/self-mastery/ingestion/step": /\brequireIngestionSecret\s*\(/,
+};
+export const PUBLIC_ROUTE_HANDLERS: readonly string[] = [...SESSION_CREATING_ROUTES, ...Object.keys(SECRET_GUARDED_ROUTES)];
 
 /** Where a signed-in person lands by default. */
 export const HOME_PATH = "/home";

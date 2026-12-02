@@ -9,10 +9,12 @@ import {
   findAccountDeletionProblems,
   findServiceRoleImports,
   findUseServerOutsideApp,
+  SERVICE_ROLE_ROUTE_FILES,
   hasInlineUseServer,
   isPageFile,
   isRouteFile,
 } from "../source-guards";
+import { SECRET_GUARDED_ROUTES } from "../route-access";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const APP = path.join(ROOT, "app");
@@ -23,7 +25,7 @@ describe("the real app folder", () => {
   });
 
   it("never imports the RLS-bypassing client from a page, layout, route handler or component", () => {
-    expect(findServiceRoleImports([APP, path.join(ROOT, "components")]).map((f) => path.relative(ROOT, f))).toEqual([]);
+    expect(findServiceRoleImports([APP, path.join(ROOT, "components")], SERVICE_ROLE_ROUTE_FILES).map((f) => path.relative(ROOT, f))).toEqual([]);
   });
 });
 
@@ -276,6 +278,13 @@ export default function H() { return null; }
   });
 });
 
+describe("the files allowed to use the RLS-bypassing client come from the secret-guarded route list", () => {
+  it("is exactly the route file of each secret-guarded path, and nothing else", () => {
+    expect(SERVICE_ROLE_ROUTE_FILES).toEqual(["app/api/self-mastery/ingestion/step/route.ts"]);
+    expect(SERVICE_ROLE_ROUTE_FILES).toEqual(Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`));
+  });
+});
+
 describe("the scanner", () => {
   it("blanks comments and strings but keeps code and line breaks", () => {
     const out = blank(`const a = "x // y"; // tail\n/* c\nd */ run();`);
@@ -333,5 +342,73 @@ describe("startsWithUseServer", () => {
     expect(startsWithUseServer(`// header\n/* more */\n'use server'\nexport async function a() {}`)).toBe(true);
     expect(startsWithUseServer(`// "use server" is mentioned here only\nexport const a = 1;`)).toBe(false);
     expect(startsWithUseServer(`/* "use server" */ export const a = 1;`)).toBe(false);
+  });
+});
+
+describe("public machine routes (the processing route): its own secret check, first, every method", () => {
+  const STEP = "api/self-mastery/ingestion/step/route.ts";
+  const GOOD = `import { NextResponse } from "next/server";
+import { requireIngestionSecret } from "@/lib/self-mastery/ingestion/route-secret";
+export async function POST(request: Request) {
+  const denied = requireIngestionSecret(request);
+  if (denied) return denied;
+  return NextResponse.json({ ok: true });
+}
+`;
+
+  it("passes the handler that checks the secret first and returns the refusal", () => {
+    expect(problemsOf({ [STEP]: GOOD })).toEqual([]);
+  });
+
+  it("catches a handler with no secret check at all", () => {
+    const p = problemsOf({ [STEP]: `export async function POST(request: Request) { return Response.json({ ok: true }); }\n` });
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatch(/POST on \/api\/self-mastery\/ingestion\/step must call its secret check itself/);
+  });
+
+  it("catches a check that is only in a comment or a string", () => {
+    const p = problemsOf({ [STEP]: `export async function POST(request: Request) {\n  // requireIngestionSecret(request)\n  const note = "requireIngestionSecret(request)";\n  return Response.json({ ok: note });\n}\n` });
+    expect(p[0]).toMatch(/must call its secret check itself/);
+  });
+
+  it("catches a handler that opens a database client or awaits BEFORE the check", () => {
+    const early = problemsOf({
+      [STEP]: `import { requireIngestionSecret } from "x";\nexport async function POST(request: Request) {\n  const supabase = createServiceRoleClient();\n  const denied = requireIngestionSecret(request);\n  if (denied) return denied;\n  return Response.json({});\n}\n`,
+    });
+    expect(early[0]).toMatch(/must run its secret check FIRST/);
+    const awaited = problemsOf({
+      [STEP]: `export async function POST(request: Request) {\n  await somethingSlow();\n  const denied = requireIngestionSecret(request);\n  if (denied) return denied;\n  return Response.json({});\n}\n`,
+    });
+    expect(awaited[0]).toMatch(/must run its secret check FIRST/);
+  });
+
+  it("catches a handler that calls the check but drops its answer", () => {
+    const p = problemsOf({ [STEP]: `export async function POST(request: Request) {\n  requireIngestionSecret(request);\n  return Response.json({});\n}\n` });
+    expect(p[0]).toMatch(/must return the refusal/);
+  });
+
+  it("judges EVERY method on its own: an unchecked GET next to a checked POST is caught", () => {
+    const p = problemsOf({ [STEP]: GOOD + `export async function GET() { return Response.json({ leak: 1 }); }\n` });
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatch(/GET on \/api\/self-mastery\/ingestion\/step must call its secret check itself/);
+  });
+
+  it("catches a re-export that hides the handlers", () => {
+    const p = problemsOf({ [STEP]: `export { POST } from "./elsewhere";\n` });
+    expect(p.join("\n")).toMatch(/re-exports hide the handlers/);
+  });
+
+  it("does not exempt a lookalike path: a route under the step path needs a session like any private route", () => {
+    const p = problemsOf({ "api/self-mastery/ingestion/step/extra/route.ts": GOOD });
+    expect(p[0]).toMatch(/must call requireUser\(\) or getAuthedUser\(\) itself/);
+  });
+
+  it("allows the service-role client only in the named secret-guarded route file, and still catches it anywhere else", () => {
+    const dir = plant({
+      [STEP]: `import { createServiceRoleClient } from "@/lib/supabase/service-role";\n`,
+      "(app)/home/page.tsx": `import { createServiceRoleClient } from "@/lib/supabase/service-role";\n`,
+    });
+    const found = findServiceRoleImports([dir], ["api/self-mastery/ingestion/step/route.ts"]).map((f) => path.relative(dir, f));
+    expect(found).toEqual(["(app)/home/page.tsx"]);
   });
 });

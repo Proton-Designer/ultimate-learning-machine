@@ -1,5 +1,5 @@
 /**
- * The dev-only local provider (R22 / boss-handoff `08-DEV-PROVIDER-SCOPE.md`).
+ * The dev-only local provider.
  * A localhost shim (`scripts/dev-provider-shim.mjs`), backed by a headless
  * `claude -p` with ALL tools disabled (`--tools ""`), speaking the OpenAI
  * chat-completions wire — so ingestion can be exercised end to end before a
@@ -8,7 +8,7 @@
  *
  * DELIBERATELY NOT IN `PROVIDERS` (./providers.ts), and never will be:
  * `user_api_keys.provider` is `check (provider in ('deepseek'))` and must
- * stay that way (R22) — a user must never be able to NAME this provider from
+ * stay that way — a user must never be able to NAME this provider from
  * the BYO-key UI. Keeping it structurally outside `ProviderId` means there is
  * nothing in that table's type or the resolve-key code path that could ever
  * select it, rather than a selectable entry someone has to remember to guard.

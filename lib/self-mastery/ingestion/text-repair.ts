@@ -89,7 +89,7 @@ function stripRunningHeadersFooters(pages: ExtractedPage[]): ExtractedPage[] {
 }
 
 /**
- * ULM L6 §3 finding: Postgres rejects a NUL byte (U+0000) in a `text` column
+ * Postgres rejects a NUL byte (U+0000) in a `text` column
  * outright (`22P05, "unsupported Unicode escape sequence"`) — a hard
  * data-type limitation, not a validation choice. A hostile or corrupted PDF
  * whose extracted text contains a NUL byte (plausible for scanned/garbled

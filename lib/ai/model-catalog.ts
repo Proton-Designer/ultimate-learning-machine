@@ -1,8 +1,8 @@
 /**
  * Multi-provider AI catalog. Every model ID and price below was fetched from that
- * provider's own official docs on 2026-09-14 — never carried over from
- * training-time memory (model IDs go stale within months, and a wrong model
- * string is a 400 for every user who picks it). Source URL and fetch date are recorded
+ * provider's own official docs on 2026-09-14, never carried over from
+ * training-time memory (a model string from memory goes stale within months, and a wrong one is a 400
+ * for every user who picks it). Source URL and fetch date are recorded
  * next to every entry so staleness is auditable later, same discipline
  * `lib/ai/pricing.ts`'s DeepSeek table already established.
  *
@@ -13,7 +13,7 @@
  * file to stay perfectly current. This file is the best-evidence starting
  * point; the live test call is the actual guarantee.
  *
- * TWO ENTRIES CARRY A KNOWN RISK, flagged by the Lead, recorded here so it
+ * TWO ENTRIES CARRY A KNOWN RISK, recorded here so it
  * isn't rediscovered as a mystery:
  * - Gemini flagship: `gemini-2.5-pro` was chosen over the newer
  *   `gemini-3.1-pro-preview` specifically because 2.5-pro is GA and 3.1 is

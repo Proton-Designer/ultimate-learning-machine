@@ -1,8 +1,8 @@
 /**
  * The provider registry. One entry per service a user can supply a key for.
  *
- * MULTI-PROVIDER (Phase 1, 2026-09-14, Ayman's request): DeepSeek was the
- * only provider through 2026-09-13 ("adding a second provider later is a
+ * MULTI-PROVIDER: DeepSeek was the
+ * first provider (the design was: "adding a second provider later is a
  * table entry plus a base URL, not a new SDK" -- still true for the three
  * OpenAI-wire-compatible additions below; Claude and Gemini are NOT
  * wire-compatible and need their own SDK-backed adapters, see
@@ -37,7 +37,7 @@ export const PROVIDERS = {
     label: "DeepSeek",
     baseUrl: "https://api.deepseek.com",
     wireProtocol: "openai-compatible" as WireProtocol,
-    // CORRECTED 2026-09-13 (E1, LLM gateway build). The previous comment here
+    // CORRECTED 2026-09-13. The previous comment here
     // claimed "deepseek-v4-flash" was "A LISTED name, not a bet on an alias" --
     // that was false. Fetched DeepSeek's live Models & Pricing page directly
     // (https://api-docs.deepseek.com/quick_start/pricing) while building the
@@ -65,7 +65,7 @@ export const PROVIDERS = {
     // answer feedback) is exactly that kind of call.
     defaultModel: "deepseek-flash",
     /**
-     * Model tiering (Phase 1 LLM gateway). `cheap` is the default for
+     * Model tiering . `cheap` is the default for
      * anything interactive or speculative (verifyKey, per-answer feedback) --
      * with a $1.98 total account balance at the time this was built,
      * tiering is the difference between the gateway working at all and
@@ -103,7 +103,7 @@ export const PROVIDERS = {
       cheap: MODEL_CATALOG.anthropic.budget.id,
       capable: MODEL_CATALOG.anthropic.flagship.id,
     },
-    // Opus 5 has thinking ON by default (the Lead's own note); adapters
+    // Opus 5 has thinking ON by default; adapters
     // translate the gateway's `effort` option to `output_config.effort`
     // rather than disabling thinking, which has documented failure modes
     // on this model family — see adapters/anthropic.ts.

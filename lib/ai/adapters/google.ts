@@ -6,8 +6,8 @@ import type { UsageTokens } from "../pricing";
 import { planReasoning, type ReasoningEffort } from "../reasoning";
 
 /**
- * Gemini, via the official `@google/genai` SDK (v2.22.0, pinned) — the
- * Lead's required package. Every field/param name here was checked against
+ * Gemini, via the official `@google/genai` SDK (v2.22.0, pinned), the
+ * required package. Every field/param name here was checked against
  * the installed SDK's own bundled types
  * (node_modules/@google/genai/dist/genai.d.ts) before being used, same
  * discipline as openai-sdk.ts/anthropic.ts.
@@ -146,7 +146,7 @@ export async function googleChat(
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const httpOptions: GoogleHttpOptions = {
     timeout: timeoutMs,
-    // Requirement #1 (the Lead) -- see this file's own header.
+    // Requirement #1 -- see this file's own header.
     retryOptions: { attempts: 1 },
   };
   const client = new GoogleGenAI({ apiKey, httpOptions });

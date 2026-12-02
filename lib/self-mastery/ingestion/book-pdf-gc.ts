@@ -1,5 +1,5 @@
 /**
- * BRIEF-pdf-gc.md: delete a book's uploaded PDF once ingestion has
+ * Delete a book's uploaded PDF once ingestion has
  * genuinely finished with it. Storage cost is real -- ~50MB/book against a
  * 1GB free-tier ceiling is ~20 books across every user -- and the file is a
  * TRANSIENT INPUT, not durable data: only `chunkingStage` (worker-stages.ts)
@@ -47,8 +47,7 @@ import type { Database } from "@/lib/supabase/database.types";
 const BOOKS_BUCKET = "books";
 
 /**
- * Flag-controlled, not hardcoded: default ON (matches Ayman's approval to
- * ship this now), but a single env var flip disables it with no migration
+ * Flag-controlled, not hardcoded: default ON, but a single env var flip disables it with no migration
  * and no redeploy of any changed logic -- the check is read fresh on every
  * call, not baked into a build. Set to the literal string "false" to
  * disable; any other value (including unset) leaves GC enabled.

@@ -6,7 +6,7 @@ import type { KeySource } from "./resolve-key";
 
 /**
  * sha256 hex digest. NEVER store or forward the raw prompt text itself --
- * see migration 156's own header. This exists as its own exported function
+ * see the schema's own header. This exists as its own exported function
  * (rather than inlined in `record()`) so a caller that wants to check "was
  * this exact prompt sent before" (e.g. a future cache-hit-rate report) can
  * compute the same hash without importing the whole usage-log module.

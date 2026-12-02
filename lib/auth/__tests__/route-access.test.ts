@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { classifyPath, isApiPath, isSignedOutOnly } from "../route-access";
 
 describe("classifyPath: private unless listed", () => {
-  it.each(["/", "/login", "/signup", "/forgot-password", "/auth/confirm"])("%s is public", (p) => {
+  it.each(["/", "/login", "/signup", "/forgot-password", "/auth/confirm", "/api/self-mastery/ingestion/step"])("%s is public", (p) => {
     expect(classifyPath(p)).toBe("public");
   });
 
@@ -12,7 +12,10 @@ describe("classifyPath: private unless listed", () => {
     "/library",
     "/api",
     "/api/anything",
-    "/api/self-mastery/ingestion/step",
+    "/api/self-mastery/ingestion/step/",
+    "/api/self-mastery/ingestion/step/extra",
+    "/api/self-mastery/ingestion",
+    "/API/self-mastery/ingestion/step",
     "/books/123",
   ])("%s is private", (p) => {
     expect(classifyPath(p)).toBe("private");

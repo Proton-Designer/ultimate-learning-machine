@@ -5,7 +5,7 @@ import { splitIntoSentences as splitTextIntoSentences } from "./sentences";
 const TARGET_CHUNK_TOKENS = 3000;
 const OVERLAP_TOKENS = 150;
 const CHARS_PER_TOKEN = 4;
-// ULM L6 §3 finding: "never split mid-sentence" has no ceiling for a
+// "never split mid-sentence" has no ceiling for a
 // degenerate "sentence" — live-verified a 188,889-character run with zero
 // terminators (malformed extraction: a table, an index, an OCR artefact)
 // produced a 47,223-token chunk, 15.7x target. Two concrete costs: the LLM

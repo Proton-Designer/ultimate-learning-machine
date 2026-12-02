@@ -1,16 +1,14 @@
 /**
- * ULM ADR-004: all LLM-shaped work sits behind this interface.
+ * All LLM-shaped work sits behind this interface.
  *
- * TWO implementations exist today, both ported below:
- *   - `OllamaProvider`     — local qwen2.5 (7B judgment / 3B mechanical), ULM's research path.
- *   - `HeuristicProvider`  — deterministic, keyless, NOT a stub; it must produce a
- *                            genuinely usable deck, since it is what runs without a worker.
+ * Providers that exist:
+ *   - `GatewayLlmProvider` (gateway-provider.ts): the real one, routed through the AI gateway on the person's OWN key.
+ *   - `OllamaProvider`     — local qwen2.5 (7B judgment / 3B mechanical), a research path.
+ *   - `HeuristicProvider`  — deterministic, keyless, NOT a stub; it must produce a genuinely usable deck on its own.
+ *   - `DevShimProvider`    — a dev-only provider behind a local shim (never selected in production).
  *
- * There is NO `AnthropicProvider`, in this port or in ULM. Nothing anywhere reads
- * ANTHROPIC_API_KEY. A provider against this interface, routed through the AI
- * gateway (BYO key / CollegeOS's gateway), is real implementation work, not a
- * config flip — see boss-handoff/00-START-HERE.md's "five things" for the
- * incident this note exists to prevent repeating.
+ * Nothing reads ANTHROPIC_API_KEY or any shared key: a provider against this interface is routed through the gateway with
+ * the person's own key, which is real implementation work, not a config flip.
  */
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -93,7 +91,7 @@ export interface EntailmentCheckInput {
  * see this, only meaning can). This is the final provenance check, run once
  * per surviving (post-merge) lesson, never per raw candidate.
  *
- * Stateless by design (confirmed with ow9rlnds, 2026-09-02, re: 109's new
+ * Stateless by design (confirmed with ow9rlnds, re: 109's new
  * `verifying_grounding` chunked stage): this function is a pure
  * (claim, quote) -> verdict leaf. Chunk position, retry count, and the
  * backfill-next-candidate loop on a non-SUPPORTS verdict are the future
@@ -108,9 +106,9 @@ export interface EntailmentCheckResult {
 }
 
 /**
- * L9/R6: "a summary of each section/chapter of the book/pdf... sent to the
+ * "a summary of each section/chapter of the book/pdf... sent to the
  * AI through MCP connection, not the full/entire book itself." DeepSeek is
- * the batch-summarization ENGINE (R6's own ruling — metered, high-volume,
+ * the batch-summarization ENGINE (by design: metered, high-volume,
  * not a chat-context call); this is the one method it implements for real.
  * `triageChunk`/`extractLessons`/etc. stay Ollama/Heuristic/DevShim's job —
  * GatewayLlmProvider throws "not implemented" for all of those, same
@@ -129,7 +127,7 @@ export interface SummarizeSectionResult {
 }
 
 /**
- * P2-14: batch-mode ingestion's combined-call variants of `extractLessons`/
+ * batch-mode ingestion's combined-call variants of `extractLessons`/
  * `generateCards` -- OPTIONAL on the interface, deliberately, because only a
  * provider with a real gateway-routed transport (`GatewayLlmProvider`) has
  * anything to gain from combining N passages/lessons into one call; the dev

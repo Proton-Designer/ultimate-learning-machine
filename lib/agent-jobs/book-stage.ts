@@ -13,7 +13,7 @@ import type { CandidateLesson, EntailmentCheckResult, GeneratedCard } from "@/li
 import { ApplyRejected } from "./apply-rejected";
 
 /**
- * One model call of book ingestion, done by the owner's agent (kind self_mastery.book_stage, migration 281). The three stages are
+ * One model call of book ingestion, done by the owner's agent (kind self_mastery.book_stage). The three stages are
  * extracting_lessons (one chunk), generating_cards (one lesson) and verifying_grounding (one lesson). This file is where an agent's result for ONE
  * such unit is validated with that stage's own parser and write-time gates (the same ones GatewayLlmProvider applies to a model's reply) and applied
  * through the same write functions the stage handlers use (stage-apply.ts), so what lands in the database is identical either way.

@@ -5,7 +5,7 @@ import type { ChatResult } from "./types";
 
 /**
  * OpenAI-wire chat adapter — DeepSeek's original client.ts implementation,
- * MOVED HERE VERBATIM (2026-09-14, multi-provider slice 3) so it's
+ * MOVED HERE VERBATIM (multi-provider) so it's
  * byte-for-byte diffable against its pre-move form: same function body,
  * same behavior, only the file and export name changed (was `chat()` in
  * client.ts, is `openAiCompatibleChat()` here). DeepSeek, OpenAI, Kimi/
@@ -14,7 +14,7 @@ import type { ChatResult } from "./types";
  * providers.ts.
  *
  * NOT BEHAVIORALLY IDENTICAL PAST THE WIRE SHAPE, two known gaps, both
- * DELIBERATE for this slice (not fixed here — see the Lead's own note that
+ * DELIBERATE for this slice (not fixed here — by design that
  * only DeepSeek is live-verified):
  *
  * 1. `thinking: {type:"disabled"|"enabled"}` is DeepSeek-specific wire
