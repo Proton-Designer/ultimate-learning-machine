@@ -17,12 +17,15 @@ function db(opts: { jobWriteError?: string; bookWrites?: BookWrite[] } = {}) {
   const from = (table: string) => {
     const rows = table === "books" ? books : jobs;
     let patch: Row | null = null;
+    let embedBooks = false;
+    let limit: number | null = null;
     const filters: ((r: Row) => boolean)[] = [];
     const c: Record<string, unknown> = {};
     c.update = (p: Row) => ((patch = p), c);
-    c.select = () => c;
+    // select("book_id, books!inner(status)"): an inner join on the job's book, filterable as eq("books.status", ...)
+    c.select = (cols?: string) => ((embedBooks = typeof cols === "string" && cols.includes("books!inner")), c);
     c.returns = () => c;
-    c.eq = (col: string, v: unknown) => (filters.push((r) => r[col] === v), c);
+    c.eq = (col: string, v: unknown) => (filters.push((r) => (col === "books.status" ? (r.books as { status?: unknown } | undefined)?.status : r[col]) === v), c);
     c.in = (col: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[col])), c);
     c.lt = (col: string, v: string) => (filters.push((r) => String(r[col]) < v), c);
     c.is = (col: string, v: unknown) => (filters.push((r) => (r[col] ?? null) === v), c);
@@ -33,9 +36,11 @@ function db(opts: { jobWriteError?: string; bookWrites?: BookWrite[] } = {}) {
     };
     c.or = () => c; // the stalled-job query: no job here is old enough to matter
     c.order = () => c;
-    c.limit = () => c;
+    c.limit = (n: number) => ((limit = n), c);
     c.then = (resolve: (v: unknown) => void, reject: (e: unknown) => void) => {
-      const hit = rows.filter((r) => filters.every((f) => f(r)));
+      const source = embedBooks ? rows.flatMap((r) => { const b = books.find((x) => x.id === r.book_id); return b ? [{ ...r, books: { status: b.status } }] : []; }) : rows;
+      const matched = source.filter((r) => filters.every((f) => f(r)));
+      const hit = limit === null ? matched : matched.slice(0, limit);
       if (!patch) return resolve({ data: hit, error: null });
       if (table === "ingestion_jobs") {
         log.push("job");
@@ -46,7 +51,7 @@ function db(opts: { jobWriteError?: string; bookWrites?: BookWrite[] } = {}) {
         if (what === "throw") return reject(new Error("the app stopped"));
         if (what === "error") return resolve({ data: null, error: { message: "database hiccup" } });
       }
-      hit.forEach((r) => Object.assign(r, patch));
+      hit.forEach((r) => Object.assign(rows.find((x) => x.id === r.id) ?? r, patch));
       resolve({ data: hit, error: null });
     };
     return c;

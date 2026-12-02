@@ -7,18 +7,23 @@ type Job = { id: string; book_id: string; stage: string; updated_at: string; lea
 
 function fake(books: Book[], jobs: Job[], afterRead?: (table: string, reads: Record<string, number>) => void) {
   const limits: number[] = [];
+  const unbounded: string[] = [];
   const reads: Record<string, number> = {};
   const from = (table: string) => {
     const rows = (table === "books" ? books : jobs) as Record<string, unknown>[];
-    let working = rows.slice();
+    const working = rows.slice();
+    let limit: number | null = null;
+    let embedBooks = false;
+    let usedIn = false;
     let patch: Record<string, unknown> | null = null;
     const filters: ((r: Record<string, unknown>) => boolean)[] = [];
     const c: Record<string, unknown> = {};
-    c.select = () => c;
+    // select("book_id, books!inner(status)"): an inner join on the job's book, filterable as eq("books.status", ...)
+    c.select = (cols?: string) => ((embedBooks = typeof cols === "string" && cols.includes("books!inner")), c);
     c.update = (p: Record<string, unknown>) => ((patch = p), c);
-    c.eq = (col: string, v: unknown) => (filters.push((r) => r[col] === v), c);
+    c.eq = (col: string, v: unknown) => (filters.push((r) => (col === "books.status" ? (r.books as { status?: string } | undefined)?.status : r[col]) === v), c);
     c.is = (col: string, v: unknown) => (filters.push((r) => (r[col] ?? null) === v), c);
-    c.in = (col: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[col])), c);
+    c.in = (col: string, vs: unknown[]) => (usedIn = true, filters.push((r) => vs.includes(r[col])), c);
     c.lt = (col: string, v: string) => (filters.push((r) => String(r[col]) < v), c);
     c.not = (col: string, _op: string, v: string) => {
       const set = v.replace(/[()]/g, "").split(",");
@@ -37,12 +42,16 @@ function fake(books: Book[], jobs: Job[], afterRead?: (table: string, reads: Rec
       return c;
     };
     c.order = () => c;
-    c.limit = (n: number) => (limits.push(n), (working = working.slice(0, n)), c);
+    c.limit = (n: number) => (limits.push(n), (limit = n), c);
     c.returns = () => c;
     c.then = (resolve: (v: unknown) => void) => {
-      const hit = working.filter((r) => filters.every((f) => f(r)));
+      // like the database: join, filter, then limit
+      const source = embedBooks ? working.flatMap((r) => { const b = books.find((x) => x.id === r.book_id); return b ? [{ ...r, books: { status: b.status } }] : []; }) : working;
+      const filtered = source.filter((r) => filters.every((f) => f(r)));
+      const hit = limit === null ? filtered : filtered.slice(0, limit);
+      if (!patch && limit === null && !usedIn) unbounded.push(table); // a read with neither a limit nor an id list
       if (patch) {
-        hit.forEach((r) => Object.assign(r, patch));
+        hit.forEach((r) => Object.assign(rows.find((x) => x.id === r.id) ?? r, patch));
         resolve({ data: hit, error: null });
       } else {
         resolve({ data: hit, error: null });
@@ -52,7 +61,7 @@ function fake(books: Book[], jobs: Job[], afterRead?: (table: string, reads: Rec
     };
     return c;
   };
-  return { supabase: { from } as never, limits };
+  return { supabase: { from } as never, limits, unbounded };
 }
 
 const NOW = new Date("2026-10-25T12:00:00Z");
@@ -126,10 +135,11 @@ describe("sweepStuckBooks", () => {
   });
 
   it("is bounded: every query is limited to SWEEP_LIMIT rows per poll", async () => {
-    const { supabase, limits } = fake([], []);
+    const { supabase, limits, unbounded } = fake([], []);
     await sweepStuckBooks(supabase, NOW);
     expect(limits.length).toBeGreaterThan(0);
     expect(limits.every((n) => n === SWEEP_LIMIT)).toBe(true);
+    expect(unbounded).toEqual([]); // and no read is left without a limit (the id-list lookups are bounded by their ids)
   });
 
   it("never throws: housekeeping must not break the poll", async () => {
@@ -191,12 +201,41 @@ describe("sweepStuckBooks: a processing book whose job is already failed (card 7
   it("does not overwrite a book that the step route failed with its own message in the meantime (the write is guarded by status processing)", async () => {
     const books: Book[] = [{ id: "b", status: "processing", created_at: ago(OLD) }];
     const jobs: Job[] = [{ id: "j", book_id: "b", stage: "failed", updated_at: ago(OLD) }];
-    // the step route's second write lands right after the repair step (the 2nd read of books) has read the failed job
+    // the step route's second write lands right after the repair step has read the failed job (the 3rd read of jobs: no-job check, stalled jobs, then failed jobs)
     const { supabase } = fake(books, jobs, (table, reads) => {
-      if (table === "ingestion_jobs" && (reads.books ?? 0) >= 2) Object.assign(books[0]!, { status: "failed", error_message: "the specific message" });
+      if (table === "ingestion_jobs" && reads.ingestion_jobs === 3) Object.assign(books[0]!, { status: "failed", error_message: "the specific message" });
     });
     expect((await sweepStuckBooks(supabase, NOW)).repairedFailedJob).toBe(0); // the guarded write changed nothing, so nothing is counted
     expect(books[0]).toMatchObject({ status: "failed", error_message: "the specific message" });
+  });
+
+  it("finds a stuck book behind 30 older healthy ones: only failed jobs are looked at, so healthy books cannot fill the list", async () => {
+    const books: Book[] = [];
+    const jobs: Job[] = [];
+    for (let i = 0; i < 30; i++) {
+      books.push({ id: `healthy-${i}`, status: "processing", created_at: ago(OLD + (30 - i) * 1000) }); // all OLDER than the stuck one
+      jobs.push({ id: `hj-${i}`, book_id: `healthy-${i}`, stage: "generating_cards", updated_at: ago(30_000), leased_until: ago(-60_000) });
+    }
+    books.push({ id: "stuck", status: "processing", created_at: ago(OLD) });
+    jobs.push({ id: "sj", book_id: "stuck", stage: "failed", updated_at: ago(OLD) });
+    const { supabase } = fake(books, jobs);
+    expect((await sweepStuckBooks(supabase, NOW)).repairedFailedJob).toBe(1);
+    expect(books.find((b) => b.id === "stuck")!.status).toBe("failed");
+    expect(books.filter((b) => b.id.startsWith("healthy") && b.status === "processing")).toHaveLength(30);
+  });
+
+  it("finds a stuck book behind 30 older FAILED jobs whose books are already failed (history must not fill the list either)", async () => {
+    const books: Book[] = [];
+    const jobs: Job[] = [];
+    for (let i = 0; i < 30; i++) {
+      books.push({ id: `old-${i}`, status: "failed", created_at: ago(OLD + (30 - i) * 1000), error_message: "the real reason" });
+      jobs.push({ id: `oj-${i}`, book_id: `old-${i}`, stage: "failed", updated_at: ago(OLD + (30 - i) * 1000) });
+    }
+    books.push({ id: "stuck", status: "processing", created_at: ago(OLD) });
+    jobs.push({ id: "sj", book_id: "stuck", stage: "failed", updated_at: ago(OLD) });
+    const { supabase } = fake(books, jobs);
+    expect((await sweepStuckBooks(supabase, NOW)).repairedFailedJob).toBe(1);
+    expect(books.find((b) => b.id === "stuck")!.status).toBe("failed");
   });
 
   it("is idempotent", async () => {

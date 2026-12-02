@@ -81,32 +81,26 @@ export async function sweepStuckBooks(supabase: SupabaseClient, now: Date = new 
     }
 
     // 2b. books still 'processing' whose job is already 'failed' (a crash or an error between the two writes of failing a book).
+    //     Started from the FAILED JOBS with an inner join on their book (books!inner + the filter on books.status), so healthy long books can never
+    //     fill the list and hide a stuck one: only a failed job whose book is still processing is ever returned. The join runs in the database.
     const failedJobCutoff = new Date(now.getTime() - FAILED_JOB_GRACE_MS).toISOString();
-    const { data: processingNow } = await untypedFrom(supabase, "books")
-      .select("id")
-      .eq("status", "processing")
-      .lt("created_at", failedJobCutoff)
-      .order("created_at", { ascending: true })
+    const { data: failedJobs } = await untypedFrom(supabase, "ingestion_jobs")
+      .select("book_id, books!inner(status)")
+      .eq("stage", "failed")
+      .eq("books.status", "processing")
+      .lt("updated_at", failedJobCutoff)
+      .order("updated_at", { ascending: true })
       .limit(SWEEP_LIMIT)
-      .returns<{ id: string }[]>();
-    const processingNowIds = (processingNow ?? []).map((b) => b.id);
-    if (processingNowIds.length > 0) {
-      const { data: failedJobs } = await untypedFrom(supabase, "ingestion_jobs")
-        .select("book_id")
-        .in("book_id", processingNowIds)
-        .eq("stage", "failed")
-        .lt("updated_at", failedJobCutoff)
-        .returns<{ book_id: string }[]>();
-      for (const j of failedJobs ?? []) {
-        // select() after the update returns the rows it really changed, so a book the step route failed meanwhile is not counted.
-        const { data: changed, error } = await untypedFrom(supabase, "books")
-          .update({ status: "failed", error_message: FAILED_JOB_BOOK_MESSAGE })
-          .eq("id", j.book_id)
-          .eq("status", "processing")
-          .select("id")
-          .returns<{ id: string }[]>();
-        if (!error) result.repairedFailedJob += (changed ?? []).length;
-      }
+      .returns<{ book_id: string }[]>();
+    for (const j of failedJobs ?? []) {
+      // select() after the update returns the rows it really changed, so a book the step route failed meanwhile is not counted.
+      const { data: changed, error } = await untypedFrom(supabase, "books")
+        .update({ status: "failed", error_message: FAILED_JOB_BOOK_MESSAGE })
+        .eq("id", j.book_id)
+        .eq("status", "processing")
+        .select("id")
+        .returns<{ id: string }[]>();
+      if (!error) result.repairedFailedJob += (changed ?? []).length;
     }
 
     // 3. parked jobs with nothing left to wait for. A parked job is only ever released by a submitted result; if the agent's steps are all gone

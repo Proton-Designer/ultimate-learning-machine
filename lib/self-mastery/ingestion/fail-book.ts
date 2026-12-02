@@ -8,7 +8,7 @@ import { untypedFrom } from "@/lib/self-mastery/untyped-from";
  * Book first would leave a book showing "Failed" (with a "Try again" button) while its job is still live: the job could be claimed again,
  * finish, and flip the book to "ready" under the person, or a retry could reset a job that is mid-work. Job first can only leave the
  * opposite, harmless-to-repair state: a failed job whose book still says "processing". The cleanup (stuck-sweep.ts, "failed job, book
- * still processing") finds that state and fixes the book within a poll or two, so a crash between the two writes, or an error on the second,
+ * still processing") finds that state and fixes the book within about 10 minutes (the timer calls the app at least that often), so a crash between the two writes, or an error on the second,
  * no longer leaves the book on "Processing" forever.
  *
  * The second write is tried twice (a one-off database error is the common case). If both fail, the job is still failed and
