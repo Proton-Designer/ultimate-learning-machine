@@ -50,6 +50,12 @@ describe("POST /api/notifications/due", () => {
     expect((await POST(req("Bearer the-ingestion-secret-0987654321"))).status).toBe(401);
     expect(dispatch).not.toHaveBeenCalled();
   });
+  it("the timer secret is its own: with CRON_SECRET unset the book-processing secret is not accepted instead (503, nothing run)", async () => {
+    delete process.env.CRON_SECRET;
+    process.env.SELF_MASTERY_INGESTION_SECRET = "the-ingestion-secret-0987654321";
+    expect((await POST(req("Bearer the-ingestion-secret-0987654321"))).status).toBe(503);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
   it("secret not set: refuses EVERY call with 503, even one that sends something that looks right", async () => {
     delete process.env.CRON_SECRET;
     for (const h of [undefined, "Bearer ", "Bearer undefined", `Bearer ${SECRET}`]) expect((await POST(req(h))).status).toBe(503);

@@ -52,6 +52,14 @@ describe("saveSubscriptionCore", () => {
     expect(await saveSubscriptionCore(client, ME, sub("a.push.example.net", { p256dh: "C".repeat(87), auth: "d".repeat(22) }))).toEqual({ ok: true });
     expect(db.tables.push_subscriptions).toEqual([expect.objectContaining({ user_id: ME, p256dh: "C".repeat(87), auth_key: "d".repeat(22) })]);
   });
+  it("refreshing a device changes only the caller's row, even if another person's row somehow carries the same address", async () => {
+    const db = new FakeDb(); // no unique rule here on purpose
+    db.seed("push_subscriptions", [row(ME, "a.push.example.net"), row(OTHER, "a.push.example.net")]);
+    await saveSubscriptionCore(db as unknown as SupabaseClient, ME, sub("a.push.example.net", { p256dh: "C".repeat(87), auth: "d".repeat(22) }));
+    const theirs = db.tables.push_subscriptions.find((r) => r.user_id === OTHER);
+    expect(theirs).toMatchObject({ p256dh: KEY, auth_key: AUTH }); // untouched
+    expect(db.tables.push_subscriptions.find((r) => r.user_id === ME)).toMatchObject({ p256dh: "C".repeat(87) });
+  });
   it("an address that is already another person's row is refused and their row is untouched", async () => {
     const { db, client } = setup([row(OTHER, "a.push.example.net")]);
     const r = await saveSubscriptionCore(client, ME, sub("a.push.example.net", { p256dh: "C".repeat(87), auth: "d".repeat(22) }));
