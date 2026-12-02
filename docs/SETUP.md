@@ -55,15 +55,16 @@ The keys for the three Supabase settings are not made by you: copy them from the
 
 ## 4. The database files, in order
 
-Both files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as the `postgres` role, one after the other:
+The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as the `postgres` role, one after the other:
 
 1. `20261202000000_ulm_schema.sql`
 2. `20261202000100_key_check_limit.sql`
+3. `20261202000200_due_card_timer.sql` (**NEW, NOT applied to the real project yet**: it adds the timer for the "cards are due" notifications; see section 5)
 
-**Already applied to the real project: 20261202000000 and 20261202000100. Do not run them again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them for a new empty project (for example a practice one).
+**Already applied to the real project: 20261202000000 and 20261202000100 (not the third). Do not run those two again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
-## 5. The two timer secrets and the timer
+## 5. The timer secrets and the timers
 
 Books are processed by a timer inside the database. Every minute it calls the app at `<your app address>/api/self-mastery/ingestion/step` and proves who it is with a secret. The timer itself is created by the first database file. It reads two secrets from the database vault, **and the names must be exactly these**:
 
@@ -79,6 +80,16 @@ select vault.create_secret('<the ingestion secret>', 'self_mastery_ingestion_sec
 
 **What happens without them: nothing runs.** The timer quietly does nothing, no error is shown, and uploaded books wait forever. If the app's setting is missing the app answers the timer with "not configured" (503); if the two texts differ it answers 401; in both cases books also wait. A secret that already exists cannot be created a second time: change it on the Vault page of the dashboard instead.
 The app must be reachable from the internet at `app_url` for the timer to reach it.
+
+**The second timer ("cards are due" notifications) comes from the third database file, 20261202000200 (not applied to the real project yet).** Every 15 minutes it calls `<your app address>/api/notifications/due` and proves who it is with a third secret, in the vault under exactly this name:
+
+- `cron_secret`: **exactly the same text** as the app's `CRON_SECRET` setting. At least 32 characters, and **not the same** as `SELF_MASTERY_INGESTION_SECRET` or `API_KEY_ENCRYPTION_SECRET`. (`app_url` is the same one as above.)
+
+```
+select vault.create_secret('<the cron secret>', 'cron_secret');
+```
+
+**What happens without it: nothing runs.** The timer does nothing while `app_url` or `cron_secret` is missing, and also while nobody has turned notifications on. If the app's `CRON_SECRET` is missing the app answers "not configured" (503); if the two texts differ it answers 401. Notifications also need the three VAPID settings (section 2); without them Settings says notifications are not set up and nothing is sent.
 
 ## 6. Storage (the `books` bucket)
 
@@ -113,6 +124,7 @@ A content security policy is sent, but **only the three safe parts of it** (no f
 ## 10. How to undo
 
 - **Stop book processing:** `select cron.unschedule('ulm-ingestion-driver-every-1min');` (stops the timer), or delete the two vault secrets on the Vault page (the timer then does nothing). Turn it back on by creating the secrets again / running the timer part of the first file.
+- **Stop the "cards are due" notifications:** `select cron.unschedule('ulm-due-cards-every-15min');`, or delete the vault secret `cron_secret` (the timer then does nothing). People can also turn notifications off in Settings.
 - **Take the app down:** stop or delete it at the hosting service. The database and the files stay where they are.
 - **A bad setting:** put the old value back and restart. Remember that changing `API_KEY_ENCRYPTION_SECRET` makes stored AI keys unreadable; put the old one back to read them again.
 - **The database files have no undo file.** Before changing a database that has real data, take a backup (Supabase dashboard, Database, Backups). To go back, restore the backup. Do not try to undo by hand.
