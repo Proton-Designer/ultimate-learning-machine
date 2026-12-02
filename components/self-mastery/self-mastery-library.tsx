@@ -12,6 +12,8 @@ import { SessionEntryCard } from "./session/session-entry-card";
 import { TeachBackPanel } from "./teach-back-panel";
 import { SemanticSearchPanel } from "./semantic-search-panel";
 import { UploadBookDialog } from "@/components/upload/upload-book-dialog";
+import { CheckInList } from "@/components/promotions/verdict-card";
+import { getDueCheckIns } from "@/lib/promotions/read";
 import { getSelfMasteryLibrary } from "@/lib/self-mastery/get-library";
 import { INGESTION_UNAVAILABLE_MESSAGE, isIngestionAvailable } from "@/lib/self-mastery/ingestion-availability";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
@@ -43,6 +45,8 @@ export async function SelfMasteryLibrary() {
   const dueSummary = await getDueSummary();
   const now = new Date();
   const canAddBooks = await isIngestionAvailable();
+  // The check-ins that are due. A failed read must not take the library down: it only means no check-in card this time.
+  const checkIns = await getDueCheckIns().catch(() => []);
 
   return (
     <PageContainer>
@@ -60,6 +64,8 @@ export async function SelfMasteryLibrary() {
       )}
 
       <SessionEntryCard dueSummary={dueSummary} />
+
+      <CheckInList promotions={checkIns} />
 
       {books.length > 0 ? <SemanticSearchPanel /> : null}
 

@@ -8,6 +8,8 @@ import { LessonCard } from "./lesson-card";
 import { OpenOriginalLink } from "./open-original-link";
 import { RetryBookButton } from "./retry-book-button";
 import { getBookDetail } from "@/lib/self-mastery/get-book-detail";
+import { getActivePromotionsForLessons } from "@/lib/promotions/read";
+import type { PromotionOfLesson } from "@/lib/promotions/types";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
 import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
 import { AgentWorkCard } from "./agent-work-card";
@@ -20,6 +22,8 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
   if (!book) notFound();
 
   const now = new Date();
+  // What the person is already trying in this book (a failed read only means the "Try this" buttons are shown as if nothing is running).
+  const promotions: Record<string, PromotionOfLesson> = book.status === "ready" ? await getActivePromotionsForLessons(book.lessons.map((l) => l.id)).catch(() => ({})) : {};
 
   return (
     <PageContainer>
@@ -106,7 +110,7 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
           <div className="flex flex-col gap-4">
             {book.lessons.map((lesson) => (
               <div key={lesson.id}>
-                <LessonCard lesson={lesson} readerHref={null} />
+                <LessonCard lesson={lesson} readerHref={null} promotion={promotions[lesson.id] ?? null} />
               </div>
             ))}
           </div>

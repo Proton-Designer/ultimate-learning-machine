@@ -12,6 +12,9 @@ vi.mock("@/lib/self-mastery/ingestion-availability", () => ({
 vi.mock("@/components/upload/upload-book-dialog", () => ({
   UploadBookDialog: () => <button type="button" data-testid="add-book-trigger">Add a book</button>,
 }));
+const getDueCheckIns = vi.fn();
+vi.mock("@/lib/promotions/read", () => ({ getDueCheckIns: () => getDueCheckIns() }));
+vi.mock("@/app/(app)/personal/promotion-actions", () => ({ promoteLesson: vi.fn(), recordVerdict: vi.fn() }));
 vi.mock("@/lib/self-mastery/get-library", () => ({ getSelfMasteryLibrary: () => getLibrary() }));
 vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({ getDueSummary: () => getDueSummary() }));
 vi.mock("@/app/(app)/library/book-actions", () => ({ renameBook: vi.fn(), deleteBook: vi.fn() }));
@@ -38,6 +41,8 @@ beforeEach(() => {
   getDueSummary.mockReset();
   ingestionAvailable.mockReset();
   ingestionAvailable.mockResolvedValue(true);
+  getDueCheckIns.mockReset();
+  getDueCheckIns.mockResolvedValue([]);
 });
 
 describe("SelfMasteryLibrary", () => {
