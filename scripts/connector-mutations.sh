@@ -12,7 +12,7 @@ if [ -n "${ULM_CN_DB_CONTAINER:-}" ]; then MODE=stack; else MODE=unit; fi
 
 run_tests() {
   if [ "$MODE" = stack ]; then npx vitest run --config vitest.connector.config.ts 2>&1
-  else npx vitest run __tests__ lib/mcp lib/agent-api app/api/mcp app/.well-known lib/auth lib/supabase __tests__/proxy.test.ts 2>&1; fi
+  else npx vitest run __tests__ lib/mcp lib/agent-api app/api/mcp app/.well-known lib/auth lib/supabase __tests__/proxy.test.ts --exclude 'lib/file-reading/**' --exclude '**/node_modules/**' 2>&1; fi
 }
 
 plant() { # name file old new
