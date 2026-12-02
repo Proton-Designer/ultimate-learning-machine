@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/supabase/auth";
 import { encryptSecret, isKeyStorageConfigured, last4 } from "@/lib/ai/encryption";
 import { verifyKey } from "@/lib/ai/client";
 import { consumeKeyCheck } from "@/lib/ai/key-check-limit";
+import { alignAiPreferenceWithKeys } from "@/lib/ai/key-preference";
 import { redactKey } from "@/lib/ai/redact-key";
 import { isProviderId, validateKeyShape, PROVIDERS, type ProviderId, type ModelTier } from "@/lib/ai/providers";
 
@@ -122,6 +123,9 @@ export async function saveApiKey(form: FormData): Promise<KeyActionResult> {
   );
   if (error) return { ok: false, message: "Couldn't save that key. Try again." };
 
+  // First key for a provider other than the default: make that the provider the AI features use (see key-preference.ts).
+  await alignAiPreferenceWithKeys(supabase, userId);
+
   revalidatePath("/settings");
   revalidatePath("/library");
   return { ok: true, message: "Key saved and verified." };
@@ -137,6 +141,7 @@ export async function removeApiKey(provider: string): Promise<KeyActionResult> {
     .eq("user_id", userId)
     .eq("provider", provider);
   if (error) return { ok: false, message: "Couldn't remove that key. Try again." };
+  await alignAiPreferenceWithKeys(supabase, userId); // if the chosen provider just lost its key and another has one, use that
   revalidatePath("/settings");
   revalidatePath("/library");
   return { ok: true, message: "Key removed. The features it enabled are switched off." };

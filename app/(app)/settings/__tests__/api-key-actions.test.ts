@@ -33,6 +33,8 @@ vi.mock("@/lib/ai/client", () => ({
   },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+const alignMock = vi.fn(async (..._args: unknown[]) => {});
+vi.mock("@/lib/ai/key-preference", () => ({ alignAiPreferenceWithKeys: (...args: unknown[]) => alignMock(...args) }));
 
 let currentChain: Record<string, ReturnType<typeof vi.fn>>;
 const requireUserMock = vi.fn(async () => ({
@@ -319,5 +321,37 @@ describe("a saved key is never shown or logged", () => {
     expect((await saveApiKey("deepseek" as unknown as FormData)).ok).toBe(false);
     expect(verifyKeyMock).not.toHaveBeenCalled();
     expect(currentChain.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("the chosen AI provider follows the keys", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    callOrder.length = 0;
+    rpcMock.mockResolvedValue({ data: { allowed: true }, error: null });
+    process.env.API_KEY_ENCRYPTION_SECRET = SECRET;
+    currentChain = makeChain({ data: null, error: null });
+  });
+  afterEach(() => {
+    delete process.env.API_KEY_ENCRYPTION_SECRET;
+  });
+
+  it("a saved key lines the choice up with the keys (so a person with only an OpenAI key is not told to add a key)", async () => {
+    const { saveApiKey } = await import("../api-key-actions");
+    await saveApiKey(keyForm("openai", "sk-openai-the-users-own-key-12345"));
+    expect(alignMock).toHaveBeenCalledWith(expect.anything(), "user-1");
+  });
+
+  it("a removed key does too, but a refused or failed save does not", async () => {
+    const { saveApiKey, removeApiKey } = await import("../api-key-actions");
+    (currentChain as Record<string, unknown>).then = (resolve: (v: unknown) => void) => resolve({ error: null });
+    await removeApiKey("openai");
+    expect(alignMock).toHaveBeenCalledTimes(1);
+    alignMock.mockClear();
+    verifyKeyMock.mockResolvedValueOnce({ ok: false, message: "rejected" } as never);
+    await saveApiKey(keyForm("deepseek", USER_KEY));
+    rpcMock.mockResolvedValueOnce({ data: { allowed: false, retry_after_seconds: 5 }, error: null });
+    await saveApiKey(keyForm("deepseek", USER_KEY));
+    expect(alignMock).not.toHaveBeenCalled();
   });
 });
