@@ -1,6 +1,6 @@
 # ULM database
 
-Three files, applied in this order (each once, as the `postgres` role): `20261202000000_ulm_schema.sql` (the schema), `20261202000100_key_check_limit.sql` (the limit on AI key checks) and `20261202000200_due_card_timer.sql` (the every-15-minutes "cards are due" timer; written and tested here, NOT applied to any project yet; it does nothing until the vault has `app_url` and `cron_secret`, and while nobody has a notification device).
+Three files, applied in this order (each once, as the `postgres` role): `20261202000000_ulm_schema.sql` (the schema), `20261202000100_key_check_limit.sql` (the limit on AI key checks) and `20261202000200_due_card_timer.sql` (the every-15-minutes "cards are due" timer; written and tested here, NOT applied to any project yet; it does nothing until the vault has `app_url` and `cron_secret`, and while nobody has a notification device; the same file also holds the rule that a person can have at most 10 notification devices: a trigger on `push_subscriptions` that takes one lock per person, so two saves at the same moment cannot both pass it).
 
 `migrations/20261202000000_ulm_schema.sql` is the whole starting schema, for an EMPTY Supabase project (run once, as the `postgres` role). It was written from the final state of the database objects ULM uses in the app it is being extracted from, not by replaying that app's 200+ migrations.
 
