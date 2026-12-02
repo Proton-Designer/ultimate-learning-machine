@@ -64,7 +64,21 @@ function argsFor(name: string): unknown[] {
     case "revealLessonContext":
     case "fetchCurrentCardState":
     case "finishSession":
+    case "prepareReaderDoc":
+    case "cancelReaderImport":
+    case "getReaderBootstrap":
+    case "deleteHighlight":
+    case "listHighlights":
       return [ID];
+    case "confirmReaderImport":
+      return [ID, { title: "x" }];
+    case "createReaderImport":
+      return [{ kind: "paste" }];
+    case "saveReaderPosition":
+    case "createHighlight":
+    case "recordReaderSession":
+    case "updateReaderSettings":
+      return [{ bookId: ID }];
     case "prepareBookUpload":
       return ["t", "", "standard", 100, "a.pdf"];
     case "finalizeBookUpload":
@@ -104,6 +118,7 @@ describe("signed out: every private page and server action refuses and touches n
     const mods: Record<string, () => Promise<Record<string, unknown>>> = {
       "app/(app)/actions.ts": () => import("@/app/(app)/actions"),
       "app/(app)/library/book-actions.ts": () => import("@/app/(app)/library/book-actions"),
+      "app/(app)/personal/reader-actions.ts": () => import("@/app/(app)/personal/reader-actions"),
       "app/(app)/personal/self-mastery-actions.ts": () => import("@/app/(app)/personal/self-mastery-actions"),
       "app/(app)/personal/self-mastery-session-actions.ts": () => import("@/app/(app)/personal/self-mastery-session-actions"),
     };
