@@ -25,6 +25,7 @@ IMAGE=${ULM_PG_IMAGE:-supabase/postgres:17.6.1.066}
 JWT_SECRET="local-stack-jwt-secret-0123456789-abcdefghijklmnop"
 ENC_SECRET="local-stack-encryption-secret-0123456789-abcdefgh"
 INGEST_SECRET="local-stack-ingestion-secret-9876543210-zyxwvuts"
+CRON_SECRET_VALUE="local-stack-due-cards-secret-5555555555-qwertyuiop"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 command -v docker >/dev/null && docker info >/dev/null 2>&1 || die "Docker is not running."
@@ -33,8 +34,20 @@ for p in "$APP_PORT" "$GW_PORT" "$AUTH_PORT" "$REST_PORT" "$SMTP_PORT"; do
 done
 docker ps -a --format '{{.Names}}' | grep -qxE "$DB|$AUTH|$REST" && die "containers named $DB / $AUTH / $REST already exist: run scripts/local-stack/stop.sh first"
 [ -d node_modules ] || die "node_modules is missing: run npm ci first"
+# every package the app lists must be installed (a merge can add one, for example web-push for notifications): otherwise pages answer 500
+missing=$(node -e 'const p=require("./package.json");const fs=require("fs");console.log(Object.keys({...p.dependencies,...p.devDependencies}).filter(n=>!fs.existsSync("node_modules/"+n)).join(" "))')
+[ -z "$missing" ] || die "node_modules is out of date, missing: $missing. Run npm ci first."
+# next dev loads .env, .env.local, .env.development ... from the app folder. A real key in one of them would reach the app on this stack, so the
+# stack refuses to start while any such file exists (only .env.example, which holds no values, is allowed). Move the file away, then start.
+for f in .env .env.*; do
+  [ -e "$f" ] || continue
+  [ "$f" = ".env.example" ] && continue
+  die "the file $f exists in this folder: next dev would load it, and it may hold real keys. Move it out of the folder (not deleted, just moved), then run this again. Nothing was started."
+done
 mkdir -p "$STATE"
 : > "$STATE/outgoing.log"; : > "$STATE/ai-calls.log"
+# The guard that keeps every outgoing call on this machine must work BEFORE anything starts.
+node scripts/local-stack/preload-test.mjs > "$STATE/guard-test.log" 2>&1 || { tail -20 "$STATE/guard-test.log" >&2; die "the outgoing-call guard test failed (see $STATE/guard-test.log). Nothing was started."; }
 
 sign_jwt() { # role -> HS256 token (ten years), signed with the local secret
   JWT_SECRET="$JWT_SECRET" node -e '
@@ -43,6 +56,11 @@ sign_jwt() { # role -> HS256 token (ten years), signed with the local secret
     process.stdout.write(h+"."+p+"."+c.createHmac("sha256",process.env.JWT_SECRET).update(h+"."+p).digest("base64url"));' "$1"
 }
 ANON=$(sign_jwt anon); SERVICE=$(sign_jwt service_role)
+# A made-up web push key pair (P-256, made here, fresh each start, never used anywhere else). It only lets Settings say notifications are set up.
+VAPID_PAIR=$(node -e '
+  const c=require("node:crypto"),k=c.createECDH("prime256v1");k.generateKeys();
+  process.stdout.write(k.getPublicKey().toString("base64url")+" "+k.getPrivateKey().toString("base64url"));') || die "could not make the made-up push keys"
+VAPID_PUBLIC=${VAPID_PAIR%% *}; VAPID_PRIVATE=${VAPID_PAIR##* }
 # The app is opened as "localhost": a dev server bound to 127.0.0.1 builds its own redirect addresses (the emailed links) with the host "localhost",
 # so the browser must use that same name or the sign-in cookie would belong to another host.
 GW_URL="http://127.0.0.1:$GW_PORT"; APP_URL="http://localhost:$APP_PORT"
@@ -65,7 +83,7 @@ alter role supabase_auth_admin with password 'local-only';
 SQL
 for f in supabase/migrations/*.sql; do pg < "$f" > /dev/null 2>&1 || die "the migration did not apply: $f"; echo "   applied $f"; done
 # the database timer that drives book processing finds the app through the vault (docs/SETUP.md section 5); here it goes through the gateway (/_app), which forwards to the app on this machine
-pg -c "select vault.create_secret('http://host.docker.internal:$GW_PORT/_app', 'app_url'); select vault.create_secret('$INGEST_SECRET', 'self_mastery_ingestion_secret');" > /dev/null || die "could not set the timer's vault secrets"
+pg -c "select vault.create_secret('http://host.docker.internal:$GW_PORT/_app', 'app_url'); select vault.create_secret('$INGEST_SECRET', 'self_mastery_ingestion_secret'); select vault.create_secret('$CRON_SECRET_VALUE', 'cron_secret');" > /dev/null || die "could not set the timer's vault secrets"
 
 echo "== 2/6 gateway (storage, fake AI, mail sink)"
 ULM_LS_APP_PORT=$APP_PORT ULM_LS_GATEWAY_PORT=$GW_PORT ULM_LS_AUTH_PORT=$AUTH_PORT ULM_LS_REST_PORT=$REST_PORT ULM_LS_SMTP_PORT=$SMTP_PORT ULM_LS_APP_URL=$APP_URL ULM_LS_STATE_DIR=$STATE \
@@ -73,6 +91,9 @@ ULM_LS_APP_PORT=$APP_PORT ULM_LS_GATEWAY_PORT=$GW_PORT ULM_LS_AUTH_PORT=$AUTH_PO
 echo $! > "$STATE/gateway.pid"
 for _ in $(seq 1 30); do curl -s -o /dev/null "$GW_URL/__health" && break; sleep 1; done
 curl -s "$GW_URL/__health" | grep -q ok || die "the gateway did not start (see $STATE/gateway.log)"
+# The gateway and the mail sink listen on 127.0.0.1 only. The containers must still reach them through host.docker.internal: check it from inside one.
+docker exec "$DB" bash -c "curl -s -m 5 http://host.docker.internal:$GW_PORT/__health | grep -q ok && (exec 3<>/dev/tcp/host.docker.internal/$SMTP_PORT && head -c 3 <&3 | grep -q 220)" \
+  || die "the containers cannot reach the gateway on 127.0.0.1 through host.docker.internal (this Docker does not forward it to the loopback). Nothing is opened to the network as a fallback: stop with scripts/local-stack/stop.sh and look at docs in the header of gateway.mjs."
 
 echo "== 3/6 sign-in service and API"
 AUTOCONFIRM=false; [ "${ULM_LS_AUTOCONFIRM:-}" = "1" ] && AUTOCONFIRM=true
@@ -115,6 +136,10 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON
 SUPABASE_SERVICE_ROLE_KEY=$SERVICE
 API_KEY_ENCRYPTION_SECRET=$ENC_SECRET
 SELF_MASTERY_INGESTION_SECRET=$INGEST_SECRET
+CRON_SECRET=$CRON_SECRET_VALUE
+NEXT_PUBLIC_VAPID_PUBLIC_KEY=$VAPID_PUBLIC
+VAPID_PRIVATE_KEY=$VAPID_PRIVATE
+VAPID_SUBJECT=mailto:local@example.test
 SELF_MASTERY_DEV_PROVIDER_URL=$GW_URL/ai/v1
 ULM_LS_AI_URL=$GW_URL/ai
 ULM_LS_STATE_DIR=$STATE
@@ -132,7 +157,10 @@ PORTS
 
 echo "== 6/6 the app (next dev on port $APP_PORT; the first request compiles, so the first page is slow)"
 set -m
-( set -a; . "./$STATE/env"; set +a; export NODE_OPTIONS="--require $PWD/scripts/local-stack/preload-fetch.cjs"; exec ./node_modules/.bin/next dev -p "$APP_PORT" -H 127.0.0.1 ) > "$STATE/app.log" 2>&1 &
+# The app starts with an EMPTY environment plus the made-up settings in $STATE/env, so a real key exported in this shell can never reach it.
+# (The values in that file have no spaces, so one KEY=VALUE per word is safe.)
+( exec env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" NODE_OPTIONS="--require $PWD/scripts/local-stack/preload-fetch.cjs" $(cat "./$STATE/env") \
+  ./node_modules/.bin/next dev -p "$APP_PORT" -H 127.0.0.1 ) > "$STATE/app.log" 2>&1 &
 echo $! > "$STATE/app.pid"
 set +m
 for _ in $(seq 1 120); do curl -s -o /dev/null "$APP_URL/api/health" && break; sleep 2; done
