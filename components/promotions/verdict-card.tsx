@@ -1,0 +1,123 @@
+"use client";
+
+import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { recordVerdict } from "@/app/(app)/personal/promotion-actions";
+import type { DuePromotion, Verdict } from "@/lib/promotions/types";
+
+const TEXTAREA_CLASS =
+  "w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50";
+
+/**
+ * The check-in for ONE thing the person is trying: did it work?
+ *
+ *   "I do this now"  -> final: the promotion ends and the answer is kept with the lesson;
+ *   "Still testing"  -> not final: it is asked again in a few days;
+ *   "Didn't stick"   -> final, and asks what didn't work first (the database requires it too).
+ *
+ * A final answer is saved once and can't be changed: the card says so before the person chooses, and says so again if a second tab
+ * or a late click meets an answer that is already saved. A failed save keeps what was typed. The state belongs to this one card, so a
+ * late answer can only update the promotion it was sent for.
+ */
+export function VerdictCard({ promotion }: { promotion: DuePromotion }) {
+  const router = useRouter();
+  const [reason, setReason] = useState("");
+  const [showReason, setShowReason] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+  const sentFor = useRef<string | null>(null);
+
+  function submit(verdict: Verdict) {
+    if (verdict === "abandoned" && !showReason) {
+      setShowReason(true); // ask first, save second
+      setError(null);
+      return;
+    }
+    setError(null);
+    const forPromotion = promotion.id;
+    sentFor.current = forPromotion;
+    startTransition(async () => {
+      let result;
+      try {
+        result = await recordVerdict({ promotionId: forPromotion, verdict, reason });
+      } catch {
+        if (sentFor.current !== forPromotion) return;
+        setError("That didn't go through. Nothing was saved, and what you wrote is still here: try again.");
+        return;
+      }
+      if (sentFor.current !== forPromotion) return;
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="rounded-lg border border-border p-4" data-testid="verdict-card">
+      <p className="text-xs text-muted-foreground">
+        From &ldquo;{promotion.lessonTitle}&rdquo; &middot; started {promotion.startedLabel}
+      </p>
+      <p className="mt-2 text-sm font-medium">{promotion.acceptedText}</p>
+
+      {promotion.timesDeferred > 0 && (
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="verdict-deferred-count">
+          You said &ldquo;still testing&rdquo; {promotion.timesDeferred === 1 ? "once" : `${promotion.timesDeferred} times`} before.
+        </p>
+      )}
+
+      <p className="mt-3 text-sm">Did this work for you?</p>
+      <p className="text-xs text-muted-foreground">&ldquo;I do this now&rdquo; and &ldquo;Didn&rsquo;t stick&rdquo; are final: they can&rsquo;t be changed afterwards.</p>
+
+      {showReason && (
+        <div className="mt-2 space-y-1.5">
+          <label htmlFor={`verdict-reason-${promotion.id}`} className="text-xs font-medium">
+            What didn&rsquo;t work?
+          </label>
+          <textarea
+            id={`verdict-reason-${promotion.id}`}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={3}
+            className={TEXTAREA_CLASS}
+            disabled={isPending}
+            data-testid="verdict-reason"
+          />
+        </div>
+      )}
+
+      {error && (
+        <p className="mt-2 text-sm text-destructive" role="alert" data-testid="verdict-error">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button type="button" size="sm" onClick={() => submit("adopted")} disabled={isPending} data-testid="verdict-adopted">
+          I do this now
+        </Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => submit("still_testing")} disabled={isPending} data-testid="verdict-still-testing">
+          Still testing
+        </Button>
+        <Button type="button" size="sm" variant="destructive" onClick={() => submit("abandoned")} disabled={isPending} data-testid="verdict-abandoned">
+          {showReason ? "Save: it didn't stick" : "Didn't stick"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The whole check-in area: nothing at all when nothing is due (most days), so the library page stays as short as it was. */
+export function CheckInList({ promotions }: { promotions: DuePromotion[] }) {
+  if (promotions.length === 0) return null;
+  return (
+    <section className="space-y-3" aria-label="Check-ins" data-testid="verdict-due-list">
+      <h2 className="text-sm font-semibold">{promotions.length === 1 ? "One thing you tried is ready for a check-in" : `${promotions.length} things you tried are ready for a check-in`}</h2>
+      {promotions.map((p) => (
+        <VerdictCard key={p.id} promotion={p} />
+      ))}
+    </section>
+  );
+}
