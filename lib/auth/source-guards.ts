@@ -370,3 +370,37 @@ function exportedFunctionParams(code: string, name: string): string | null {
   const open = m.index + m[0].length - 1;
   return code.slice(open + 1, matchClose(code, open));
 }
+
+// ---- the server key's name -------------------------------------------------------------------------------------------------------
+/** The setting that holds the RLS-bypassing key. Its NAME may appear in exactly one source file, the example settings file, and tests that set it. */
+export const SERVICE_ROLE_KEY_NAME = "SUPABASE_SERVICE_ROLE_KEY";
+/** Paths from the repo root that may name the server key: the one module that reads it, the example settings file, and this guard itself. */
+export const SERVICE_ROLE_KEY_NAME_ALLOWED: readonly string[] = ["lib/supabase/service-role.ts", ".env.example", "lib/auth/source-guards.ts"];
+const KEY_SCAN_SKIP_DIRS = new Set(["node_modules", ".next", ".git", ".claude", ".agent-team", "coverage", "dist", "build", "out"]);
+const KEY_SCAN_TEXT_FILE = /(?:\.(?:tsx?|jsx?|mjs|cjs|json|md|mdx|sh|sql|ya?ml|toml|env|txt|py|css|html)|(?:^|\/)\.env[^/]*)$/;
+const isTestFile = (rel: string) => /(?:^|\/)__tests__\//.test(rel) || /\.(?:test|itest)\.[tj]sx?$/.test(rel);
+
+/**
+ * Files that write the server key's setting name anywhere (code, comments, scripts, docs), other than the allowed ones. A file that
+ * only needs a server-side client must call createServiceRoleClient() from lib/supabase/service-role.ts, never read the key itself:
+ * the name turning up elsewhere is how a second reader of the key (or a copy of it) would start. Test files may set it (a test has to
+ * give the client something to read), so `*.test.*`, `*.itest.*` and `__tests__/` are not looked at.
+ */
+export function findServiceRoleKeyNameUses(root: string): string[] {
+  const found: string[] = [];
+  const visit = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name);
+      const st = statSync(full);
+      if (st.isDirectory()) {
+        if (!KEY_SCAN_SKIP_DIRS.has(name)) visit(full);
+        continue;
+      }
+      const rel = path.relative(root, full).split(path.sep).join("/");
+      if (!KEY_SCAN_TEXT_FILE.test(rel) || isTestFile(rel) || SERVICE_ROLE_KEY_NAME_ALLOWED.includes(rel) || st.size > 2_000_000) continue;
+      if (readFileSync(full, "utf8").includes(SERVICE_ROLE_KEY_NAME)) found.push(rel);
+    }
+  };
+  visit(root);
+  return found.sort();
+}
