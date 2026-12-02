@@ -1,0 +1,10 @@
+Moved out of lib/file-reading/__tests__/epub.test.ts (verbatim). It tests buildReaderDoc, which is reader-only.
+Re-add it to the reader's epub test when the reader import code is copied (card 7). Imports it needs:
+  import { buildReaderDoc } from "../build-doc";   // plus the rest of epub.test.ts imports and its ch1/ch2 fixtures
+
+  it("builds a consistent ReaderDoc; no toc -> heading chapters", () => {
+    const r = importEpub(makeEpub({ toc: "none", chapters: [{ file: "c1.xhtml", html: ch1 }, { file: "c2.xhtml", html: ch2 }] }));
+    const doc = buildReaderDoc({ title: r.title ?? "x", source: "epub", blocks: r.blocks, chapterStarts: r.chapterStarts });
+    expect(doc.chapters.map((c) => c.title)).toEqual(["The Start", "Middle", "Late Section"]);
+    expect(doc.wordCount).toBeGreaterThan(10);
+  });
