@@ -127,7 +127,7 @@ describe("a hidden book and everything of it stays out (the row rules alone do n
   it("control: once the book is restored its rows come back (so it was the guard that hid them)", async () => {
     psql(`update public.books set deleted_at = null where id = '${H.book}'`);
     try {
-      const { text } = await run(dbA, A, argsFor("lesson", V.book));
+      const { text } = await run(dbA, A, argsFor("lesson", H.book));
       expect(text).toContain(HIDDEN_WORD);
       const { out } = await run(dbA, A, argsFor("source_chunk", H.book));
       expect(out.items).toHaveLength(1);
