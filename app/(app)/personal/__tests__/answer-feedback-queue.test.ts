@@ -13,7 +13,13 @@ function cardClient(card: { prompt: string; answer: string } | null) {
   return { from: vi.fn(() => chain) } as unknown as SupabaseClient;
 }
 let client = cardClient({ prompt: "What is X?", answer: "Y" });
-vi.mock("@/lib/supabase/auth", () => ({ requireUser: async () => ({ supabase: client, userId: "user-1" }) }));
+let signedOut = false;
+vi.mock("@/lib/supabase/auth", () => ({
+  requireUser: async () => {
+    if (signedOut) throw new Error("Not authenticated");
+    return { supabase: client, userId: "user-1" };
+  },
+}));
 const gatewayMock = vi.fn();
 vi.mock("@/lib/ai/gateway", () => ({ gatewayChat: (...a: unknown[]) => gatewayMock(...a) }));
 const routeMock = vi.fn(async (..._a: unknown[]): Promise<string> => "queue");
@@ -21,15 +27,19 @@ vi.mock("@/lib/agent-jobs/route", () => ({ routeAiRequest: (...a: unknown[]) => 
 const enqueueMock = vi.fn(async (..._a: unknown[]) => "job-1");
 vi.mock("@/lib/agent-jobs/core", () => ({ enqueueAgentJobCore: (...a: unknown[]) => enqueueMock(...a) }));
 const stateMock = vi.fn();
+const markSeenMock = vi.fn(async (..._a: unknown[]) => {});
 vi.mock("@/lib/self-mastery/feedback-notes", () => ({
   getFeedbackState: (...a: unknown[]) => stateMock(...a),
-  markFeedbackNotesSeen: vi.fn(async () => {}),
+  markFeedbackNotesSeen: (...a: unknown[]) => markSeenMock(...a),
 }));
 
-const { getAnswerFeedback, getCardFeedbackState } = await import("../answer-feedback-actions");
+const { getAnswerFeedback, getCardFeedbackState, markCardFeedbackSeen } = await import("../answer-feedback-actions");
 const CARD = "11111111-1111-4111-8111-111111111111";
 
 beforeEach(() => {
+  signedOut = false;
+  stateMock.mockReset();
+  markSeenMock.mockClear();
   eqCalls.length = 0;
   client = cardClient({ prompt: "What is X?", answer: "Y" });
   routeMock.mockReset().mockResolvedValue("queue");
@@ -109,5 +119,53 @@ describe("getAnswerFeedback — with a key", () => {
     await getAnswerFeedback(CARD, "attempt");
     expect(gatewayMock).toHaveBeenCalledTimes(1);
     expect(gatewayMock.mock.calls[0]![2]).toBe("answer_feedback");
+  });
+});
+
+describe("getAnswerFeedback: who is asking comes first, and what is sent is bounded", () => {
+  it("a signed-out caller is refused even with a blank answer, and nothing is looked up, queued or sent", async () => {
+    signedOut = true;
+    await expect(getAnswerFeedback(CARD, "")).rejects.toThrow("Not authenticated");
+    await expect(getAnswerFeedback(CARD, "   ")).rejects.toThrow("Not authenticated");
+    await expect(getAnswerFeedback(CARD, "an answer")).rejects.toThrow("Not authenticated");
+    expect(eqCalls).toEqual([]);
+    expect(enqueueMock).not.toHaveBeenCalled();
+    expect(gatewayMock).not.toHaveBeenCalled();
+  });
+
+  it("a very long answer is cut to 2000 characters in the AI call", async () => {
+    routeMock.mockResolvedValue("inline");
+    gatewayMock.mockResolvedValue({ ok: true, content: "Fine.\nRATING: 3" });
+    await getAnswerFeedback(CARD, "b".repeat(50_000));
+    const messages = gatewayMock.mock.calls[0]![3] as { role: string; content: string }[];
+    const user = messages.find((m) => m.role === "user")!.content;
+    const attempt = user.slice(user.indexOf("Learner's attempt: ") + "Learner's attempt: ".length);
+    expect(attempt).toBe("b".repeat(2000));
+  });
+
+  it("a value that is not text (a number, an object, null) cannot crash it: no feedback, no call", async () => {
+    routeMock.mockResolvedValue("inline");
+    for (const bad of [42, { a: 1 }, null, undefined, ["x"]]) {
+      expect(await getAnswerFeedback(CARD, bad as never)).toBeNull();
+    }
+    for (const bad of [42, {}, null, undefined, "x".repeat(65)]) {
+      expect(await getAnswerFeedback(bad as never, "an answer")).toBeNull();
+    }
+    expect(gatewayMock).not.toHaveBeenCalled();
+    expect(enqueueMock).not.toHaveBeenCalled();
+  });
+
+  it("the card state and the 'seen' marks take only ids: a bad value is empty, not a crash; at most 10 ids are marked", async () => {
+    expect(await getCardFeedbackState(42 as never)).toEqual({ notes: [], pending: false });
+    expect(stateMock).not.toHaveBeenCalled();
+    await markCardFeedbackSeen("not a list" as never);
+    await markCardFeedbackSeen(null as never);
+    expect(markSeenMock).toHaveBeenNthCalledWith(1, expect.anything(), []);
+    expect(markSeenMock).toHaveBeenNthCalledWith(2, expect.anything(), []);
+    await markCardFeedbackSeen([CARD, 5, { x: 1 }, "y".repeat(65), ...Array.from({ length: 20 }, (_, i) => `note-${i}`)] as never);
+    const ids = markSeenMock.mock.calls[2]![1] as string[];
+    expect(ids).toHaveLength(10);
+    expect(ids[0]).toBe(CARD);
+    expect(ids.every((id) => typeof id === "string" && id.length <= 64)).toBe(true);
   });
 });

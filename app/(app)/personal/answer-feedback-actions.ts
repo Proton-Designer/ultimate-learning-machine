@@ -6,6 +6,7 @@ import { routeAiRequest } from "@/lib/agent-jobs/route";
 import { enqueueAgentJobCore } from "@/lib/agent-jobs/core";
 import { getFeedbackState, markFeedbackNotesSeen, type FeedbackState } from "@/lib/self-mastery/feedback-notes";
 import { parseFeedback, type AnswerFeedback } from "@/lib/self-mastery/answer-feedback-parse";
+import { ANSWER_MAX_CHARS, idInput, idListInput, textInput } from "@/lib/self-mastery/action-input";
 
 /**
  * Written feedback on a typed review answer: what a person's own AI key unlocks in the session.
@@ -32,20 +33,21 @@ const SYSTEM = [
   "where n is 1 (forgot), 2 (hard), 3 (good), or 4 (easy).",
 ].join(" ");
 
-/** Same cap as the in-app call would send; keeps a queued attempt small. */
-const ATTEMPT_QUEUE_MAX_CHARS = 2_000;
-
 export async function getAnswerFeedback(cardId: string, userAnswer: string): Promise<AnswerFeedback | AnswerFeedbackQueued | null> {
-  const attempt = userAnswer.trim();
-  if (!attempt) return null; // nothing to compare; a blank is an honest "I don't know"
-
+  // Who is asking comes first: a signed-out visitor is refused whatever they send (even a blank).
   const { supabase, userId } = await requireUser();
+
+  // The answer is cut to ANSWER_MAX_CHARS before it goes anywhere (the model call and the queue alike); a value that is not text is blank.
+  const attempt = textInput(userAnswer, ANSWER_MAX_CHARS);
+  if (!attempt) return null; // nothing to compare; a blank is an honest "I don't know"
+  const card = idInput(cardId);
+  if (!card) return null;
 
   // Scoped to the caller's own card here and by row-level security, so a guessed id yields nothing.
   const { data, error } = await supabase
     .from("cards")
     .select("prompt, answer")
-    .eq("id", cardId)
+    .eq("id", card)
     .eq("user_id", userId)
     .maybeSingle();
   if (error || !data?.answer) return null;
@@ -55,8 +57,8 @@ export async function getAnswerFeedback(cardId: string, userAnswer: string): Pro
     try {
       await enqueueAgentJobCore(supabase, {
         kind: "self_mastery.answer_feedback",
-        subjectId: cardId,
-        input: { prompt: data.prompt, answer: data.answer, attempt: attempt.slice(0, ATTEMPT_QUEUE_MAX_CHARS) },
+        subjectId: card,
+        input: { prompt: data.prompt, answer: data.answer, attempt },
       });
       return { queued: true };
     } catch {
@@ -87,11 +89,13 @@ export async function getAnswerFeedback(cardId: string, userAnswer: string): Pro
 /** Feedback an agent attached to earlier answers on this card, and whether one is still on its way. Display-only, never a gate. */
 export async function getCardFeedbackState(cardId: string): Promise<FeedbackState> {
   const { supabase, userId } = await requireUser();
-  return getFeedbackState(supabase, userId, { subjectType: "card", subjectId: cardId });
+  const card = idInput(cardId);
+  if (!card) return { notes: [], pending: false };
+  return getFeedbackState(supabase, userId, { subjectType: "card", subjectId: card });
 }
 
 /** The notes were shown: stop highlighting them as new. */
 export async function markCardFeedbackSeen(noteIds: string[]): Promise<void> {
   const { supabase } = await requireUser();
-  await markFeedbackNotesSeen(supabase, noteIds.slice(0, 10));
+  await markFeedbackNotesSeen(supabase, idListInput(noteIds));
 }

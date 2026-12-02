@@ -7,6 +7,7 @@ import { routeAiRequest } from "@/lib/agent-jobs/route";
 import { enqueueAgentJobCore } from "@/lib/agent-jobs/core";
 import { getFeedbackState, markFeedbackNotesSeen, type FeedbackState } from "@/lib/self-mastery/feedback-notes";
 import { recordTeachBackUsage } from "@/lib/self-mastery/session/build-session";
+import { EXPLANATION_MAX_CHARS, idInput, idListInput, textInput } from "@/lib/self-mastery/action-input";
 
 /** The action layer for "Explain it back": the lesson picker and the evaluation. */
 
@@ -19,10 +20,12 @@ export interface TeachableLesson {
 /** Lessons real enough to teach back on -- `status = 'active'`, this user's own book. */
 export async function getTeachableLessons(bookId: string): Promise<TeachableLesson[]> {
   const { supabase, userId } = await requireUser();
+  const book = idInput(bookId);
+  if (!book) return [];
   const { data, error } = await supabase
     .from("lessons")
     .select("id, title, core_claim")
-    .eq("book_id", bookId)
+    .eq("book_id", book)
     .eq("user_id", userId)
     .eq("status", "active")
     .order("rank", { ascending: true, nullsFirst: false });
@@ -41,30 +44,30 @@ export type SubmitTeachBackResult =
   | { outcome: "parse_failed" };
 
 const MIN_EXPLANATION_LENGTH = 20;
-/** Same cap as the in-app evaluation (teach-back.ts MAX_EXPLANATION_CHARS). */
-const TEACH_BACK_QUEUE_MAX_CHARS = 4_000;
-
 export async function submitTeachBack(lessonId: string, explanation: string): Promise<SubmitTeachBackResult> {
   // Who is asking comes first, so a signed-out visitor is refused whatever they send.
   const { supabase, userId } = await requireUser();
 
-  const trimmed = explanation.trim();
+  // The explanation is cut to EXPLANATION_MAX_CHARS (the in-app limit) before it goes anywhere; a value that is not text is empty.
+  const trimmed = textInput(explanation, EXPLANATION_MAX_CHARS);
   if (trimmed.length < MIN_EXPLANATION_LENGTH) {
     return { outcome: "too_short" };
   }
+  const lesson = idInput(lessonId);
+  if (!lesson) return { outcome: "parse_failed" }; // no real lesson to grade against
 
   if ((await routeAiRequest(supabase, userId, new Date())) === "queue") {
     try {
-      const lesson = await fetchTeachableLesson(supabase, userId, lessonId);
-      if (!lesson) return { outcome: "parse_failed" }; // no real lesson to grade against, same as the in-app path
-      await enqueueAgentJobCore(supabase, { kind: "self_mastery.teach_back_grade", subjectId: lessonId, input: { lesson, explanation: trimmed.slice(0, TEACH_BACK_QUEUE_MAX_CHARS) } });
+      const found = await fetchTeachableLesson(supabase, userId, lesson);
+      if (!found) return { outcome: "parse_failed" }; // no real lesson to grade against, same as the in-app path
+      await enqueueAgentJobCore(supabase, { kind: "self_mastery.teach_back_grade", subjectId: lesson, input: { lesson: found, explanation: trimmed } });
       return { outcome: "queued" };
     } catch {
       return { outcome: "unavailable" };
     }
   }
 
-  const result = await evaluateTeachBack(supabase, userId, lessonId, trimmed);
+  const result = await evaluateTeachBack(supabase, userId, lesson, trimmed);
   if (result.status !== "evaluated") {
     return { outcome: result.status };
   }
@@ -83,11 +86,13 @@ export async function submitTeachBack(lessonId: string, explanation: string): Pr
 /** Feedback an agent attached to earlier explanations of this lesson, and whether one is still on its way. Display-only. */
 export async function getLessonFeedbackState(lessonId: string): Promise<FeedbackState> {
   const { supabase, userId } = await requireUser();
-  return getFeedbackState(supabase, userId, { subjectType: "lesson", subjectId: lessonId });
+  const lesson = idInput(lessonId);
+  if (!lesson) return { notes: [], pending: false };
+  return getFeedbackState(supabase, userId, { subjectType: "lesson", subjectId: lesson });
 }
 
 /** The notes were shown: stop highlighting them as new. */
 export async function markLessonFeedbackSeen(noteIds: string[]): Promise<void> {
   const { supabase } = await requireUser();
-  await markFeedbackNotesSeen(supabase, noteIds.slice(0, 10));
+  await markFeedbackNotesSeen(supabase, idListInput(noteIds));
 }

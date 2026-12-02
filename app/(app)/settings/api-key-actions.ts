@@ -134,7 +134,7 @@ export async function saveApiKey(form: FormData): Promise<KeyActionResult> {
 /** Removing must be as easy as adding, and must actually delete the row. */
 export async function removeApiKey(provider: string): Promise<KeyActionResult> {
   const { supabase, userId } = await requireUser();
-  if (!isProviderId(provider)) return { ok: false, message: "Unknown provider." };
+  if (typeof provider !== "string" || !isProviderId(provider)) return { ok: false, message: "Unknown provider." };
   const { error } = await supabase
     .from("user_api_keys")
     .delete()
@@ -155,7 +155,7 @@ export async function removeApiKey(provider: string): Promise<KeyActionResult> {
  */
 export async function testStoredKey(provider: string, modelTier: ModelTier = "cheap"): Promise<KeyActionResult> {
   const { supabase, userId } = await requireUser();
-  if (!isProviderId(provider)) return { ok: false, message: "Unknown provider." };
+  if (typeof provider !== "string" || !isProviderId(provider)) return { ok: false, message: "Unknown provider." };
   if (!isModelTier(modelTier)) return { ok: false, message: "Unknown model tier." };
   const { resolveStoredUserKey } = await import("@/lib/ai/resolve-key");
   const key = await resolveStoredUserKey(supabase, userId, provider);

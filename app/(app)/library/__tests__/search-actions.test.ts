@@ -31,6 +31,16 @@ describe("searchMyLibrary", () => {
     expect(await searchMyLibrary("habits")).toEqual(result);
   });
 
+  it("a search text that is not text is an empty search, and a very long one is cut to 500 characters", async () => {
+    searchLibraryMock.mockResolvedValue({ mode: "text", hits: [] });
+    for (const bad of [42, { a: 1 }, null, undefined, ["habits"]]) {
+      await searchMyLibrary(bad as never);
+      expect(searchLibraryMock).toHaveBeenLastCalledWith(expect.anything(), "user-1", "");
+    }
+    await searchMyLibrary("q".repeat(50_000));
+    expect(searchLibraryMock).toHaveBeenLastCalledWith(expect.anything(), "user-1", "q".repeat(500));
+  });
+
   it("a signed-out caller is refused before any search runs", async () => {
     requireUserMock.mockRejectedValueOnce(new Error("not signed in"));
     await expect(searchMyLibrary("habits")).rejects.toThrow("not signed in");

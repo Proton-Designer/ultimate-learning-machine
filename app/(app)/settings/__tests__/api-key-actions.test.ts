@@ -311,6 +311,18 @@ describe("a saved key is never shown or logged", () => {
     expect(await saveApiKey(form)).toEqual({ ok: true, message: "Key saved and verified." });
   });
 
+  it("a provider that is not text (a list that prints like a provider, an object, null) is an unknown provider: no delete, no check", async () => {
+    const { removeApiKey, testStoredKey } = await import("../api-key-actions");
+    currentChain = makeChain({ data: null, error: null });
+    for (const bad of [["deepseek"], { toString: () => "deepseek" }, null, undefined, 7]) {
+      expect(await removeApiKey(bad as never)).toEqual({ ok: false, message: "Unknown provider." });
+      expect(await testStoredKey(bad as never)).toEqual({ ok: false, message: "Unknown provider." });
+    }
+    expect(currentChain.delete).not.toHaveBeenCalled();
+    expect(rpcMock).not.toHaveBeenCalled();
+    expect(verifyKeyMock).not.toHaveBeenCalled();
+  });
+
   it("a missing, non-text or wrong-typed field reads as empty: nothing is checked or stored", async () => {
     const { saveApiKey } = await import("../api-key-actions");
     expect((await saveApiKey(new FormData())).message).toBe("Unknown provider.");
