@@ -135,6 +135,7 @@ CREATE TABLE public.books (
     reader_source_url text,
     reader_error text,
     reader_doc_version smallint,
+    CONSTRAINT books_file_path_own_folder CHECK (((file_path IS NULL) OR (starts_with(file_path, (user_id)::text || '/') AND (POSITION(('..'::text) IN (file_path)) = 0)))),
     CONSTRAINT books_ingestion_mode_check CHECK ((ingestion_mode = ANY (ARRAY['standard'::text, 'batch'::text, 'reader'::text]))),
     CONSTRAINT books_progress_pct_check CHECK (((progress_pct >= 0) AND (progress_pct <= 100))),
     CONSTRAINT books_reader_source_check CHECK (((reader_source IS NULL) OR (reader_source = ANY (ARRAY['pdf'::text, 'epub'::text, 'paste'::text, 'text'::text, 'url'::text])))),
@@ -403,7 +404,8 @@ CREATE TABLE public.pending_storage_deletions (
     attempts integer DEFAULT 0 NOT NULL,
     max_attempts integer DEFAULT 5 NOT NULL,
     last_error text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT pending_storage_deletions_path_own_folder CHECK ((starts_with(storage_path, (user_id)::text || '/') AND (POSITION(('..'::text) IN (storage_path)) = 0)))
 );
 
 -- lesson_promotions
@@ -1874,7 +1876,7 @@ begin
     select distinct b.file_path, p_user_id
     from public.books b
     where b.user_id = p_user_id and b.file_path is not null
-      and not exists (select 1 from public.pending_storage_deletions d where d.storage_path = b.file_path);
+      and not exists (select 1 from public.pending_storage_deletions d where d.storage_path = b.file_path and d.user_id = p_user_id);
 
   alter table public.reviews disable trigger reviews_no_update;
   alter table public.reviews disable trigger reviews_no_delete;

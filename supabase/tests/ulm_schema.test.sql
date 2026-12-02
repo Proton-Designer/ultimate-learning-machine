@@ -136,6 +136,49 @@ begin
 end $$;
 commit;
 
+\echo == 2b. a stored file's path must sit inside its owner's folder (books.file_path, pending_storage_deletions.storage_path)
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare
+  bad text[] := array[
+    'bbbbbbbb-0000-0000-0000-00000000000b/book.pdf',                 -- another user's folder
+    '../bbbbbbbb-0000-0000-0000-00000000000b/book.pdf',              -- climbs out
+    'aaaaaaaa-0000-0000-0000-00000000000a/../bbbbbbbb-0000-0000-0000-00000000000b/book.pdf',  -- starts in A's folder, then climbs into B's
+    'aaaaaaaa-0000-0000-0000-00000000000a/a..b.pdf',                 -- two dots anywhere are refused
+    'book.pdf',                                                -- no folder at all
+    '/aaaaaaaa-0000-0000-0000-00000000000a/book.pdf',                -- leading slash
+    'aaaaaaaa-0000-0000-0000-00000000000abook.pdf',                  -- A's id without the slash
+    'cccccccc-0000-0000-0000-00000000000c/book.pdf'];
+  p text;
+begin
+  foreach p in array bad loop
+    perform ulm_test.expect_msg(format('insert into public.books (title, file_path) values (%L, %L)', 'bad', p), 'new row for relation "books" violates check constraint "books_file_path_own_folder"');
+    perform ulm_test.expect_msg(format('update public.books set file_path = %L where id = %L', p, 'a1000000-0000-0000-0000-000000000001'), 'new row for relation "books" violates check constraint "books_file_path_own_folder"');
+  end loop;
+  -- a normal path still works, on insert and on update, and a book with no file is fine
+  insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-0000000000f1', 'ok', 'aaaaaaaa-0000-0000-0000-00000000000a/ok.pdf');
+  update public.books set file_path = 'aaaaaaaa-0000-0000-0000-00000000000a/folder/nested.epub' where id = 'a1000000-0000-0000-0000-000000000001';
+  update public.books set file_path = null where id = 'a1000000-0000-0000-0000-000000000001';
+  if (select file_path from public.books where id = 'a1000000-0000-0000-0000-0000000000f1') <> 'aaaaaaaa-0000-0000-0000-00000000000a/ok.pdf' then raise exception 'normal path not stored'; end if;
+end $$;
+rollback;
+-- the clean-up list refuses the same paths, even for a privileged writer (as postgres, RLS does not apply)
+do $$
+declare
+  bad text[] := array['bbbbbbbb-0000-0000-0000-00000000000b/book.pdf', '../bbbbbbbb-0000-0000-0000-00000000000b/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/../bbbbbbbb-0000-0000-0000-00000000000b/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/a..b.pdf', 'book.pdf', '/aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000abook.pdf'];
+  p text;
+begin
+  foreach p in array bad loop
+    perform ulm_test.expect_msg(format('insert into public.pending_storage_deletions (storage_path, user_id) values (%L, %L)', p, 'aaaaaaaa-0000-0000-0000-00000000000a'), 'new row for relation "pending_storage_deletions" violates check constraint "pending_storage_deletions_path_own_folder"');
+  end loop;
+  -- a row can't name one user and a folder of another
+  perform ulm_test.expect_msg($q$insert into public.pending_storage_deletions (storage_path, user_id) values ('bbbbbbbb-0000-0000-0000-00000000000b/x.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a')$q$, 'new row for relation "pending_storage_deletions" violates check constraint "pending_storage_deletions_path_own_folder"');
+  insert into public.pending_storage_deletions (storage_path, user_id) values ('aaaaaaaa-0000-0000-0000-00000000000a/fine.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a');
+  delete from public.pending_storage_deletions where storage_path = 'aaaaaaaa-0000-0000-0000-00000000000a/fine.pdf';
+end $$;
+
 \echo == 3. study session, queue, review, completion (A)
 begin;
 set local role authenticated;
@@ -731,15 +774,23 @@ commit;
 \echo == 9. account purge removes everything of A, leaves B
 -- one of A's files is ALREADY on the clean-up list: purge must not list it a second time
 insert into public.pending_storage_deletions (storage_path, user_id) values ('aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a');
+-- ... and one row of B's lists a file that sits in A's folder (the folder rule forbids that, so the rule is lifted for this setup
+-- only, as the postgres role, and put back right after). Purge must still queue the file for A: B's row cannot hide it.
+alter table public.pending_storage_deletions drop constraint pending_storage_deletions_path_own_folder;
+insert into public.pending_storage_deletions (storage_path, user_id) values ('aaaaaaaa-0000-0000-0000-00000000000a/hidden.pdf', 'bbbbbbbb-0000-0000-0000-00000000000b');
 begin;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
--- A has three books whose files must be cleaned up: one file, and one file shared by two book rows (listed once)
+insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-000000000004', 'Hidden', 'aaaaaaaa-0000-0000-0000-00000000000a/hidden.pdf');
+-- A has four books whose files must be cleaned up: one file, and one file shared by two book rows (listed once)
 update public.books set file_path = 'aaaaaaaa-0000-0000-0000-00000000000a/book.pdf' where id = 'a1000000-0000-0000-0000-000000000001';
 insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-000000000002', 'Second', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf');
 insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-000000000003', 'Second copy', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf');
 select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a');
 commit;
+delete from public.pending_storage_deletions where user_id = 'bbbbbbbb-0000-0000-0000-00000000000b' and storage_path like '%/hidden.pdf';
+alter table public.pending_storage_deletions add constraint pending_storage_deletions_path_own_folder
+  check (starts_with(storage_path, (user_id)::text || '/') and position('..' in storage_path) = 0);
 do $$
 declare r record; n bigint;
 begin
@@ -752,13 +803,13 @@ begin
     if n <> 0 and r.relname <> 'pending_storage_deletions' then raise exception '% rows of A left in %', n, r.relname; end if;
   end loop;
   -- the clean-up list outlives the account: exactly one row per stored file (the old.pdf row from section 5, the book.pdf row that was already
-  -- listed, and second.pdf, which is shared by two books and listed once)
-  if (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 3 then
-    raise exception 'expected 3 clean-up rows for A, found %', (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a');
+  -- listed, hidden.pdf, which another user's row tried to hide, and second.pdf, which is shared by two books and listed once)
+  if (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 4 then
+    raise exception 'expected 4 clean-up rows for A, found %', (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a');
   end if;
   if (select array_agg(storage_path order by storage_path) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a')
-       is distinct from array['aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/old.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf'] then
-    raise exception 'clean-up rows are not exactly the three stored files';
+       is distinct from array['aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/hidden.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/old.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf'] then
+    raise exception 'clean-up rows are not exactly the four stored files';
   end if;
   if exists (select 1 from public.pending_storage_deletions group by storage_path having count(*) > 1) then raise exception 'a file is listed twice'; end if;
   if not exists (select 1 from auth.users where id = 'bbbbbbbb-0000-0000-0000-00000000000b') then raise exception 'B was removed'; end if;
