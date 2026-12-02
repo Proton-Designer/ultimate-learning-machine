@@ -11,6 +11,7 @@ import { sweepAgentJobs } from "@/lib/agent-jobs/sweep";
 import { planAgentStage } from "@/lib/self-mastery/ingestion/agent-stage";
 import { estimateBookProgressPct } from "@/lib/self-mastery/ingestion-progress";
 import { untypedFrom, untypedRpc } from "@/lib/self-mastery/untyped-from";
+import { failBook } from "@/lib/self-mastery/ingestion/fail-book";
 import { GatewayCallFailedError } from "@/lib/self-mastery/ingestion/llm/gateway-provider";
 import type { IngestStage } from "@/lib/self-mastery/types";
 import { runStepLoop, type StepOutcome } from "@/lib/self-mastery/ingestion/step-loop";
@@ -27,27 +28,6 @@ import { requireIngestionSecret } from "@/lib/self-mastery/ingestion/route-secre
  */
 export const dynamic = "force-dynamic";
 export const maxDuration = 280;
-
-async function failBook(
-  supabase: SupabaseClient,
-  params: { jobId: string; bookId: string; jobErrorMessage: string; bookErrorMessage: string },
-): Promise<{ ok: true } | { ok: false; failError: string }> {
-  const { error: failError } = await supabase
-    .from("ingestion_jobs")
-    .update({ stage: "failed", last_error: params.jobErrorMessage })
-    .eq("id", params.jobId);
-  if (failError) {
-    return { ok: false, failError: failError.message };
-  }
-
-  const { error: bookFailError } = await untypedFrom(supabase, "books")
-    .update({ status: "failed", error_message: params.bookErrorMessage })
-    .eq("id", params.bookId);
-  if (bookFailError) {
-    console.error("[self-mastery ingestion] failed to sync books.status='failed'", bookFailError.message);
-  }
-  return { ok: true };
-}
 
 async function fetchStageTotal(supabase: SupabaseClient, stage: IngestStage, bookId: string): Promise<number | null> {
   if (stage === "extracting_lessons") {
@@ -126,7 +106,7 @@ async function runStep(supabase: ReturnType<typeof createServiceRoleClient>): Pr
     }
     if (plan.kind === "fail") {
       const failed = await failBook(supabase, { jobId: job.id, bookId: job.book_id, jobErrorMessage: plan.jobMessage, bookErrorMessage: plan.bookMessage });
-      return halt({ ok: false, reason: "agent_step_failed", stage: expectedStage, error: plan.jobMessage, bookMarkedFailed: failed.ok }, { status: 500 });
+      return halt({ ok: false, reason: "agent_step_failed", stage: expectedStage, error: plan.jobMessage, bookMarkedFailed: failed.ok && failed.bookMarked }, { status: 500 });
     }
     if (plan.kind === "advance") agentAdvance = { nextStage: plan.nextStage, nextChunkIndex: plan.nextChunkIndex };
   } catch (e) {
@@ -151,7 +131,7 @@ async function runStep(supabase: ReturnType<typeof createServiceRoleClient>): Pr
         bookErrorMessage: AI_BLOCK_MESSAGE[e.blockKind],
       });
       return halt(
-        { ok: false, reason: "ai_blocked", blockKind: e.blockKind, stage: expectedStage, chunkIndex: expectedChunkIndex, error: errorMessage, bookMarkedFailed: failed.ok },
+        { ok: false, reason: "ai_blocked", blockKind: e.blockKind, stage: expectedStage, chunkIndex: expectedChunkIndex, error: errorMessage, bookMarkedFailed: failed.ok && failed.bookMarked },
         { status: 500 },
       );
     }
@@ -186,7 +166,7 @@ async function runStep(supabase: ReturnType<typeof createServiceRoleClient>): Pr
             bookErrorMessage: "Something went wrong while processing this book. Please try uploading it again.",
           });
           return halt(
-            { ok: false, reason: "chunk_skip_failed", stage: expectedStage, chunkIndex: expectedChunkIndex, error: errorMessage, skipError: skipError.message, bookMarkedFailed: failed.ok },
+            { ok: false, reason: "chunk_skip_failed", stage: expectedStage, chunkIndex: expectedChunkIndex, error: errorMessage, skipError: skipError.message, bookMarkedFailed: failed.ok && failed.bookMarked },
             { status: 500 },
           );
         }
@@ -224,7 +204,7 @@ async function runStep(supabase: ReturnType<typeof createServiceRoleClient>): Pr
               chunkIndex: expectedChunkIndex,
               skippedPositions: totalSkipped,
               consecutiveSkippedPositions: consecutiveSkipped,
-              bookMarkedFailed: failed.ok,
+              bookMarkedFailed: failed.ok && failed.bookMarked,
             },
             { status: 500 },
           );

@@ -171,6 +171,9 @@ describe("upload, then the timer", () => {
     }
     expect(jobOf(prepared.bookId, "stage")).toBe("failed");
     expect(jobOf(prepared.bookId, "cursor_attempt")).toBe(String(maxAttempts));
+    // The route fails the JOB first and the BOOK a moment later (two writes, card 7c): the loop above stops the instant it sees the job
+    // failed, so wait for the book's status to follow instead of reading it in that gap. The check itself is unchanged: the book must end up failed.
+    await until("the book to be marked failed", () => q1(`select status from public.books where id = '${prepared.bookId}'`), (st) => st === "failed");
     expect(q1(`select status from public.books where id = '${prepared.bookId}'`)).toBe("failed");
     expect(jobOf(prepared.bookId, "coalesce(last_error, '') <> ''")).toBe("t");
     // exactly max_attempts tries were made, no more

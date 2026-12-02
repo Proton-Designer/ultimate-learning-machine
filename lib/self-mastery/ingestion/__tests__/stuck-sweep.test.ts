@@ -1,12 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
-import { sweepStuckBooks, NO_JOB_AFTER_MS, STALLED_AFTER_MS, SWEEP_LIMIT, STUCK_BOOK_MESSAGE } from "../stuck-sweep";
+import { sweepStuckBooks, NO_JOB_AFTER_MS, STALLED_AFTER_MS, SWEEP_LIMIT, STUCK_BOOK_MESSAGE, FAILED_JOB_GRACE_MS, FAILED_JOB_BOOK_MESSAGE } from "../stuck-sweep";
 
 /** A small in-memory stand-in for the two tables, honouring only the filters the sweep uses. */
 type Book = { id: string; status: string; created_at: string; error_message?: string | null };
 type Job = { id: string; book_id: string; stage: string; updated_at: string; leased_until?: string | null; last_error?: string | null };
 
-function fake(books: Book[], jobs: Job[]) {
+function fake(books: Book[], jobs: Job[], afterRead?: (table: string, reads: Record<string, number>) => void) {
   const limits: number[] = [];
+  const reads: Record<string, number> = {};
   const from = (table: string) => {
     const rows = (table === "books" ? books : jobs) as Record<string, unknown>[];
     let working = rows.slice();
@@ -42,8 +43,12 @@ function fake(books: Book[], jobs: Job[]) {
       const hit = working.filter((r) => filters.every((f) => f(r)));
       if (patch) {
         hit.forEach((r) => Object.assign(r, patch));
-        resolve({ data: null, error: null });
-      } else resolve({ data: hit, error: null });
+        resolve({ data: hit, error: null });
+      } else {
+        resolve({ data: hit, error: null });
+        reads[table] = (reads[table] ?? 0) + 1;
+        afterRead?.(table, reads);
+      }
     };
     return c;
   };
@@ -58,7 +63,7 @@ describe("sweepStuckBooks", () => {
     const books: Book[] = [{ id: "b1", status: "processing", created_at: ago(NO_JOB_AFTER_MS + 60_000) }];
     const { supabase } = fake(books, []);
     const r = await sweepStuckBooks(supabase, NOW);
-    expect(r).toEqual({ failedNoJob: 1, failedStalled: 0, unparked: 0 });
+    expect(r).toEqual({ failedNoJob: 1, failedStalled: 0, unparked: 0, repairedFailedJob: 0 });
     expect(books[0]).toMatchObject({ status: "failed", error_message: STUCK_BOOK_MESSAGE });
   });
 
@@ -69,7 +74,7 @@ describe("sweepStuckBooks", () => {
     ];
     const jobs: Job[] = [{ id: "j1", book_id: "busy", stage: "extracting_lessons", updated_at: ago(30_000) }];
     const { supabase } = fake(books, jobs);
-    expect(await sweepStuckBooks(supabase, NOW)).toEqual({ failedNoJob: 0, failedStalled: 0, unparked: 0 });
+    expect(await sweepStuckBooks(supabase, NOW)).toEqual({ failedNoJob: 0, failedStalled: 0, unparked: 0, repairedFailedJob: 0 });
     expect(books.map((b) => b.status)).toEqual(["processing", "processing"]);
   });
 
@@ -117,7 +122,7 @@ describe("sweepStuckBooks", () => {
     const books: Book[] = [{ id: "b1", status: "processing", created_at: ago(2 * NO_JOB_AFTER_MS) }];
     const { supabase } = fake(books, []);
     await sweepStuckBooks(supabase, NOW);
-    expect(await sweepStuckBooks(supabase, NOW)).toEqual({ failedNoJob: 0, failedStalled: 0, unparked: 0 });
+    expect(await sweepStuckBooks(supabase, NOW)).toEqual({ failedNoJob: 0, failedStalled: 0, unparked: 0, repairedFailedJob: 0 });
   });
 
   it("is bounded: every query is limited to SWEEP_LIMIT rows per poll", async () => {
@@ -130,7 +135,75 @@ describe("sweepStuckBooks", () => {
   it("never throws: housekeeping must not break the poll", async () => {
     const broken = { from: () => { throw new Error("db down"); } } as never;
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(sweepStuckBooks(broken, NOW)).resolves.toEqual({ failedNoJob: 0, failedStalled: 0, unparked: 0 });
+    await expect(sweepStuckBooks(broken, NOW)).resolves.toEqual({ failedNoJob: 0, failedStalled: 0, unparked: 0, repairedFailedJob: 0 });
     spy.mockRestore();
+  });
+});
+
+describe("sweepStuckBooks: a processing book whose job is already failed (card 7c)", () => {
+  const OLD = 9 * STALLED_AFTER_MS;
+
+  it("repairs it: the app stopped between failing the job and failing the book, so the book would stay on Processing forever", async () => {
+    const books: Book[] = [{ id: "b", status: "processing", created_at: ago(OLD) }];
+    const jobs: Job[] = [{ id: "j", book_id: "b", stage: "failed", updated_at: ago(FAILED_JOB_GRACE_MS + 60_000), last_error: "extracting_lessons: exhausted 3 attempts" }];
+    const { supabase } = fake(books, jobs);
+    const r = await sweepStuckBooks(supabase, NOW);
+    expect(r).toEqual({ failedNoJob: 0, failedStalled: 0, unparked: 0, repairedFailedJob: 1 });
+    expect(books[0]).toMatchObject({ status: "failed", error_message: FAILED_JOB_BOOK_MESSAGE });
+    expect(jobs[0]!.stage).toBe("failed");
+  });
+
+  it("gives the step route's own second write a moment first: a job that failed seconds ago is left alone", async () => {
+    const books: Book[] = [{ id: "b", status: "processing", created_at: ago(OLD) }];
+    const jobs: Job[] = [{ id: "j", book_id: "b", stage: "failed", updated_at: ago(5_000) }];
+    const { supabase } = fake(books, jobs);
+    expect((await sweepStuckBooks(supabase, NOW)).repairedFailedJob).toBe(0);
+    expect(books[0]!.status).toBe("processing");
+  });
+
+  it("leaves a retried book alone (job back on queued, book processing), also when its job row is old and was claimed before", async () => {
+    const books: Book[] = [{ id: "retried", status: "processing", created_at: ago(OLD) }];
+    const jobs: Job[] = [{ id: "j", book_id: "retried", stage: "queued", updated_at: ago(FAILED_JOB_GRACE_MS * 5), leased_until: null, last_error: null }];
+    const { supabase } = fake(books, jobs);
+    const r = await sweepStuckBooks(supabase, NOW);
+    expect(r).toEqual({ failedNoJob: 0, failedStalled: 0, unparked: 0, repairedFailedJob: 0 });
+    expect(books[0]).toMatchObject({ status: "processing" });
+    expect(jobs[0]!.stage).toBe("queued");
+  });
+
+  it("leaves alone a book with a live job at any stage, and books that are not processing", async () => {
+    const books: Book[] = [
+      { id: "live", status: "processing", created_at: ago(OLD) },
+      { id: "ready", status: "ready", created_at: ago(OLD) },
+      { id: "failedAlready", status: "failed", created_at: ago(OLD), error_message: "the real reason" },
+    ];
+    const jobs: Job[] = [
+      { id: "j1", book_id: "live", stage: "generating_cards", updated_at: ago(30_000), leased_until: ago(-60_000) },
+      { id: "j2", book_id: "ready", stage: "failed", updated_at: ago(OLD) },
+      { id: "j3", book_id: "failedAlready", stage: "failed", updated_at: ago(OLD) },
+    ];
+    const { supabase } = fake(books, jobs);
+    expect((await sweepStuckBooks(supabase, NOW)).repairedFailedJob).toBe(0);
+    expect(books.map((b) => b.status)).toEqual(["processing", "ready", "failed"]);
+    expect(books[2]!.error_message).toBe("the real reason");
+  });
+
+  it("does not overwrite a book that the step route failed with its own message in the meantime (the write is guarded by status processing)", async () => {
+    const books: Book[] = [{ id: "b", status: "processing", created_at: ago(OLD) }];
+    const jobs: Job[] = [{ id: "j", book_id: "b", stage: "failed", updated_at: ago(OLD) }];
+    // the step route's second write lands right after the repair step (the 2nd read of books) has read the failed job
+    const { supabase } = fake(books, jobs, (table, reads) => {
+      if (table === "ingestion_jobs" && (reads.books ?? 0) >= 2) Object.assign(books[0]!, { status: "failed", error_message: "the specific message" });
+    });
+    expect((await sweepStuckBooks(supabase, NOW)).repairedFailedJob).toBe(0); // the guarded write changed nothing, so nothing is counted
+    expect(books[0]).toMatchObject({ status: "failed", error_message: "the specific message" });
+  });
+
+  it("is idempotent", async () => {
+    const books: Book[] = [{ id: "b", status: "processing", created_at: ago(OLD) }];
+    const jobs: Job[] = [{ id: "j", book_id: "b", stage: "failed", updated_at: ago(OLD) }];
+    const { supabase } = fake(books, jobs);
+    await sweepStuckBooks(supabase, NOW);
+    expect((await sweepStuckBooks(supabase, NOW)).repairedFailedJob).toBe(0);
   });
 });

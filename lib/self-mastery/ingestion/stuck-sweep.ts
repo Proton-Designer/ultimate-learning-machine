@@ -7,7 +7,11 @@ import { untypedFrom } from "@/lib/self-mastery/untyped-from";
  *     job insert failed, and anything that took a job row away leaves the same thing. Nothing would ever claim them.
  *   - a job that is not done/failed, was claimed at least once, and has not been touched for over STALLED_AFTER_MS. updated_at moves on every claim,
  *     advance and failure, and one step is one chunk (a lease is 6 minutes), so an hour of silence is a dead job.
- * Both are marked FAILED with a message that is retryable, so the library shows "Try again" (retry_book_ingestion, 271).
+ *   - a book still 'processing' whose job is already 'failed'. Failing a book is two writes (the job, then the book: fail-book.ts, and
+ *     part 2 below); if the app stopped between them, or the second write errored, the book was left on "Processing" forever
+ *     (part 1 needs a book with NO job, part 2 skips failed jobs). A job only leaves 'failed' through retry_book_ingestion, which needs the
+ *     book to be 'failed' first and resets job and book in one transaction, so a processing book with a failed job is never one being retried.
+ * All are marked FAILED with a message that is retryable, so the library shows "Try again" (retry_book_ingestion, 271).
  *
  * Bounded (SWEEP_LIMIT rows per query per poll, oldest first) and idempotent: every write is guarded by the state it
  * expects, so a second poll, or two polls at once, finds nothing left to do for a book already failed.
@@ -16,12 +20,19 @@ import { untypedFrom } from "@/lib/self-mastery/untyped-from";
 export const NO_JOB_AFTER_MS = 10 * 60 * 1000;
 export const STALLED_AFTER_MS = 60 * 60 * 1000;
 export const SWEEP_LIMIT = 25;
+/**
+ * A failed job is given this long before its still-processing book is repaired, so the sweep never races the step route's own second write
+ * (which carries the specific message for the person) in the moment between the two. Far longer than that write takes, far shorter than a person waits.
+ */
+export const FAILED_JOB_GRACE_MS = 2 * 60 * 1000;
 export const STUCK_BOOK_MESSAGE = "This book stopped making progress while it was being processed. Tap Try again.";
 
-export type SweepResult = { failedNoJob: number; failedStalled: number; unparked: number };
+export const FAILED_JOB_BOOK_MESSAGE = "Processing this book failed. Tap Try again.";
+
+export type SweepResult = { failedNoJob: number; failedStalled: number; unparked: number; repairedFailedJob: number };
 
 export async function sweepStuckBooks(supabase: SupabaseClient, now: Date = new Date()): Promise<SweepResult> {
-  const result: SweepResult = { failedNoJob: 0, failedStalled: 0, unparked: 0 };
+  const result: SweepResult = { failedNoJob: 0, failedStalled: 0, unparked: 0, repairedFailedJob: 0 };
   try {
     // 1. processing books with no job row.
     const noJobCutoff = new Date(now.getTime() - NO_JOB_AFTER_MS).toISOString();
@@ -64,8 +75,38 @@ export async function sweepStuckBooks(supabase: SupabaseClient, now: Date = new 
         .eq("id", job.id)
         .not("stage", "in", "(done,failed)");
       if (jobError) continue;
+      // If this second write errors the job is already failed and the book is picked up by step 2b on a later poll.
       await untypedFrom(supabase, "books").update({ status: "failed", error_message: STUCK_BOOK_MESSAGE }).eq("id", job.book_id).eq("status", "processing");
       result.failedStalled += 1;
+    }
+
+    // 2b. books still 'processing' whose job is already 'failed' (a crash or an error between the two writes of failing a book).
+    const failedJobCutoff = new Date(now.getTime() - FAILED_JOB_GRACE_MS).toISOString();
+    const { data: processingNow } = await untypedFrom(supabase, "books")
+      .select("id")
+      .eq("status", "processing")
+      .lt("created_at", failedJobCutoff)
+      .order("created_at", { ascending: true })
+      .limit(SWEEP_LIMIT)
+      .returns<{ id: string }[]>();
+    const processingNowIds = (processingNow ?? []).map((b) => b.id);
+    if (processingNowIds.length > 0) {
+      const { data: failedJobs } = await untypedFrom(supabase, "ingestion_jobs")
+        .select("book_id")
+        .in("book_id", processingNowIds)
+        .eq("stage", "failed")
+        .lt("updated_at", failedJobCutoff)
+        .returns<{ book_id: string }[]>();
+      for (const j of failedJobs ?? []) {
+        // select() after the update returns the rows it really changed, so a book the step route failed meanwhile is not counted.
+        const { data: changed, error } = await untypedFrom(supabase, "books")
+          .update({ status: "failed", error_message: FAILED_JOB_BOOK_MESSAGE })
+          .eq("id", j.book_id)
+          .eq("status", "processing")
+          .select("id")
+          .returns<{ id: string }[]>();
+        if (!error) result.repairedFailedJob += (changed ?? []).length;
+      }
     }
 
     // 3. parked jobs with nothing left to wait for. A parked job is only ever released by a submitted result; if the agent's steps are all gone

@@ -90,6 +90,8 @@ function makeMockSupabase(opts: {
   rpcResults?: Record<string, { data: unknown; error: unknown }>;
   /** Keyed by table name ("source_chunks" | "lessons") -- fetchStageTotal's count query result. Defaults to `{count: null, error: null}` for any table not configured, which makes estimateBookProgressPct fall back to its static curve, same as before this file's own tests were updated for the 2026-09-15 fix. */
   countResults?: Record<string, { count: number | null; error: unknown }>;
+  /** When set, a write that marks a book failed (books.status = 'failed') answers with this error: the second of the two writes of failing a book (card 7c). */
+  failBookWriteError?: { message: string };
 }) {
   const rpcCalls: { fn: string; args: unknown }[] = [];
   const claims = [...(opts.claimSequence ?? [opts.claimedJob])];
@@ -104,7 +106,8 @@ function makeMockSupabase(opts: {
   const from = vi.fn((table: string) => ({
     update: (values: unknown) => {
       updateCalls.push({ table, values });
-      return terminal({ error: null }, (column, value) => ltCalls.push({ table, column, value }));
+      const breaks = table === "books" && (values as { status?: string }).status === "failed" && opts.failBookWriteError;
+      return terminal({ error: breaks ? opts.failBookWriteError : null }, (column, value) => ltCalls.push({ table, column, value }));
     },
     select: () => terminal(opts.countResults?.[table] ?? { count: null, error: null }),
   }));
@@ -305,6 +308,50 @@ describe("POST /api/self-mastery/ingestion/step", () => {
     // stuck at "processing" forever with no signal anything went wrong.
     const booksUpdate = mock.updateCalls.find((c) => c.table === "books");
     expect(booksUpdate?.values).toMatchObject({ status: "failed" });
+  });
+
+  describe("failing a book is two writes (job, then book); the second can fail (card 7c)", () => {
+    const lastAttempt = { id: "job-1", stage: "verifying_grounding", cursor_chunk_index: 0, cursor_attempt: 3, max_attempts: 3, book_id: "book-1" };
+
+    it("the book write errors on both tries: the job is failed, the book write was tried twice, and the answer does NOT claim the book was marked", async () => {
+      vi.doMock("@/lib/self-mastery/ingestion/worker-stages", () => ({
+        STAGE_HANDLERS: { verifying_grounding: vi.fn().mockRejectedValue(new Error("embedder unreachable")) },
+      }));
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { createServiceRoleClient } = await import("@/lib/supabase/service-role");
+      const mock = makeMockSupabase({ claimedJob: lastAttempt, failBookWriteError: { message: "database hiccup" } });
+      vi.mocked(createServiceRoleClient).mockReturnValue(mock as never);
+
+      const { POST } = await import("../route");
+      const res = await POST(new Request("http://x", { method: "POST", headers: { authorization: `Bearer ${SECRET}` } }));
+
+      expect(res.status).toBe(500);
+      expect((await res.json()).reason).toBe("attempts_exhausted");
+      expect(mock.updateCalls.filter((c) => c.table === "ingestion_jobs" && (c.values as { stage?: string }).stage === "failed")).toHaveLength(1);
+      expect(mock.updateCalls.filter((c) => c.table === "books" && (c.values as { status?: string }).status === "failed")).toHaveLength(2);
+      expect(spy).toHaveBeenCalled();
+      spy.mockRestore();
+    });
+
+    it("an AI block with the book write erroring reports bookMarkedFailed false; with the write working it reports true", async () => {
+      const reasons: boolean[] = [];
+      for (const failBookWriteError of [{ message: "database hiccup" }, undefined]) {
+        vi.resetModules();
+        const { GatewayCallFailedError: G } = await import("@/lib/self-mastery/ingestion/llm/gateway-provider");
+        vi.doMock("@/lib/self-mastery/ingestion/worker-stages", () => ({
+          STAGE_HANDLERS: { extracting_lessons: vi.fn().mockRejectedValue(new G("gateway call failed -- blocked", undefined, "no_key")) },
+        }));
+        const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+        const { createServiceRoleClient } = await import("@/lib/supabase/service-role");
+        const mock = makeMockSupabase({ claimedJob: { ...lastAttempt, stage: "extracting_lessons", cursor_attempt: 1 }, failBookWriteError });
+        vi.mocked(createServiceRoleClient).mockReturnValue(mock as never);
+        const { POST } = await import("../route");
+        const res = await POST(new Request("http://x", { method: "POST", headers: { authorization: `Bearer ${SECRET}` } }));
+        reasons.push((await res.json()).bookMarkedFailed);
+        spy.mockRestore();
+      }
+      expect(reasons).toEqual([false, true]);
+    });
   });
 
   describe("deterministic AI blocks fail the book on the FIRST attempt with a specific, retryable message (2b)", () => {
