@@ -16,6 +16,12 @@ describe("WeeklyRecapCard", () => {
     expect(card).toHaveTextContent("42 reviews on 5 days of 7");
     expect(screen.getByTestId("weekly-recap-change")).toHaveTextContent("Up 4 points from the week before.");
   });
+  it("says in plain words what 'remembered' means (a review not rated Again), and not on the too-little card where there is no percentage", () => {
+    const { rerender } = render(<WeeklyRecapCard recap={ok()} />);
+    expect(screen.getByTestId("weekly-recap-definition")).toHaveTextContent("Remembered means you didn't rate it Again.");
+    rerender(<WeeklyRecapCard recap={{ kind: "too_little", weekStart: "2026-11-22", weekEnd: "2026-11-28", reviews: 3, daysStudied: 2, needed: 10 }} />);
+    expect(screen.queryByTestId("weekly-recap-definition")).toBeNull();
+  });
   it("says down, about the same, and 'nothing to compare with' in words", () => {
     const { rerender } = render(<WeeklyRecapCard recap={ok({ trend: "down", changePoints: -1 })} />);
     expect(screen.getByTestId("weekly-recap-change")).toHaveTextContent("Down 1 point from the week before.");
