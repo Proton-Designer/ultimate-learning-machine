@@ -76,6 +76,10 @@ M = {
  'purge_granted_to_signed_in': ("'get_session_queue', 'mark_feedback_note_seen', 'match_source_chunks',\n    'reader_save_position',", "'get_session_queue', 'mark_feedback_note_seen', 'match_source_chunks', 'purge_user_data',\n    'reader_save_position',"),
  'search_shows_hidden_books': ("    and b.deleted_at is null   -- a hidden (deleted) book is not searchable: this function is SECURITY DEFINER, so the row rule on books does not apply here\n", ""),
  'purge_own_id_wall_removed': ("  if auth.uid() is not null and auth.uid() <> p_user_id then\n    raise exception 'purge_user_data: caller may only purge their own account';\n  end if;\n", ""),
+ # the file paths the server passes in are no longer checked (any path, another person's too, would be queued under this account)
+ 'purge_path_check_removed': ("  foreach v_path in array coalesce(p_paths, '{}') loop\n    if v_path is null or length(v_path) > 1024 or not starts_with(v_path, p_user_id::text || '/') or position('..' in v_path) > 0 then\n      raise exception 'purge_user_data: a file path is not inside the account''s own folder';\n    end if;\n  end loop;\n", ""),
+ # the file paths the server passes in are ignored (only the books' own paths are queued): files found in the folder would be left behind
+ 'purge_paths_ignored': ("          select unnest(coalesce(p_paths, '{}'))) f", "          select b2.file_path from public.books b2 where false) f"),
  'purge_skips_verdicts': ("  alter table public.lesson_verdicts disable trigger lesson_verdicts_no_update;\n", ""),
  'reviews_not_append_only': ("CREATE TRIGGER reviews_no_update BEFORE UPDATE ON public.reviews FOR EACH ROW EXECUTE FUNCTION public.reject_review_mutation();", "-- (trigger removed)"),
  'storage_policy_any_folder': ("using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],\n    ['books_own_folder_insert'", "using (bucket_id = 'books')$p$],\n    ['books_own_folder_insert'"),

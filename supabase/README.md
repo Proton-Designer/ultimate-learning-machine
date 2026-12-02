@@ -10,7 +10,7 @@
 agent-job test -- scripts/test-schema.sh
 ```
 
-To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 77 mutations, 11 of them planted in the second migration):
+To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 79 mutations, 11 of them planted in the second migration):
 
 ```
 agent-job test -- scripts/test-schema-mutations.sh
@@ -67,6 +67,7 @@ School (classes, class_assessments, questions, `submit_question_review`, questio
 - `book_is_deleted` answers a signed-in caller only about their own books (it used to answer for any book id); the server, with no caller, can still ask about any.
 - Every function that runs with extra rights pins its search path (`public, pg_temp`, or empty).
 - `purge_user_data` is SERVER-ONLY (granted to `service_role`, not to signed-in people): the app deletes an account only after it has checked the current password and a typed confirmation, and a signed-in session (a stolen cookie, an unlocked laptop) must not be able to skip that by calling the function itself. The function still refuses, as a second wall, any id other than the caller's own when a caller is on the request.
+- `purge_user_data(p_user_id, p_paths text[] default '{}')`: the server passes the files it found in the person's storage folder, and they go on the clean-up list IN THE SAME TRANSACTION that deletes the account (all or nothing: a failed or refused purge leaves the list exactly as it was, so a live account's files are never queued for deletion). Every path must start with the person's own id and `/` and contain no `..`; any other path (another person's, empty, null, over 1024 characters, more than 50000 paths) refuses the whole call and nothing is deleted. The books' own `file_path` values are still queued too, and a file is listed once.
 - `match_source_chunks` leaves out the chunks of a hidden (deleted) book (it is SECURITY DEFINER, so the row rule on `books` does not reach it); restoring the book brings them back.
 - `purge_user_data` also lifts the verdict log's lock while it deletes an account (it only lifted the review log's before, so deleting an account with a verdict failed).
 - `pending_storage_deletions` has NO foreign key to `auth.users` on purpose: the clean-up list must outlive the account it came from (a cascade deleted the rows `purge_user_data` had just written, leaving the files in storage). The column stays NOT NULL and the table keeps row-level security.
