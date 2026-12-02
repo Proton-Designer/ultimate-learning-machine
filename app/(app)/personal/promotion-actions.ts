@@ -14,9 +14,9 @@ import { isVerdict, type ActionResult } from "@/lib/promotions/types";
  */
 
 /** What the person writes they will do (one line to a short paragraph). */
-export const ACCEPTED_TEXT_MAX_CHARS = 1_000;
+const ACCEPTED_TEXT_MAX_CHARS = 1_000;
 /** What didn't work. */
-export const REASON_MAX_CHARS = 1_000;
+const REASON_MAX_CHARS = 1_000;
 
 const GENERIC = "Something went wrong. Nothing was saved. Please try again.";
 const BAD_INPUT = "That didn't look right. Reload and try again.";
