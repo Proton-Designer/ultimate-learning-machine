@@ -14,8 +14,7 @@ vi.mock("next/navigation", () => ({
 const opsIds: string[] = [];
 const opsMock = {
   consumeTry: vi.fn(async () => ({ allowed: true as const })),
-  saveCleanupList: vi.fn(async () => {}),
-  stopOpenJobs: vi.fn(async () => {}),
+  listFiles: vi.fn(async () => ["11111111-1111-4111-8111-111111111111/a.pdf"]),
   purge: vi.fn(async () => {}),
   isGone: vi.fn(async () => true),
   removeFiles: vi.fn(async () => ({ remaining: 0 })),
@@ -77,17 +76,20 @@ describe("deleteMyAccount", () => {
 
   it("a failed purge returns a message and does not sign this device out", async () => {
     opsMock.purge.mockRejectedValueOnce(new Error("boom"));
+    opsMock.isGone.mockResolvedValueOnce(false);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const r = await deleteMyAccount({}, form(GOOD));
-    expect(r.error).toMatch(/couldn't finish deleting/);
+    expect(r.error).toMatch(/couldn't delete your account\. Nothing was deleted/);
+    expect(opsMock.removeFiles).not.toHaveBeenCalled();
     expect(signOutMock).not.toHaveBeenCalledWith({ scope: "local" });
   });
 
-  it("success: other sessions are ended before the purge, this device is signed out, and the person is sent to sign in with the notice", async () => {
+  it("success: the purge gets the listed files, nothing is signed out before it, this device is signed out after, and the person is sent to sign in with the notice", async () => {
     await expect(deleteMyAccount({}, form(GOOD))).rejects.toThrow("NEXT_REDIRECT /login?deleted=1");
-    expect(signOutMock).toHaveBeenNthCalledWith(1, { scope: "others" });
-    expect(signOutMock).toHaveBeenCalledWith({ scope: "local" });
     expect(opsMock.purge).toHaveBeenCalledTimes(1);
+    expect(opsMock.purge).toHaveBeenCalledWith(["11111111-1111-4111-8111-111111111111/a.pdf"]);
+    expect(signOutMock).toHaveBeenCalledTimes(1);
+    expect(signOutMock).toHaveBeenCalledWith({ scope: "local" });
   });
 
   it("a missing form value is the same as a wrong one: refused, nothing touched", async () => {

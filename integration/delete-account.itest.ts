@@ -12,6 +12,8 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { signJwt, startGateway, type Gateway } from "./account-stack";
+import { drainPendingStorageDeletions } from "@/lib/self-mastery/ingestion/storage-drain";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
 
 const CONTAINER = process.env.ULM_DA_DB_CONTAINER ?? "";
 const AUTH_PORT = Number(process.env.ULM_DA_AUTH_PORT ?? 0);
@@ -156,6 +158,20 @@ const total = (c: Record<string, number>) => Object.values(c).reduce((a, b) => a
 const userExists = (id: string) => psql(`select count(*) from auth.users where id = '${id}'`) === "1";
 const pending = (id: string) => psql(`select count(*), count(distinct storage_path) from public.pending_storage_deletions where user_id = '${id}'`).split("|").map(Number) as [number, number];
 
+/** Everything that must be exactly as it was after a refusal or a failure before the purge: every row, every file, the clean-up list, the other device's session. */
+async function expectNothingChanged(p: Person, before: Record<string, number>) {
+  expect(userExists(p.id)).toBe(true);
+  expect(counts(p.id)).toEqual(before);
+  expect(pending(p.id)).toEqual([0, 0]); // a live account's files are NEVER on the clean-up list
+  // the REAL drain (what the ingestion route runs every minute) finds nothing to do for this person and every file is still stored
+  await drainPendingStorageDeletions(createServiceRoleClient());
+  for (const f of p.files) expect(gateway.objects.has(f)).toBe(true);
+  expect(counts(p.id)).toEqual(before);
+  // nobody was signed out (the other device can still renew its session)
+  const refreshed = await p.otherDevice.auth.refreshSession();
+  expect(refreshed.error).toBeNull();
+}
+
 beforeAll(async () => {
   expect(CONTAINER, "run this through scripts/test-delete-account.sh").not.toBe("");
   gateway = await startGateway({ auth: AUTH_PORT, rest: REST_PORT });
@@ -197,44 +213,58 @@ describe("deleting an account, against the real database and auth service", () =
     expect(psql(`select count(*) from public.mcp_rate_limit_buckets where bucket_key = 'delete-account:${A.id}'`)).toBe("0");
   });
 
-  it("a wrong password is refused, uses up a try, and deletes nothing", async () => {
+  it("a wrong password is refused, uses up a try, and changes nothing (rows, files, list, jobs, sessions)", async () => {
     const before = counts(A.id);
     const r = await run({ password: "not-the-password-1", confirmation: "DELETE MY ACCOUNT" });
     expect(r.error).toMatch(/password isn't right/);
-    expect(userExists(A.id)).toBe(true);
-    expect(counts(A.id)).toEqual(before);
     expect(psql(`select hits from public.mcp_rate_limit_buckets where bucket_key = 'delete-account:${A.id}'`)).toBe("1");
-    expect(pending(A.id)[0]).toBe(0); // the list is saved only after the password was right
+    await expectNothingChanged(A, before);
   });
 
-  it("when Storage cannot be listed, nothing is deleted and the person sees a clear message", async () => {
+  it("when Storage cannot be listed, nothing is deleted or changed and the person sees a clear message", async () => {
     gateway.fail.list = true;
     const before = counts(A.id);
     const r = await run({ password: PASSWORD, confirmation: "DELETE MY ACCOUNT" });
     gateway.fail.list = false;
-    expect(r.error).toMatch(/get your files ready for removal/);
-    expect(userExists(A.id)).toBe(true);
-    expect(counts(A.id)).toEqual(before);
-    expect(gateway.objects.has(A.files[0]!)).toBe(true);
+    expect(r.error).toMatch(/couldn't read the list of your files\. Nothing was deleted or changed/);
+    await expectNothingChanged(A, before);
   });
 
-  it("when the purge fails, nothing is lost, the file list is already saved (once per file), and the message is clear", async () => {
+  it("a path in another person's folder, or with .., is refused by the database and NOTHING is deleted", async () => {
+    const before = counts(A.id);
+    const admin = createClient(gateway.url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+    for (const bad of [[A.files[0]!, B.files[0]!], [`${A.id}/../${B.id}/x.pdf`], ["x.pdf"], [`${A.id}/ok.pdf`, ""]]) {
+      const r = await admin.rpc("purge_user_data", { p_user_id: A.id, p_paths: bad });
+      expect(r.error?.message ?? "").toMatch(/not inside the account's own folder/);
+    }
+    await expectNothingChanged(A, before);
+  });
+
+  it("when the purge fails, NOTHING is lost and nothing is queued: rows, files, jobs, the clean-up list and sessions are all as they were, and the real drain deletes nothing", async () => {
     psql(`create function public.da_block() returns trigger language plpgsql as $$ begin raise exception 'blocked for the test'; end $$;
           create trigger da_block before delete on auth.users for each row when (old.id = '${A.id}') execute function public.da_block();`, "admin");
+    const before = counts(A.id);
+    expect(before.ingestion_jobs).toBeGreaterThan(0);
+    expect(before.agent_jobs).toBeGreaterThan(0);
     const r = await run({ password: PASSWORD, confirmation: "DELETE MY ACCOUNT" });
-    expect(r.error).toMatch(/couldn't finish deleting your account/);
-    expect(userExists(A.id)).toBe(true);
+    expect(r.error).toMatch(/couldn't delete your account\. Nothing was deleted/);
+    await expectNothingChanged(A, before);
     expect(counts(A.id).books).toBe(2);
     expect(counts(A.id).reviews).toBe(1);
-    expect(pending(A.id)).toEqual([2, 2]); // the book's file and the half-finished upload's file, each once
-    expect([...gateway.objects.keys()]).toEqual(expect.arrayContaining(A.files)); // no file removed while the account exists
+    expect(psql(`select count(*) from public.agent_jobs where user_id = '${A.id}' and status = 'cancelled'`)).toBe("0"); // no job was cancelled
     // this device is still signed in: nothing signed it out
     expect(jar.store.size).toBeGreaterThan(0);
   });
 
-  it("trying again works: success is a redirect to sign in, and the account is really gone", async () => {
+  it("trying again works, even when a file was uploaded after the listing: success is a redirect to sign in, and the account is really gone", async () => {
     psql(`drop trigger da_block on auth.users; drop function public.da_block();`, "admin");
+    // a file the person uploads from another tab AFTER the first listing and BEFORE the purge (the second listing must catch it)
+    gateway.hooks.beforePurge = () => {
+      gateway.objects.set(`${A.id}/late-upload.pdf`, Buffer.from("uploaded in between"));
+      A.files.push(`${A.id}/late-upload.pdf`);
+    };
     const r = await run({ password: PASSWORD, confirmation: "DELETE MY ACCOUNT", userId: B.id, user_id: B.id, id: B.id, email: B.email });
+    gateway.hooks.beforePurge = undefined;
     expect(r).toEqual({ redirect: "/login?deleted=1" });
     expect(userExists(A.id)).toBe(false);
     // the auth service itself says there is no such account any more
@@ -251,7 +281,7 @@ describe("deleting an account, against the real database and auth service", () =
     expect(pending(A.id)[0]).toBe(0);
   });
 
-  it("every file of the person is gone from Storage, including the one no book pointed to", () => {
+  it("every file of the person is gone from Storage, including the one no book pointed to and the one uploaded in between", () => {
     for (const f of A.files) expect(gateway.objects.has(f)).toBe(false);
     expect([...gateway.objects.keys()].filter((k) => k.startsWith(`${A.id}/`))).toEqual([]);
   });
@@ -291,6 +321,7 @@ describe("the limit on tries, against the real counter", () => {
     expect(userExists(C.id)).toBe(true);
     expect(total(counts(C.id))).toBeGreaterThan(15);
     expect(pending(C.id)[0]).toBe(0);
+    for (const f of C.files) expect(gateway.objects.has(f)).toBe(true);
   });
 });
 

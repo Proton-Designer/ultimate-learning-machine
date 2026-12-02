@@ -32,13 +32,6 @@ export async function deleteMyAccount(_prev: DeleteAccountState, form: FormData)
     { password: formString(form, "password"), confirmation: formString(form, "confirmation") },
     {
       verifyPassword: (email, password) => verifyCurrentPassword(email, password, user.id),
-      endOtherSessions: async () => {
-        try {
-          await supabase.auth.signOut({ scope: "others" });
-        } catch {
-          // the account is purged next, which ends every session anyway
-        }
-      },
       ops: accountServerOps(user.id),
     },
   );

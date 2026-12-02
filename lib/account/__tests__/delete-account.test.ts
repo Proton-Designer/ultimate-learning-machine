@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { DELETE_CONFIRMATION_PHRASE, DELETE_MESSAGES, confirmationMatches, deleteOwnAccount, type AccountServerOps, type DeleteAccountDeps } from "../delete-account";
 
 /** Every step records its name, so the ORDER is part of what is tested. */
-function setup(overrides: Partial<{ [K in keyof AccountServerOps]: AccountServerOps[K] }> & { verifyPassword?: DeleteAccountDeps["verifyPassword"]; endOtherSessions?: DeleteAccountDeps["endOtherSessions"] } = {}) {
+const FILES = ["u/a.pdf", "u/b.pdf"];
+function setup(overrides: Partial<{ [K in keyof AccountServerOps]: AccountServerOps[K] }> & { verifyPassword?: DeleteAccountDeps["verifyPassword"] } = {}) {
   const calls: string[] = [];
-  const step = <T,>(name: string, value: T) => vi.fn(async () => { calls.push(name); return value; });
+  const step = <T,>(name: string, value: T) => vi.fn(async (..._args: unknown[]) => { calls.push(name); return value; });
   const ops: AccountServerOps = {
     consumeTry: step("consumeTry", { allowed: true } as const),
-    saveCleanupList: step("saveCleanupList", undefined),
-    stopOpenJobs: step("stopOpenJobs", undefined),
+    listFiles: step("listFiles", FILES),
     purge: step("purge", undefined),
     isGone: step("isGone", true),
     removeFiles: step("removeFiles", { remaining: 0 }),
@@ -16,7 +16,6 @@ function setup(overrides: Partial<{ [K in keyof AccountServerOps]: AccountServer
   };
   const deps: DeleteAccountDeps = {
     verifyPassword: overrides.verifyPassword ?? vi.fn(async () => { calls.push("verifyPassword"); return true; }),
-    endOtherSessions: overrides.endOtherSessions ?? vi.fn(async () => { calls.push("endOtherSessions"); }),
     ops: { ...ops, ...Object.fromEntries(Object.entries(overrides).filter(([k]) => k in ops)) } as AccountServerOps,
     log: () => {},
   };
@@ -27,21 +26,29 @@ const PERSON = { email: "a@example.test" };
 const GOOD = { password: "correct horse battery", confirmation: DELETE_CONFIRMATION_PHRASE };
 
 describe("the order of the steps", () => {
-  it("runs tries, password, file list, jobs, sessions, purge, confirmation, files, in exactly this order, and reports success", async () => {
+  it("runs tries, password, listing, purge, confirmation, files, in exactly this order, and reports success", async () => {
     const { calls, deps } = setup();
     expect(await deleteOwnAccount(PERSON, GOOD, deps)).toEqual({ ok: true, filesLeft: 0 });
-    expect(calls).toEqual(["consumeTry", "verifyPassword", "saveCleanupList", "stopOpenJobs", "endOtherSessions", "purge", "isGone", "removeFiles", "forgetTries"]);
+    expect(calls).toEqual(["consumeTry", "verifyPassword", "listFiles", "purge", "isGone", "removeFiles", "forgetTries"]);
   });
 
-  it("THE LIST COMES BEFORE THE ACCOUNT GOES: the clean-up list is saved before the purge, and files are removed only after the purge", async () => {
+  it("THE LIST GOES INTO THE PURGE: the files that were listed are handed to the purge, which queues them in its own transaction; nothing else writes them", async () => {
+    const { deps } = setup();
+    await deleteOwnAccount(PERSON, GOOD, deps);
+    expect(deps.ops.purge).toHaveBeenCalledTimes(1);
+    expect(deps.ops.purge).toHaveBeenCalledWith(FILES);
+    // the interface has no step that saves a list or stops jobs: before the purge the ops only READ (consumeTry counts a try, listFiles reads)
+    expect(Object.keys(deps.ops).sort()).toEqual(["consumeTry", "forgetTries", "isGone", "listFiles", "purge", "removeFiles"]);
+  });
+
+  it("files are removed only after the purge and the confirmation that the account is gone", async () => {
     const { calls, deps } = setup();
     await deleteOwnAccount(PERSON, GOOD, deps);
-    expect(calls.indexOf("saveCleanupList")).toBeGreaterThanOrEqual(0);
-    expect(calls.indexOf("saveCleanupList")).toBeLessThan(calls.indexOf("purge"));
-    expect(calls.indexOf("purge")).toBeLessThan(calls.indexOf("removeFiles"));
+    expect(calls.indexOf("purge")).toBeLessThan(calls.indexOf("isGone"));
+    expect(calls.indexOf("isGone")).toBeLessThan(calls.indexOf("removeFiles"));
   });
 
-  it("the password is checked before anything is saved, stopped or purged", async () => {
+  it("the password is checked before anything is listed or purged", async () => {
     const { calls, deps } = setup({ verifyPassword: vi.fn(async () => false) });
     expect(await deleteOwnAccount(PERSON, GOOD, deps)).toEqual({ ok: false, message: DELETE_MESSAGES.passwordWrong });
     expect(calls).toEqual(["consumeTry"]);
@@ -101,36 +108,41 @@ describe("the limit on tries", () => {
 });
 
 describe("a step that fails stops there, says so, and is safe to try again", () => {
-  it("the auth service cannot be asked: nothing is saved, stopped or purged", async () => {
+  it("the auth service cannot be asked: nothing is listed or purged", async () => {
     const { deps } = setup({ verifyPassword: vi.fn(async () => { throw new Error("auth down"); }) });
     expect(await deleteOwnAccount(PERSON, GOOD, deps)).toEqual({ ok: false, message: DELETE_MESSAGES.passwordCheckDown });
-    expect(deps.ops.saveCleanupList).not.toHaveBeenCalled();
+    expect(deps.ops.listFiles).not.toHaveBeenCalled();
     expect(deps.ops.purge).not.toHaveBeenCalled();
   });
 
-  it("the file list cannot be saved: the account is NOT purged and no job is stopped", async () => {
-    const { deps } = setup({ saveCleanupList: vi.fn(async () => { throw new Error("storage down"); }) });
+  it("the files cannot be listed: the account is NOT purged, nothing is removed, and the message says nothing was changed", async () => {
+    const { deps } = setup({ listFiles: vi.fn(async () => { throw new Error("storage down"); }) });
     expect(await deleteOwnAccount(PERSON, GOOD, deps)).toEqual({ ok: false, message: DELETE_MESSAGES.listFailed });
-    expect(deps.ops.stopOpenJobs).not.toHaveBeenCalled();
     expect(deps.ops.purge).not.toHaveBeenCalled();
     expect(deps.ops.removeFiles).not.toHaveBeenCalled();
+    expect(deps.ops.forgetTries).not.toHaveBeenCalled();
   });
 
-  it("jobs cannot be stopped: the account is NOT purged and other sessions are not ended", async () => {
-    const { deps } = setup({ stopOpenJobs: vi.fn(async () => { throw new Error("db"); }) });
-    expect(await deleteOwnAccount(PERSON, GOOD, deps)).toEqual({ ok: false, message: DELETE_MESSAGES.jobsFailed });
-    expect(deps.ops.purge).not.toHaveBeenCalled();
-    expect(deps.endOtherSessions).not.toHaveBeenCalled();
-  });
-
-  it("the purge fails: a clear message, no success, NO file removed, and the same call can be made again", async () => {
+  it("the purge fails and the account still exists: a clear message, no success, NO file removed, and the same call can be made again", async () => {
     let attempt = 0;
-    const { calls, deps } = setup({ purge: vi.fn(async () => { attempt += 1; calls.push("purge"); if (attempt === 1) throw new Error("rolled back"); }) });
+    const { calls, deps } = setup({ purge: vi.fn(async () => { attempt += 1; calls.push("purge"); if (attempt === 1) throw new Error("rolled back"); }), isGone: vi.fn(async () => attempt > 1) });
     expect(await deleteOwnAccount(PERSON, GOOD, deps)).toEqual({ ok: false, message: DELETE_MESSAGES.purgeFailed });
     expect(deps.ops.removeFiles).not.toHaveBeenCalled();
     expect(deps.ops.forgetTries).not.toHaveBeenCalled();
     expect(await deleteOwnAccount(PERSON, GOOD, deps)).toEqual({ ok: true, filesLeft: 0 });
-    expect(calls.filter((c) => c === "saveCleanupList")).toHaveLength(2); // the list step is safe to run twice (the real one never lists a path twice: tested on a database)
+    expect(calls.filter((c) => c === "listFiles")).toHaveLength(2); // listing is a read: safe to run twice
+  });
+
+  it("the purge call reports an error but the account IS gone (the answer was lost after the commit): success, and the files still go", async () => {
+    const { deps } = setup({ purge: vi.fn(async () => { throw new Error("connection reset"); }), isGone: vi.fn(async () => true) });
+    expect(await deleteOwnAccount(PERSON, GOOD, deps)).toEqual({ ok: true, filesLeft: 0 });
+    expect(deps.ops.removeFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it("the purge reports an error and the auth service cannot say: not confirmed, nothing claimed either way, no file removed", async () => {
+    const { deps } = setup({ purge: vi.fn(async () => { throw new Error("connection reset"); }), isGone: vi.fn(async () => { throw new Error("unknown"); }) });
+    expect(await deleteOwnAccount(PERSON, GOOD, deps)).toEqual({ ok: false, message: DELETE_MESSAGES.notConfirmed });
+    expect(deps.ops.removeFiles).not.toHaveBeenCalled();
   });
 
   it("NEVER SUCCESS UNLESS THE ACCOUNT IS REALLY GONE: the purge returned but the auth service still knows the account, or cannot say", async () => {

@@ -11,8 +11,8 @@ import { DELETE_TRIES_LIMIT, DELETE_TRIES_WINDOW_SECONDS, type AccountServerOps 
  * path from the caller. The source guard (lib/auth/source-guards.ts, findAccountDeletionProblems) keeps it that way.
  *
  * The server key is used for what the signed-in person's own client cannot or should not do: list and remove their files in Storage
- * (after the account is gone there is no session to do it with), run purge_user_data (so the app does not depend on that function
- * being callable by signed-in people), count password tries, and ask the auth service whether the account still exists.
+ * (after the account is gone there is no session to do it with), run purge_user_data (server-only; it also queues the files, in the
+ * same transaction), count password tries, and ask the auth service whether the account still exists. Before the purge it only READS.
  */
 const BOOKS_BUCKET = "books";
 const PAGE = 100;
@@ -65,30 +65,13 @@ export function accountServerOps(userId: string): AccountServerOps {
       throw new Error("the try counter gave an answer nobody understands");
     },
 
-    async saveCleanupList() {
-      const supabase = db();
-      const paths = await ownedPaths();
-      if (paths.length === 0) return;
-      const { data: existing, error: readError } = await untypedFrom(supabase, "pending_storage_deletions").select("storage_path").eq("user_id", userId).returns<{ storage_path: string }[]>();
-      if (readError) throw new Error(`reading the clean-up list failed: ${readError.message}`);
-      const have = new Set((existing ?? []).map((r) => r.storage_path));
-      const missing = paths.filter((p) => !have.has(p));
-      for (let i = 0; i < missing.length; i += INSERT_CHUNK) {
-        const { error } = await untypedFrom(supabase, "pending_storage_deletions").insert(missing.slice(i, i + INSERT_CHUNK).map((storage_path) => ({ storage_path, user_id: userId })));
-        if (error) throw new Error(`saving the clean-up list failed: ${error.message}`);
-      }
+    async listFiles() {
+      return await ownedPaths();
     },
 
-    async stopOpenJobs() {
-      const supabase = db();
-      const { error: agentError } = await untypedFrom(supabase, "agent_jobs").update({ status: "cancelled", completed_at: new Date().toISOString() }).eq("user_id", userId).in("status", ["pending", "claimed", "applying"]);
-      if (agentError) throw new Error(`cancelling agent jobs failed: ${agentError.message}`);
-      const { error: ingestError } = await untypedFrom(supabase, "ingestion_jobs").delete().eq("user_id", userId);
-      if (ingestError) throw new Error(`removing processing jobs failed: ${ingestError.message}`);
-    },
-
-    async purge() {
-      const { error } = await db().rpc("purge_user_data", { p_user_id: userId });
+    async purge(paths: string[]) {
+      // the list goes IN the purge call: the database puts it on the clean-up list in the same transaction that deletes the account
+      const { error } = await db().rpc("purge_user_data", { p_user_id: userId, p_paths: paths });
       if (error) throw new Error(error.message);
     },
 
@@ -104,6 +87,20 @@ export function accountServerOps(userId: string): AccountServerOps {
     async removeFiles() {
       try {
         const supabase = db();
+        // the account is gone, so listing again and queueing is safe: a file uploaded between the first listing and the purge goes too
+        try {
+          const now = await ownedPaths();
+          if (now.length > 0) {
+            const { data: existing } = await untypedFrom(supabase, "pending_storage_deletions").select("storage_path").eq("user_id", userId).returns<{ storage_path: string }[]>();
+            const have = new Set((existing ?? []).map((r) => r.storage_path));
+            const missing = now.filter((p) => !have.has(p));
+            for (let i = 0; i < missing.length; i += INSERT_CHUNK) {
+              await untypedFrom(supabase, "pending_storage_deletions").insert(missing.slice(i, i + INSERT_CHUNK).map((storage_path) => ({ storage_path, user_id: userId })));
+            }
+          }
+        } catch {
+          // the second listing is best effort: what the purge queued is still removed below
+        }
         for (;;) {
           const { data: rows, error } = await untypedFrom(supabase, "pending_storage_deletions").select("id, storage_path").eq("user_id", userId).lt("attempts", 5).order("created_at", { ascending: true }).limit(PAGE).returns<{ id: string; storage_path: string }[]>();
           if (error || !rows || rows.length === 0) break;

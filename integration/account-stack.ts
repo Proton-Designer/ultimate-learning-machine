@@ -15,6 +15,8 @@ export interface Gateway {
   objects: Map<string, Buffer>;
   /** make listing / removing fail with a 500 (to test a step that fails) */
   fail: { list: boolean; remove: boolean };
+  /** things that happen while a request passes through (e.g. a file uploaded just before the purge reaches the database) */
+  hooks: { beforePurge?: () => void };
   /** calls made to the fake Storage, in order */
   log: string[];
   stop: () => Promise<void>;
@@ -42,6 +44,7 @@ export async function startGateway(ports: { auth: number; rest: number }): Promi
   const objects = new Map<string, Buffer>();
   const fail = { list: false, remove: false };
   const log: string[] = [];
+  const hooks: Gateway["hooks"] = {};
 
   const forward = async (req: IncomingMessage, res: ServerResponse, port: number, rest: string) => {
     const body = await readBody(req);
@@ -61,6 +64,7 @@ export async function startGateway(ports: { auth: number; rest: number }): Promi
       const reqUrl = new URL(req.url ?? "/", "http://gateway");
       const p = reqUrl.pathname;
       if (p.startsWith("/auth/v1/")) return await forward(req, res, ports.auth, `/${p.slice("/auth/v1/".length)}${reqUrl.search}`);
+      if (p === "/rest/v1/rpc/purge_user_data") hooks.beforePurge?.();
       if (p.startsWith("/rest/v1/")) return await forward(req, res, ports.rest, `/${p.slice("/rest/v1/".length)}${reqUrl.search}`);
 
       const s = decodeURIComponent(p);
@@ -96,5 +100,5 @@ export async function startGateway(ports: { auth: number; rest: number }): Promi
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
-  return { url: `http://127.0.0.1:${port}`, objects, fail, log, stop: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  return { url: `http://127.0.0.1:${port}`, objects, fail, hooks, log, stop: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 }
