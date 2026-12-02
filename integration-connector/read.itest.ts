@@ -45,7 +45,7 @@ const asCaller = (owner: string) => `select set_config('request.jwt.claims', '{"
 function seedBook(owner: string, b: typeof V, title: string, word: string) {
   psql(`${asCaller(owner)}
 insert into public.books (id, user_id, title, status) values ('${b.book}', '${owner}', '${title}', 'ready');
-insert into public.book_sections (id, book_id, user_id, title, summary) values ('${b.sec}', '${b.book}', '${owner}', 'Sec ${title}', 'summary ${word}');
+insert into public.book_sections (id, book_id, user_id, title, summary, summarized_by) values ('${b.sec}', '${b.book}', '${owner}', 'Sec ${title}', 'summary ${word}', 'seed');
 insert into public.source_chunks (id, book_id, user_id, section_id, text, sort_order) values ('${b.chunk}', '${b.book}', '${owner}', '${b.sec}', 'text ${word}', 1);
 insert into public.lessons (id, book_id, user_id, section_id, source_chunk_id, title, core_claim, provenance_quote, action_template) values ('${b.lesson}', '${b.book}', '${owner}', '${b.sec}', '${b.chunk}', 'Lesson ${title}', 'claim ${word}', 'quote ${word}', 'do ${word}');
 insert into public.cards (id, lesson_id, book_id, user_id, prompt_type, prompt, answer) values ('${b.card}', '${b.lesson}', '${b.book}', '${owner}', 'free_recall', 'Q ${word}', 'A ${word}');
