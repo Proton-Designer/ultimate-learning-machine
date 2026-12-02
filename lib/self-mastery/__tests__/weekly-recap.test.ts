@@ -73,6 +73,16 @@ describe("buildWeeklyRecap", () => {
     const r = buildWeeklyRecap({ reviews: rs, books, timezone: TZ, now: NOW });
     expect(r).toMatchObject({ kind: "ok", reviews: MIN_REVIEWS + 1, rememberedPct: 91 });
   });
+  it("the first instant of the week counts (Sunday 00:00 in the person's zone)", () => {
+    const rs = [...reviews(MIN_REVIEWS - 1, MIN_REVIEWS - 1, LAST), ...reviews(1, 1, "2026-11-22T06:00:00Z")];
+    expect(buildWeeklyRecap({ reviews: rs, books, timezone: TZ, now: NOW })).toMatchObject({ kind: "ok", reviews: MIN_REVIEWS });
+  });
+  it("a book's own share remembered counts Hard as remembered too", () => {
+    const hard = (n: number, bookId: string): ReviewForRecap[] => Array.from({ length: n }, () => ({ reviewedAt: LAST, rating: 2, bookId }));
+    const rs = [...hard(5, A), ...reviews(5, 5, LAST, B)];
+    // book A: 5 Hard = 100% remembered; book B: 5 Good = 100%: equal, so nothing is named. If Hard were not counted A would read 0% and be named weakest.
+    expect(buildWeeklyRecap({ reviews: rs, books, timezone: TZ, now: NOW })).toMatchObject({ rememberedPct: 100, strongestBook: null, weakestBook: null });
+  });
   it("reviews of hidden books are not counted, even when handed in", () => {
     const rs = [...reviews(6, 6, LAST, A), ...reviews(20, 0, LAST, "dddddddd-dddd-4ddd-8ddd-dddddddddddd")];
     expect(buildWeeklyRecap({ reviews: rs, books, timezone: TZ, now: NOW })).toMatchObject({ kind: "too_little", reviews: 6 });
@@ -156,7 +166,15 @@ describe("getWeeklyRecap (the queries)", () => {
     db.tables.profiles = [{ user_id: ME, timezone: "Not/AZone" }];
     expect(await getWeeklyRecap(asClient(db), ME, NOW)).toMatchObject({ kind: "ok", reviews: 10 });
   });
-  it("a database error is thrown, never turned into numbers", async () => {
+  it.each(["profiles", "books", "reviews"])("a database error reading %s is thrown, never turned into numbers", async (table) => {
+    const db = new FakeDb();
+    seed(db, Array.from({ length: 10 }, () => ({ user: ME, at: LAST, rating: 3, book: A })));
+    const real = db.from.bind(db);
+    const boom = { select: () => boom, eq: () => boom, is: () => boom, gte: () => boom, lt: () => boom, order: () => boom, range: () => boom, maybeSingle: () => boom, then: (res: (v: unknown) => void) => res({ data: null, error: new Error(`${table} down`) }) };
+    db.from = ((t: string) => (t === table ? boom : real(t))) as typeof db.from;
+    await expect(getWeeklyRecap(asClient(db), ME, NOW)).rejects.toThrow(`${table} down`);
+  });
+  it("a database error is thrown, never turned into numbers (profile query stub)", async () => {
     const failing = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: new Error("db down") }) }) }) }) } as unknown as SupabaseClient;
     await expect(getWeeklyRecap(failing, ME, NOW)).rejects.toThrow("db down");
   });
