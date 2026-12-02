@@ -80,6 +80,14 @@ begin
   if not has_function_privilege('service_role', 'public.get_vault_secrets(text[])', 'execute') then
     raise exception 'service_role cannot execute get_vault_secrets';
   end if;
+  -- account purge is server-only: a signed-in person (or a stolen session) cannot delete the account by calling it directly, so the
+  -- password check in front of the app's delete button cannot be bypassed
+  if has_function_privilege('authenticated', 'public.purge_user_data(uuid)', 'execute') then
+    raise exception 'authenticated can execute purge_user_data';
+  end if;
+  if not has_function_privilege('service_role', 'public.purge_user_data(uuid)', 'execute') then
+    raise exception 'service_role cannot execute purge_user_data';
+  end if;
   -- every SECURITY DEFINER function pins its search path (empty, pg_catalog, or ending in pg_temp)
   for r in select p.proname from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
            where ns.nspname = 'public' and p.prosecdef and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
@@ -1022,7 +1030,38 @@ begin
 end $$;
 rollback;
 
-\echo == 9. account purge removes everything of A, leaves B
+\echo == 8c. search leaves out a hidden book (match_source_chunks is SECURITY DEFINER: the row rule on books does not reach it)
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare q vector(384) := array_fill(0.1::real, array[384])::vector; r jsonb; n int;
+begin
+  insert into public.books (id, title) values ('a1000000-0000-0000-0000-0000000000d1', 'Searchable');
+  insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-0000000000d1', 'a1000000-0000-0000-0000-0000000000d1', 'S');
+  insert into public.source_chunks (id, book_id, section_id, text, embedding, embedding_model) values ('a3000000-0000-0000-0000-0000000000d1', 'a1000000-0000-0000-0000-0000000000d1', 'a2000000-0000-0000-0000-0000000000d1', 'findable words', q, 'm');
+  -- history (an adopted lesson), so that deleting the book HIDES it instead of removing it
+  insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-0000000000d1', 'a1000000-0000-0000-0000-0000000000d1', 'a2000000-0000-0000-0000-0000000000d1', 'a3000000-0000-0000-0000-0000000000d1', 'L', 'q');
+  insert into public.lesson_promotions (id, lesson_id, accepted_text) values ('a6000000-0000-0000-0000-0000000000d1', 'a4000000-0000-0000-0000-0000000000d1', 'Do it');
+  insert into public.lesson_verdicts (promotion_id, verdict) values ('a6000000-0000-0000-0000-0000000000d1', 'adopted');
+  select count(*) into n from public.match_source_chunks(q, 'm', 10) where id = 'a3000000-0000-0000-0000-0000000000d1';
+  if n <> 1 then raise exception 'search does not find the chunk of a visible book'; end if;
+  r := public.delete_book('a1000000-0000-0000-0000-0000000000d1');
+  if (r->>'hard_deleted')::boolean then raise exception 'test setup: the book was meant to be hidden, not removed'; end if;
+  select count(*) into n from public.match_source_chunks(q, 'm', 10) where book_id = 'a1000000-0000-0000-0000-0000000000d1';
+  if n <> 0 then raise exception 'search still finds the text of a hidden book'; end if;
+  perform public.restore_book('a1000000-0000-0000-0000-0000000000d1');
+  select count(*) into n from public.match_source_chunks(q, 'm', 10) where id = 'a3000000-0000-0000-0000-0000000000d1';
+  if n <> 1 then raise exception 'search does not find the chunk again after the book is restored'; end if;
+  -- the plain text search of the app reads source_chunks directly: the table's own rule does NOT hide a hidden book (the app joins the book)
+  perform public.delete_book('a1000000-0000-0000-0000-0000000000d1');
+  select count(*) into n from public.source_chunks sc join public.books b on b.id = sc.book_id where sc.book_id = 'a1000000-0000-0000-0000-0000000000d1' and b.deleted_at is null;
+  if n <> 0 then raise exception 'a hidden book still looks visible through the join the app search uses'; end if;
+  perform public.restore_book('a1000000-0000-0000-0000-0000000000d1');
+end $$;
+rollback;
+
+\echo == 9. account purge is server-only, then removes everything of A, leaves B
 -- one of A's files is ALREADY on the clean-up list: purge must not list it a second time
 insert into public.pending_storage_deletions (storage_path, user_id) values ('aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a');
 -- ... and one row of B's lists a file that sits in A's folder (the folder rule forbids that, so the rule is lifted for this setup
@@ -1037,6 +1076,31 @@ insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000
 update public.books set file_path = 'aaaaaaaa-0000-0000-0000-00000000000a/book.pdf' where id = 'a1000000-0000-0000-0000-000000000001';
 insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-000000000002', 'Second', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf');
 insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-000000000003', 'Second copy', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf');
+commit;
+-- who may call it: not a signed-in person (not even for their own account), not a signed-out caller; the server key may
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a')$q$, '42501');
+  perform ulm_test.expect_err($q$select public.purge_user_data('bbbbbbbb-0000-0000-0000-00000000000b')$q$, '42501');
+end $$;
+commit;
+begin;
+set local role anon;
+do $$ begin perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a')$q$, '42501'); end $$;
+commit;
+-- the function's own wall stays as a second wall: with a caller on the request, only that caller's own id is accepted
+begin;
+set local role service_role;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$ begin perform ulm_test.expect_err($q$select public.purge_user_data('bbbbbbbb-0000-0000-0000-00000000000b')$q$, '%caller may only purge their own account%'); end $$;
+commit;
+do $$ begin if not exists (select 1 from auth.users where id = 'bbbbbbbb-0000-0000-0000-00000000000b') then raise exception 'B was purged by a refused call'; end if; end $$;
+-- the server key purges A (no caller on the request)
+begin;
+set local role service_role;
 select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a');
 commit;
 delete from public.pending_storage_deletions where user_id = 'bbbbbbbb-0000-0000-0000-00000000000b' and storage_path like '%/hidden.pdf';

@@ -72,6 +72,10 @@ M = {
  'ingestion_jobs_readable_by_all': ("CREATE POLICY ingestion_jobs_select_own ON public.ingestion_jobs FOR SELECT TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid)));", "CREATE POLICY ingestion_jobs_select_own ON public.ingestion_jobs FOR SELECT TO authenticated USING (true);"),
  'pre_storage_other_rules_not_listed': ("      and policyname not in ('books_own_folder_select', 'books_own_folder_insert', 'books_own_folder_update', 'books_own_folder_delete')\n", "      and false\n"),
  'storage_lists_our_own_rules': ("      and policyname not in ('books_own_folder_select', 'books_own_folder_insert', 'books_own_folder_update', 'books_own_folder_delete')\n", ""),
+ # --- fix: account purge is server-only; search leaves out a hidden book
+ 'purge_granted_to_signed_in': ("'get_session_queue', 'mark_feedback_note_seen', 'match_source_chunks',\n    'reader_save_position',", "'get_session_queue', 'mark_feedback_note_seen', 'match_source_chunks', 'purge_user_data',\n    'reader_save_position',"),
+ 'search_shows_hidden_books': ("    and b.deleted_at is null   -- a hidden (deleted) book is not searchable: this function is SECURITY DEFINER, so the row rule on books does not apply here\n", ""),
+ 'purge_own_id_wall_removed': ("  if auth.uid() is not null and auth.uid() <> p_user_id then\n    raise exception 'purge_user_data: caller may only purge their own account';\n  end if;\n", ""),
  'purge_skips_verdicts': ("  alter table public.lesson_verdicts disable trigger lesson_verdicts_no_update;\n", ""),
  'reviews_not_append_only': ("CREATE TRIGGER reviews_no_update BEFORE UPDATE ON public.reviews FOR EACH ROW EXECUTE FUNCTION public.reject_review_mutation();", "-- (trigger removed)"),
  'storage_policy_any_folder': ("using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],\n    ['books_own_folder_insert'", "using (bucket_id = 'books')$p$],\n    ['books_own_folder_insert'"),
