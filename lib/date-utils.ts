@@ -51,11 +51,11 @@ export function formatRelativeDuration(diffMinutes: number): string {
 
 /**
  * Like formatRelativeDuration, but for a WINDOW rather than a hard
- * deadline (currently: an open prayer window) — `dueAt` is when the
+ * deadline (e.g. an open time window) — `dueAt` is when the
  * window opens, `windowEndAt` is when it closes. Once the window has
  * opened (dueAt has passed) but hasn't closed yet, plain
  * formatRelativeDuration(dueAt - now) reads as "2h overdue," which is
- * backwards: the prayer isn't late, it has 2 hours left to be prayed.
+ * backwards: it isn't late, it has 2 hours left.
  * This instead reports "2h left" (time until windowEndAt) for exactly
  * that in-between state, and falls back to formatRelativeDuration's
  * usual "in Xh" / "Xh overdue" / "now" everywhere else (before the
@@ -80,7 +80,7 @@ export function getWeekStartDate(dateStr: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-/** 0 (Sunday) – 6 (Saturday) for a YYYY-MM-DD string, matching workout_schedule's convention. */
+/** 0 (Sunday) – 6 (Saturday) for a YYYY-MM-DD string, Sunday-first. */
 export function dayOfWeekFromDateString(dateStr: string): number {
   const [y, m, d] = dateStr.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
@@ -95,7 +95,7 @@ export function weekDatesFrom(weekStart: string): string[] {
  * Every date string (YYYY-MM-DD) for a given calendar year/month — pure
  * calendar arithmetic on integers the caller already resolved through a
  * timezone (e.g. `localDateString`'s own year/month), not a derivation
- * from "now" itself, so this doesn't carry the AGENTS.md instant+timezone
+ * from "now" itself, so this doesn't carry the project's calendar-date rule instant+timezone
  * risk: a Gregorian month's length is a calendrical fact, not something
  * that depends on which timezone is asking.
  */
@@ -180,15 +180,14 @@ function ordinalSuffix(day: number): string {
 }
 
 /**
- * "Sep. 3rd" for a YYYY-MM-DD calendar date — Ayman's requested display
- * format (2026-08-26: "Month and day not the numbered date"). Every school
- * due date, assessment date and task date renders through this; none of
- * them should ever print a raw `2026-09-03` at a user again.
+ * "Sep. 3rd" for a YYYY-MM-DD calendar date — the product's display
+ * format (month and day, not the numbered date). Every calendar date shown to a person
+ * renders through this; none should ever print a raw `2026-09-03`.
  *
  * `dateStr` is parsed by SPLITTING THE STRING, never `new Date(dateStr)`.
  * That constructor parses a bare date as UTC midnight, which in any zone
- * behind UTC (Ayman is America/Chicago) renders one day EARLIER — the exact
- * bug class AGENTS.md documents having shipped three times. There is no
+ * behind UTC (e.g. America/Chicago) renders one day EARLIER — the exact
+ * bug class the project's calendar-date rule documents having shipped three times. There is no
  * instant here and no timezone needed: a calendar date string is already
  * local, and formatting it must not round-trip through a Date at all.
  *
