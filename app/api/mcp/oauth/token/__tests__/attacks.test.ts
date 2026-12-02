@@ -134,6 +134,9 @@ describe("what the registered address may look like (validated by the real valid
     "claude://cb",
     "https:///cb",
     "//a.example/cb",
+    "https://a.example\\cb",
+    "https://a.example/cb\n",
+    "https://a.example/\tcb",
   ])("%s is refused", async (u) => {
     const { validateClientRegistration } = await import("@/lib/mcp/oauth");
     expect(validateClientRegistration({ redirect_uris: [u] }).ok).toBe(false);
