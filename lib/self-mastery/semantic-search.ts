@@ -70,8 +70,10 @@ function bookTitleOf(row: ChunkWithBook): string {
 async function textFallbackSearch(supabase: TypedClient, userId: string, query: string): Promise<SearchLibraryResult> {
   const { data, error } = await supabase
     .from("source_chunks")
-    .select("id, book_id, text, page_start, page_end, books(title)")
+    // books!inner + deleted_at is null: the chunks of a hidden (deleted) book are not searchable. The table's own row rule does not look at the book.
+    .select("id, book_id, text, page_start, page_end, books!inner(title, deleted_at)")
     .eq("user_id", userId)
+    .is("books.deleted_at", null)
     .ilike("text", `%${escapeForIlike(query)}%`)
     .order("sort_order", { ascending: true })
     .limit(TEXT_FALLBACK_LIMIT);

@@ -47,6 +47,8 @@ run_tests() {
   echo "== every function was executed (separate session so call counts are flushed)"
   sleep 2
   pg_sql < supabase/tests/function_coverage.test.sql
+  echo "== 20 simultaneous key checks of one person: exactly 10 allowed (the lock)"
+  scripts/key-check-parallel.sh "$NAME"
 }
 
 echo "######## A. empty database"

@@ -14,7 +14,7 @@ function makeClient(opts: { textRows?: unknown[]; rpcRows?: unknown[]; rpcError?
   const calls: Call[] = [];
   const from = vi.fn(() => {
     const chain: Record<string, unknown> = {};
-    for (const method of ["select", "eq", "ilike", "order", "limit"]) {
+    for (const method of ["select", "eq", "is", "ilike", "order", "limit"]) {
       chain[method] = vi.fn((...args: unknown[]) => {
         calls.push({ method, args });
         return chain;
@@ -51,6 +51,16 @@ describe("searchLibrary", () => {
     ]);
     expect(calls.some((c) => c.method === "eq" && c.args[0] === "user_id" && c.args[1] === "u1")).toBe(true);
     expect(calls.some((c) => c.method === "ilike" && c.args[0] === "text" && c.args[1] === "%habits%")).toBe(true);
+  });
+
+  it("no_key text fallback joins the book and leaves out a hidden (deleted) book: books!inner and deleted_at is null", async () => {
+    getUserEmbeddingsMock.mockResolvedValueOnce({ status: "no_key" });
+    const { client, calls } = makeClient({ textRows: [] });
+    await searchLibrary(client, "u1", "habits");
+    const select = calls.find((c) => c.method === "select")!.args[0] as string;
+    expect(select).toContain("books!inner(");
+    expect(select).toContain("deleted_at");
+    expect(calls.some((c) => c.method === "is" && c.args[0] === "books.deleted_at" && c.args[1] === null)).toBe(true);
   });
 
   it("no_key text fallback escapes % _ \\ so they are literal, not wildcards", async () => {
