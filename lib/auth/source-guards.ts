@@ -9,7 +9,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { classifyPath, SECRET_GUARDED_ROUTES, SESSION_CREATING_ROUTES } from "./route-access";
+import { classifyPath, OPEN_STATUS_ROUTES, SECRET_GUARDED_ROUTES, SESSION_CREATING_ROUTES } from "./route-access";
 
 export const SESSION_CHECK = /\b(?:requireUser|getAuthedUser|requirePageUser)\s*\(/;
 export const HANDLER_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
@@ -231,6 +231,18 @@ export function findAccessProblems(appDir: string): string[] {
           if (!/^\s*if\s*\([^)]*\)\s*(?:\{\s*)?return\b/.test(after)) {
             problems.push(`${where}: ${h.name} on ${url} must return the refusal of its secret check (\`if (denied) return denied;\`)`);
           }
+        }
+      } else if (OPEN_STATUS_ROUTES.includes(url)) {
+        // The health address says only that the app is up: no request, no settings, no database, no other import, no await.
+        for (const h of handlers) {
+          if (h.name !== "GET") problems.push(`${where}: ${url} may only answer GET (found ${h.name})`);
+          if (/\bprocess\b|\benv\b|\bheaders\s*\(|\.headers\b|\bcookies\b|\brequest\b|\bawait\b|createClient|createServiceRoleClient|\bfetch\s*\(|\bsupabase\b/i.test(h.body)) {
+            problems.push(`${where}: ${h.name} on ${url} must not read settings, the request or a database; it only says the app is up`);
+          }
+        }
+        const imported = [...src.matchAll(/\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);
+        if (imported.some((spec) => spec !== "next/server") || /\bimport\s*\(|\brequire\s*\(/.test(blank(src))) {
+          problems.push(`${where}: ${url} may import nothing but next/server`);
         }
       } else if (!SESSION_CREATING_ROUTES.includes(url)) {
         problems.push(`${where}: ${url} is open without a session but is not one of the named kinds in route-access.ts`);
