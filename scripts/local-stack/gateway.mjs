@@ -9,6 +9,7 @@
 //                      service is ever called. Answers are made up and say so.
 //   /templates/*    -> the two email templates (confirm, reset) so the emailed links land on the app's own /auth/confirm page
 //   /mail, /mail.json -> every email the auth service "sent" (an SMTP sink on the SMTP port), with its links, so a person can click them
+//   /_app/*         -> the app itself (so the database timer can reach it while the app listens on 127.0.0.1 only)
 //   /__health       -> "ok"
 // Everything listens on 127.0.0.1 (the SMTP sink and the templates on all interfaces, because the auth container reaches them through
 // host.docker.internal). Nothing here reaches the internet.
@@ -23,6 +24,7 @@ const AUTH_PORT = Number(env.ULM_LS_AUTH_PORT);
 const REST_PORT = Number(env.ULM_LS_REST_PORT);
 const SMTP_PORT = Number(env.ULM_LS_SMTP_PORT);
 const APP_URL = env.ULM_LS_APP_URL ?? "";
+const APP_PORT = Number(env.ULM_LS_APP_PORT || 0);
 const STATE_DIR = env.ULM_LS_STATE_DIR ?? ".local-stack";
 if (!GW_PORT || !AUTH_PORT || !REST_PORT || !SMTP_PORT) {
   console.error("gateway: ULM_LS_GATEWAY_PORT, ULM_LS_AUTH_PORT, ULM_LS_REST_PORT and ULM_LS_SMTP_PORT are required");
@@ -238,6 +240,9 @@ const server = http.createServer(async (req, res) => {
     let cached;
     const bodyFn = async () => (cached ??= await readBody(req));
     if (p === "/__health") return send(res, 200, "ok", { "content-type": "text/plain" });
+    // The database container reaches the app through here (host.docker.internal:<gateway port>/_app/...), so the app itself can listen on
+    // 127.0.0.1 only: a dev server bound to 0.0.0.0 builds its own redirect addresses with the host "0.0.0.0".
+    if (APP_PORT && p.startsWith("/_app/")) return await forward(req, res, APP_PORT, `/${p.slice("/_app/".length)}${reqUrl.search}`, await bodyFn());
     if (p.startsWith("/auth/v1/")) return await forward(req, res, AUTH_PORT, `/${p.slice("/auth/v1/".length)}${reqUrl.search}`, await bodyFn());
     if (p.startsWith("/rest/v1/")) return await forward(req, res, REST_PORT, `/${p.slice("/rest/v1/".length)}${reqUrl.search}`, await bodyFn());
     if (p.startsWith("/storage/v1/")) return await handleStorage(req, res, reqUrl, bodyFn);

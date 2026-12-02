@@ -62,11 +62,11 @@ alter role authenticator with password 'local-only';
 alter role supabase_auth_admin with password 'local-only';
 SQL
 for f in supabase/migrations/*.sql; do pg < "$f" > /dev/null 2>&1 || die "the migration did not apply: $f"; echo "   applied $f"; done
-# the database timer that drives book processing finds the app through the vault (docs/SETUP.md section 5); here the app is on this machine
-pg -c "select vault.create_secret('http://host.docker.internal:$APP_PORT', 'app_url'); select vault.create_secret('$INGEST_SECRET', 'self_mastery_ingestion_secret');" > /dev/null || die "could not set the timer's vault secrets"
+# the database timer that drives book processing finds the app through the vault (docs/SETUP.md section 5); here it goes through the gateway (/_app), which forwards to the app on this machine
+pg -c "select vault.create_secret('http://host.docker.internal:$GW_PORT/_app', 'app_url'); select vault.create_secret('$INGEST_SECRET', 'self_mastery_ingestion_secret');" > /dev/null || die "could not set the timer's vault secrets"
 
 echo "== 2/6 gateway (storage, fake AI, mail sink)"
-ULM_LS_GATEWAY_PORT=$GW_PORT ULM_LS_AUTH_PORT=$AUTH_PORT ULM_LS_REST_PORT=$REST_PORT ULM_LS_SMTP_PORT=$SMTP_PORT ULM_LS_APP_URL=$APP_URL ULM_LS_STATE_DIR=$STATE \
+ULM_LS_APP_PORT=$APP_PORT ULM_LS_GATEWAY_PORT=$GW_PORT ULM_LS_AUTH_PORT=$AUTH_PORT ULM_LS_REST_PORT=$REST_PORT ULM_LS_SMTP_PORT=$SMTP_PORT ULM_LS_APP_URL=$APP_URL ULM_LS_STATE_DIR=$STATE \
   nohup node scripts/local-stack/gateway.mjs > "$STATE/gateway.log" 2>&1 &
 echo $! > "$STATE/gateway.pid"
 for _ in $(seq 1 30); do curl -s -o /dev/null "$GW_URL/__health" && break; sleep 1; done
@@ -130,7 +130,7 @@ PORTS
 
 echo "== 6/6 the app (next dev on port $APP_PORT; the first request compiles, so the first page is slow)"
 set -m
-( set -a; . "./$STATE/env"; set +a; export NODE_OPTIONS="--require $PWD/scripts/local-stack/preload-fetch.cjs"; exec ./node_modules/.bin/next dev -p "$APP_PORT" -H 0.0.0.0 ) > "$STATE/app.log" 2>&1 &
+( set -a; . "./$STATE/env"; set +a; export NODE_OPTIONS="--require $PWD/scripts/local-stack/preload-fetch.cjs"; exec ./node_modules/.bin/next dev -p "$APP_PORT" -H 127.0.0.1 ) > "$STATE/app.log" 2>&1 &
 echo $! > "$STATE/app.pid"
 set +m
 for _ in $(seq 1 120); do curl -s -o /dev/null "$APP_URL/api/health" && break; sleep 2; done
