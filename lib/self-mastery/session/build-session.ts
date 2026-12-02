@@ -7,7 +7,7 @@ import { addDaysToDateString, resolveLocalTime } from "@/lib/date-utils";
 import { getScheduler, toFsrsCard, toRpcNextState, computeNextState, type DbCardState } from "@/lib/self-mastery/fsrs-scheduler";
 import { getUserFsrsWeights } from "@/lib/self-mastery/fsrs-tuning";
 import { cardRetrievability, averageRetrievability, type CardStateForStrength } from "@/lib/self-mastery/memory-strength";
-import { computeMedianElapsedMs, estimateSessionCapacity, allocateQueueLimits, remainingNewAllowance } from "./queue-limits";
+import { computeMedianElapsedMs, estimateSessionCapacity, allocateQueueLimits, remainingNewAllowance, MAX_SESSION_MINUTES } from "./queue-limits";
 import { groupQueueIntoPlan } from "./plan";
 import type { StudyMethodId } from "@/lib/self-mastery/study-methods";
 import type {
@@ -416,7 +416,9 @@ export async function buildTodaysSession(
   const medianMs = computeMedianElapsedMs(recentElapsedMs);
   const baseCapacity = estimateSessionCapacity(settings.sessionTargetMinutes, medianMs);
 
-  const capacity = baseCapacity;
+  // The database does not limit session_target_minutes (users can edit their own settings row), so a stored target of
+  // 500 must not give a 500-minute session: never more than MAX_SESSION_MINUTES worth of cards, whatever is stored.
+  const capacity = Math.min(baseCapacity, estimateSessionCapacity(MAX_SESSION_MINUTES, medianMs));
 
   const limits = allocateQueueLimits(capacity, totalDueCount, remainingNewAllowance(settings.dailyNewLimit, newIntroducedToday));
 

@@ -21,6 +21,7 @@ import {
   countNewCards,
 } from "../build-session";
 import { buildTodaysSession } from "../build-session";
+import { MAX_SESSION_MINUTES } from "../queue-limits";
 import { cardRetrievability } from "@/lib/self-mastery/memory-strength";
 import type { QueueEntry } from "../types";
 
@@ -781,6 +782,18 @@ describe("buildTodaysSession: session capacity and the per-day new-card cap", ()
     const { client, queueCalls } = makeSessionClient(10);
     await buildTodaysSession(client, { userId: "u1", localDate: "2026-09-14", timezone: "UTC", now: new Date("2026-09-14T12:00:00Z") });
     expect(queueCalls[0]!.p_limit_due + queueCalls[0]!.p_limit_new).toBe(30);
+  });
+
+  // The database has no CHECK on session_target_minutes and users can edit their own settings row, so only this ceiling
+  // stops a stored target of 500 minutes. 20 minutes at the 20s seed pace = 60 cards; 500 must give exactly the same.
+  it("a stored target of 500 minutes gets the same capacity as the 20-minute ceiling (60 cards), not 1500", async () => {
+    const at20 = makeSessionClient(MAX_SESSION_MINUTES);
+    await buildTodaysSession(at20.client, { userId: "u1", localDate: "2026-09-14", timezone: "UTC", now: new Date("2026-09-14T12:00:00Z") });
+    const at500 = makeSessionClient(500);
+    await buildTodaysSession(at500.client, { userId: "u1", localDate: "2026-09-14", timezone: "UTC", now: new Date("2026-09-14T12:00:00Z") });
+    const total = (c: { p_limit_due: number; p_limit_new: number }) => c.p_limit_due + c.p_limit_new;
+    expect(total(at20.queueCalls[0]!)).toBe(60);
+    expect(total(at500.queueCalls[0]!)).toBe(total(at20.queueCalls[0]!));
   });
 
   // daily_new_limit is a per-DAY cap: start_session resumes the same local-date session, but the new-card limit used
