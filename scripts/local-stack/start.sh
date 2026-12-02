@@ -29,8 +29,11 @@ CRON_SECRET_VALUE="local-stack-due-cards-secret-5555555555-qwertyuiop"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 command -v docker >/dev/null && docker info >/dev/null 2>&1 || die "Docker is not running."
+# The port check needs lsof; without it the check would be skipped without a word, so stop instead (it lives in /usr/sbin on a Mac, which a job's PATH may lack).
+LSOF=$(command -v lsof || true); [ -n "$LSOF" ] || { [ -x /usr/sbin/lsof ] && LSOF=/usr/sbin/lsof; }
+[ -n "$LSOF" ] || die "lsof was not found (it is used to check that the ports are free): install it or add its folder to PATH."
 for p in "$APP_PORT" "$GW_PORT" "$AUTH_PORT" "$REST_PORT" "$SMTP_PORT"; do
-  lsof -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1 && die "port $p is already in use (set ULM_LS_*_PORT to other numbers, or run scripts/local-stack/stop.sh)"
+  "$LSOF" -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1 && die "port $p is already in use (set ULM_LS_*_PORT to other numbers, or run scripts/local-stack/stop.sh)"
 done
 docker ps -a --format '{{.Names}}' | grep -qxE "$DB|$AUTH|$REST" && die "containers named $DB / $AUTH / $REST already exist: run scripts/local-stack/stop.sh first"
 [ -d node_modules ] || die "node_modules is missing: run npm ci first"
