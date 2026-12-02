@@ -73,6 +73,30 @@ function argsFor(name: string): unknown[] {
       return [{ cardId: ID, sessionId: ID, rating: 3, elapsedMs: 1, answeredText: "", confidence: null }];
     case "logSelfExplanation":
       return [{ lessonId: ID, sessionId: ID, prompt: "p", response: "r" }];
+    case "getTeachableLessons":
+    case "getLessonFeedbackState":
+    case "getCardFeedbackState":
+      return [ID];
+    case "submitTeachBack":
+      return [ID, "my own words"];
+    case "getAnswerFeedback":
+      return [ID, "my answer"];
+    case "markLessonFeedbackSeen":
+    case "markCardFeedbackSeen":
+      return [[ID]];
+    case "searchMyLibrary":
+      return ["a question"];
+    case "removeApiKey":
+    case "testStoredKey":
+      return ["openai"];
+    case "saveApiKey": {
+      const form = new FormData();
+      form.set("provider", "openai");
+      form.set("apiKey", "not-a-real-key");
+      return [form];
+    }
+    case "saveReviewSettings":
+      return [{}];
     case "updatePassword": {
       const form = new FormData();
       form.set("password", "longenoughpassword");
@@ -106,6 +130,11 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/library/book-actions.ts": () => import("@/app/(app)/library/book-actions"),
       "app/(app)/personal/self-mastery-actions.ts": () => import("@/app/(app)/personal/self-mastery-actions"),
       "app/(app)/personal/self-mastery-session-actions.ts": () => import("@/app/(app)/personal/self-mastery-session-actions"),
+      "app/(app)/personal/teach-back-actions.ts": () => import("@/app/(app)/personal/teach-back-actions"),
+      "app/(app)/personal/answer-feedback-actions.ts": () => import("@/app/(app)/personal/answer-feedback-actions"),
+      "app/(app)/library/search-actions.ts": () => import("@/app/(app)/library/search-actions"),
+      "app/(app)/settings/api-key-actions.ts": () => import("@/app/(app)/settings/api-key-actions"),
+      "app/(app)/settings/review-settings-actions.ts": () => import("@/app/(app)/settings/review-settings-actions"),
     };
 
     // A new "use server" file must be added to this test, so it cannot ship without being checked here.

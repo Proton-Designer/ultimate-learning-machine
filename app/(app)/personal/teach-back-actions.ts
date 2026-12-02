@@ -45,12 +45,13 @@ const MIN_EXPLANATION_LENGTH = 20;
 const TEACH_BACK_QUEUE_MAX_CHARS = 4_000;
 
 export async function submitTeachBack(lessonId: string, explanation: string): Promise<SubmitTeachBackResult> {
+  // Who is asking comes first, so a signed-out visitor is refused whatever they send.
+  const { supabase, userId } = await requireUser();
+
   const trimmed = explanation.trim();
   if (trimmed.length < MIN_EXPLANATION_LENGTH) {
     return { outcome: "too_short" };
   }
-
-  const { supabase, userId } = await requireUser();
 
   if ((await routeAiRequest(supabase, userId, new Date())) === "queue") {
     try {
