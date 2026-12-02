@@ -143,8 +143,7 @@ export async function checkMonthlySpendCap(
       allowed: false,
       reason:
         `You've reached your AI budget for ${monthKey} ($${spentUsd.toFixed(2)} of $${context.capUsd.toFixed(2)} spent; ` +
-        `this call could cost up to ~$${estimatedCallUsd.toFixed(4)} more). It resets at the start of next month, ` +
-        `or you can raise the ceiling in Settings.`,
+        `this call could cost up to ~$${estimatedCallUsd.toFixed(4)} more). It resets at the start of next month.`,
       capUsd: context.capUsd,
       spentUsd,
       monthKey,
