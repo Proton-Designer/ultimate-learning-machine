@@ -1,0 +1,104 @@
+# Used by scripts/test-schema-mutations.sh. Each mutation breaks ONE rule in a throwaway copy of the
+# migration (never the real file); the schema tests must then FAIL. Usage:
+#   schema-mutations.py list | <migration.sql> <mutation-name> <output.sql>
+M = {
+ 'rls_off_cards':        ("ALTER TABLE public.cards ENABLE ROW LEVEL SECURITY;", "ALTER TABLE public.cards DISABLE ROW LEVEL SECURITY;"),
+ 'vault_open_to_users':  ("elsif r.proname = any (v_server_only) then", "elsif r.proname = any (v_server_only) and r.proname <> 'get_vault_secrets' then\n      execute format('grant execute on function %s to authenticated, service_role', r.sig);\n    elsif r.proname = any (v_server_only) then"),
+ 'policy_open_card_states': ("CREATE POLICY card_states_own_row ON public.card_states TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid))) WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));",
+                              "CREATE POLICY card_states_own_row ON public.card_states TO authenticated USING (true) WITH CHECK (true);"),
+ # Postgres ALSO checks an updated row against the SELECT policy, so a lone WITH CHECK (true) is not enough to let a
+ # user hand a row to someone else (verified by experiment); both walls are opened here:
+ 'api_keys_owner_change_allowed': [("CREATE POLICY user_api_keys_update_own ON public.user_api_keys FOR UPDATE TO authenticated USING ((auth.uid() = user_id)) WITH CHECK ((auth.uid() = user_id));",
+                                    "CREATE POLICY user_api_keys_update_own ON public.user_api_keys FOR UPDATE TO authenticated USING ((auth.uid() = user_id)) WITH CHECK (true);"),
+                                   ("CREATE POLICY user_api_keys_select_own ON public.user_api_keys FOR SELECT TO authenticated USING ((auth.uid() = user_id));",
+                                    "CREATE POLICY user_api_keys_select_own ON public.user_api_keys FOR SELECT TO authenticated USING (true);")],
+ 'submit_review_wording': ("raise exception 'submit_review: state is required';", "raise exception 'submit_review: state is missing';"),
+ 'book_is_deleted_any_book': ("where id = p_book_id and (auth.uid() is null or user_id = auth.uid());", "where id = p_book_id;"),
+ 'unqualified_set_null': ("ON DELETE SET NULL (section_id);", "ON DELETE SET NULL;"),
+ 'definer_without_pg_temp': ("SET search_path TO 'public', 'pg_temp'\n    AS $$\ndeclare\n  v_uid uuid := auth.uid();\n  v_live integer;", "SET search_path TO 'public'\n    AS $$\ndeclare\n  v_uid uuid := auth.uid();\n  v_live integer;"),
+ 'anon_can_read':        ("revoke all on all tables in schema public from anon;", "-- (anon revoke removed)"),
+ 'class_subject_allowed': ("ARRAY['card'::text, 'lesson'::text, 'book'::text]", "ARRAY['class'::text, 'card'::text, 'lesson'::text, 'book'::text]"),
+ 'refresh_grant_touches_missing_table': ("  insert into public.mcp_oauth_refresh_tokens (token_hash, access_token_id, client_id, user_id)\n  values (p_new_refresh_token_hash", "  update public.mcp_scheduled_actions s set token_id = v_new_id where s.token_id = v_old.id;\n  insert into public.mcp_oauth_refresh_tokens (token_hash, access_token_id, client_id, user_id)\n  values (p_new_refresh_token_hash"),
+ 'refresh_grant_keeps_old_token_live': ("  update public.mcp_access_tokens set revoked_at = pg_catalog.now() where id = v_old.id;\n", ""),
+ 'pending_deletions_cascade_back': ("-- 6. Foreign keys (all carry user_id; SET NULL limited to its own column) -----\n", "-- 6. Foreign keys (all carry user_id; SET NULL limited to its own column) -----\nALTER TABLE ONLY public.pending_storage_deletions ADD CONSTRAINT pending_storage_deletions_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;\n"),
+ 'purge_lists_file_twice': ("      and not exists (select 1 from public.pending_storage_deletions d where d.storage_path = b.file_path and d.user_id = p_user_id);", ";"),
+ 'purge_dedupe_ignores_user': ("d.storage_path = b.file_path and d.user_id = p_user_id);", "d.storage_path = b.file_path);"),
+ 'books_path_other_folder_allowed': ("starts_with(file_path, (user_id)::text || '/') AND ", ""),
+ 'books_path_dotdot_allowed': (" AND (POSITION(('..'::text) IN (file_path)) = 0)", ""),
+ 'pending_path_other_folder_allowed': ("starts_with(storage_path, (user_id)::text || '/') AND ", ""),
+ 'pending_path_dotdot_allowed': (" AND (POSITION(('..'::text) IN (storage_path)) = 0)", ""),
+ 'purge_no_distinct': ("    select distinct b.file_path, p_user_id", "    select b.file_path, p_user_id"),
+ # --- names starting pre_ run on a database that already has a new Supabase project's objects (test-schema.sh phase B),
+ # rb_ run the part-way failure check (phase C), pub_ the public-bucket refusal (phase D); all others run on an empty database (phase A)
+ 'grant_list_typo': ("'start_session', 'submit_review'", "'start_sesion', 'submit_review'"),
+ 'pre_rls_auto_enable_replaced': ("if not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'rls_auto_enable') then", "if true then"),
+ 'pre_event_trigger_guard_removed': ("  if not exists (select 1 from pg_event_trigger where evtname = 'ensure_rls') then", "  if true then"),
+ 'pre_bucket_overwritten': ("on conflict (id) do nothing;", "on conflict (id) do update set file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;"),
+ 'pre_loop_closes_foreign_functions': [("      and pg_get_userbyid(p.proowner) = current_user\n      and p.proname = any (v_signed_in || v_server_only || v_internal)\n", "")],
+ 'pre_loop_ignores_names': ("      and p.proname = any (v_signed_in || v_server_only || v_internal)\n", ""),
+ 'pre_vector_in_public_only': ("embedding vector(384)", "embedding public.vector(384)"),
+ 'rb_no_transaction': ("begin;\n\n-- pgvector may already", "\n-- pgvector may already"),
+ 'pub_public_bucket_accepted': ("  if (select public from storage.buckets where id = 'books') then", "  if false then"),
+ # --- items: feedback notes, input limits, existing storage rules (names starting rule_ run test-schema.sh's phase E check)
+ 'feedback_apply_not_idempotent': ("  on conflict (user_id, agent_job_id) where agent_job_id is not null do nothing;\n  return 1;", "  ;\n  return 1;"),
+ 'enqueue_limit_one_byte_too_many': ("if p_input is null or octet_length(p_input::text) > 131072 then", "if p_input is null or octet_length(p_input::text) > 131073 then"),
+ 'enqueue_limit_one_byte_too_few': ("if p_input is null or octet_length(p_input::text) > 131072 then", "if p_input is null or octet_length(p_input::text) > 131071 then"),
+ 'bulk_limit_one_byte_too_many': ("if octet_length((v_unit->'input')::text) > 131072 then", "if octet_length((v_unit->'input')::text) > 131073 then"),
+ 'bulk_limit_one_byte_too_few': ("if octet_length((v_unit->'input')::text) > 131072 then", "if octet_length((v_unit->'input')::text) > 131071 then"),
+ 'note_card_not_same_user': ("ADD CONSTRAINT ai_feedback_notes_card_same_user FOREIGN KEY (user_id, card_id) REFERENCES public.cards(user_id, id) ON DELETE CASCADE;", "ADD CONSTRAINT ai_feedback_notes_card_same_user FOREIGN KEY (card_id) REFERENCES public.cards(id) ON DELETE CASCADE;"),
+ 'note_lesson_not_same_user': ("ADD CONSTRAINT ai_feedback_notes_lesson_same_user FOREIGN KEY (user_id, lesson_id) REFERENCES public.lessons(user_id, id) ON DELETE CASCADE;", "ADD CONSTRAINT ai_feedback_notes_lesson_same_user FOREIGN KEY (lesson_id) REFERENCES public.lessons(id) ON DELETE CASCADE;"),
+ 'note_job_not_same_user': ("ADD CONSTRAINT ai_feedback_notes_job_same_user FOREIGN KEY (user_id, agent_job_id) REFERENCES public.agent_jobs(user_id, id) ON DELETE SET NULL (agent_job_id);", "ADD CONSTRAINT ai_feedback_notes_job_same_user FOREIGN KEY (agent_job_id) REFERENCES public.agent_jobs(id) ON DELETE SET NULL (agent_job_id);"),
+ 'notes_readable_by_all': ("CREATE POLICY ai_feedback_notes_select_own ON public.ai_feedback_notes FOR SELECT TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid)));", "CREATE POLICY ai_feedback_notes_select_own ON public.ai_feedback_notes FOR SELECT TO authenticated USING (true);"),
+ 'rule_command_not_compared': ("      if e.cmd is distinct from o.cmd\n         or e.permissive is distinct from o.permissive\n", "      if e.permissive is distinct from o.permissive\n"),
+ 'rule_permissive_not_compared': ("         or e.permissive is distinct from o.permissive\n", ""),
+ 'rule_roles_not_compared': ("         or e.roles::text is distinct from o.roles::text\n", ""),
+ 'rule_using_not_compared': ("         or e.qual is distinct from o.qual\n", ""),
+ 'rule_with_check_not_compared': ("         or e.with_check is distinct from o.with_check then", "         or false then"),
+ # --- fix round 3: delete_book history, size bound, ingestion jobs, other storage rules
+ 'delete_book_ignores_promotions': ("     and not exists (select 1 from public.lesson_promotions p join public.lessons l on l.id = p.lesson_id where l.book_id = p_book_id and l.user_id = caller)\n", ""),
+ 'delete_book_ignores_self_explanations': ("\n     and not exists (select 1 from public.self_explanations s join public.lessons l on l.id = s.lesson_id where l.book_id = p_book_id and l.user_id = caller) then", " then"),
+ 'file_size_check_removed': ("    CONSTRAINT books_file_size_bytes_range CHECK (((file_size_bytes IS NULL) OR ((file_size_bytes >= 0) AND (file_size_bytes <= 52428800)))),\n", ""),
+ 'file_size_limit_one_byte_over': ("(file_size_bytes <= 52428800)", "(file_size_bytes <= 52428801)"),
+ 'file_size_negative_allowed': ("(file_size_bytes >= 0)", "(file_size_bytes >= -1)"),
+ 'ingestion_jobs_update_allowed': ("revoke update, delete on public.ingestion_jobs from authenticated;\n", ""),
+ 'ingestion_jobs_insert_any_stage': ("(stage = 'queued'::public.ingest_stage) AND ", ""),
+ 'ingestion_jobs_insert_any_attempts': ("(cursor_attempt = 0) AND (max_attempts = 3) AND ", ""),
+ 'ingestion_jobs_insert_leased_or_error': ("(leased_until IS NULL) AND (last_error IS NULL) AND ", ""),
+ 'ingestion_jobs_insert_reingest': ("(NOT reingest) AND ", ""),
+ 'ingestion_jobs_insert_chunk_index': ("(cursor_chunk_index IS NULL) AND ", ""),
+ 'ingestion_jobs_insert_skipped': ("(skipped_positions = 0) AND ", ""),
+ 'ingestion_jobs_insert_consecutive_skipped': ("(consecutive_skipped_positions = 0) AND ", ""),
+ 'ingestion_jobs_insert_waiting_on_agent': ("(consecutive_skipped_positions = 0) AND (waiting_on_agent_since IS NULL)", "(consecutive_skipped_positions = 0)"),
+ 'ingestion_jobs_readable_by_all': ("CREATE POLICY ingestion_jobs_select_own ON public.ingestion_jobs FOR SELECT TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid)));", "CREATE POLICY ingestion_jobs_select_own ON public.ingestion_jobs FOR SELECT TO authenticated USING (true);"),
+ 'pre_storage_other_rules_not_listed': ("      and policyname not in ('books_own_folder_select', 'books_own_folder_insert', 'books_own_folder_update', 'books_own_folder_delete')\n", "      and false\n"),
+ 'storage_lists_our_own_rules': ("      and policyname not in ('books_own_folder_select', 'books_own_folder_insert', 'books_own_folder_update', 'books_own_folder_delete')\n", ""),
+ 'purge_skips_verdicts': ("  alter table public.lesson_verdicts disable trigger lesson_verdicts_no_update;\n", ""),
+ 'reviews_not_append_only': ("CREATE TRIGGER reviews_no_update BEFORE UPDATE ON public.reviews FOR EACH ROW EXECUTE FUNCTION public.reject_review_mutation();", "-- (trigger removed)"),
+ 'storage_policy_any_folder': ("using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],\n    ['books_own_folder_insert'", "using (bucket_id = 'books')$p$],\n    ['books_own_folder_insert'"),
+}
+# The ONLY mutations allowed to be refused while the file is being applied (setup), with the exact error each must give.
+# Any other setup error is a problem with the test run, not a caught mistake.
+SETUP_REFUSED = {
+ 'grant_list_typo': 'privileges: function public.start_sesion is not defined by this file (or not owned by postgres)',
+ 'pre_event_trigger_guard_removed': 'Non-superuser owned event trigger must execute a non-superuser owned function',
+ 'pre_rls_auto_enable_replaced': 'function "rls_auto_enable" already exists with same argument types',
+ 'pre_vector_in_public_only': 'type "public.vector" does not exist',
+}
+import sys
+if sys.argv[1] == 'setup-error':
+    import os
+    ov = os.environ.get('ULM_TEST_SETUP_ERROR_OVERRIDE', '')   # test-harness self-test only: "name|text"
+    if ov.split('|', 1)[0] == sys.argv[2]:
+        print(ov.split('|', 1)[1]); sys.exit(0)
+    print(SETUP_REFUSED.get(sys.argv[2], '')); sys.exit(0)
+if sys.argv[1] == 'list':
+    print('\n'.join(M)); sys.exit(0)
+src = open(sys.argv[1]).read()
+which = sys.argv[2]
+pairs = M[which] if isinstance(M[which], list) else [M[which]]
+out = src
+for old, new in pairs:
+    if out.count(old) < 1:
+        sys.exit(f'MUTATION {which}: pattern not found')
+    out = out.replace(old, new, 1)
+open(sys.argv[3], 'w').write(out)

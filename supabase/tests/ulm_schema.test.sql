@@ -1,0 +1,997 @@
+-- ============================================================================
+-- Tests for 0001_ulm_schema.sql. Run on an EMPTY local database after applying
+-- the schema, as the `postgres` role:
+--   psql -v ON_ERROR_STOP=1 -f 0001_ulm_schema.test.sql
+-- Any failed check raises an exception and stops the run. Test data is rolled
+-- back / removed at the end. Do NOT run against a real project.
+-- ============================================================================
+\set ON_ERROR_STOP 1
+\set A '''aaaaaaaa-0000-0000-0000-00000000000a'''
+\set B '''bbbbbbbb-0000-0000-0000-00000000000b'''
+\echo == 0. users
+insert into auth.users (id, aud, role, email)
+values (:A, 'authenticated', 'authenticated', 'a@test.invalid'),
+       (:B, 'authenticated', 'authenticated', 'b@test.invalid'),
+       ('cccccccc-0000-0000-0000-00000000000c', 'authenticated', 'authenticated', 'c@test.invalid');
+
+-- helper: run a statement that MUST fail with a specific message pattern (LIKE) or sqlstate
+create schema ulm_test;
+grant usage on schema ulm_test to authenticated, anon, service_role;
+create function ulm_test.expect_err(stmt text, expected text) returns void language plpgsql as $f$
+declare failed boolean := false;
+begin
+  begin
+    execute stmt;
+  exception when others then
+    failed := true;
+    if not (sqlerrm like expected or sqlstate = expected) then
+      raise exception 'wrong error for [%]: got "%" (%), wanted "%"', left(stmt, 120), sqlerrm, sqlstate, expected;
+    end if;
+  end;
+  if not failed then raise exception 'expected an error for [%] (wanted "%") but it succeeded', left(stmt, 120), expected; end if;
+end $f$;
+grant execute on function ulm_test.expect_err(text, text) to authenticated, anon, service_role;
+-- like expect_err, but the error message must be EXACTLY this text (used where the app matches the wording)
+create function ulm_test.expect_msg(stmt text, exact text) returns void language plpgsql as $f$
+declare failed boolean := false;
+begin
+  begin
+    execute stmt;
+  exception when others then
+    failed := true;
+    if sqlerrm is distinct from exact then
+      raise exception 'wrong message for [%]: got "%", wanted exactly "%"', left(stmt, 100), sqlerrm, exact;
+    end if;
+  end;
+  if not failed then raise exception 'expected an error for [%] but it succeeded', left(stmt, 100); end if;
+end $f$;
+grant execute on function ulm_test.expect_msg(text, text) to authenticated, anon, service_role;
+
+\echo == 1. catalog checks
+do $$
+declare r record; n int;
+begin
+  -- every public table has RLS on and at least one policy
+  -- (three server-only tables deliberately have NO policy: RLS then denies every client request)
+  for r in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           where n.nspname = 'public' and c.relkind = 'r' and (not c.relrowsecurity
+              or (not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname)
+                  and c.relname not in ('ingestion_driver_heartbeats', 'mcp_oauth_clients', 'mcp_rate_limit_buckets'))) loop
+    raise exception 'table % lacks RLS or a policy', r.relname;
+  end loop;
+  -- every policy is limited to signed-in users
+  for r in select tablename, policyname from pg_policies where schemaname = 'public' and roles <> '{authenticated}' loop
+    raise exception 'policy % on % is not limited to authenticated', r.policyname, r.tablename;
+  end loop;
+  -- no table/function privileges for anon (own objects only)
+  select count(*) into n from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon';
+  if n > 0 then raise exception 'anon has % table grants', n; end if;
+  for r in select p.proname from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+           where ns.nspname = 'public' and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+             and pg_get_userbyid(p.proowner) = current_user  -- (a function another role already had there is not ours to judge)
+             and p.proname not like 'other\_app\_fn\_%'  -- test fixtures standing in for another app's functions (preexisting-objects.sql)
+             and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('public', p.oid, 'execute')) loop
+    raise exception 'anon/public can execute %', r.proname;
+  end loop;
+  -- vault reader is service-role only
+  if has_function_privilege('authenticated', 'public.get_vault_secrets(text[])', 'execute') then
+    raise exception 'authenticated can execute get_vault_secrets';
+  end if;
+  if not has_function_privilege('service_role', 'public.get_vault_secrets(text[])', 'execute') then
+    raise exception 'service_role cannot execute get_vault_secrets';
+  end if;
+  -- every SECURITY DEFINER function pins its search path (empty, pg_catalog, or ending in pg_temp)
+  for r in select p.proname from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+           where ns.nspname = 'public' and p.prosecdef and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+             and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c
+                             where c like 'search_path=%' and (c in ('search_path=""', 'search_path=pg_catalog') or c like '%, pg_temp')) loop
+    raise exception 'SECURITY DEFINER function % does not pin search_path safely', r.proname;
+  end loop;
+  -- authenticated cannot TRUNCATE
+  if exists (select 1 from information_schema.role_table_grants where table_schema = 'public' and grantee = 'authenticated' and privilege_type = 'TRUNCATE') then
+    raise exception 'authenticated has TRUNCATE';
+  end if;
+  -- every FK to another public table carries user_id first, on both sides
+  for r in select conname, conrelid::regclass as t from pg_constraint c
+           where contype = 'f' and confrelid::regclass::text like 'public.%'
+             and (select attname from pg_attribute where attrelid = conrelid and attnum = conkey[1]) <> 'user_id' loop
+    raise exception 'FK % on % does not start with user_id', r.conname, r.t;
+  end loop;
+  -- every ON DELETE SET NULL names its column list (so user_id is never nulled)
+  for r in select conname, conrelid::regclass as t from pg_constraint
+           where contype = 'f' and confdeltype = 'n' and confdelsetcols is null loop
+    raise exception 'FK % on % has an unqualified ON DELETE SET NULL', r.conname, r.t;
+  end loop;
+  -- no School / question / life-area leftovers
+  for r in select table_name, column_name from information_schema.columns
+           where table_schema = 'public' and column_name in ('class_id','question_id','area_id','subject_id_class') loop
+    raise exception 'leftover column %.%', r.table_name, r.column_name;
+  end loop;
+  -- the private bucket exists and is private
+  if not exists (select 1 from storage.buckets where id = 'books' and public = false) then
+    raise exception 'books bucket missing or public';
+  end if;
+  -- the timer exists and mentions no hard-coded address
+  select count(*) into n from cron.job where jobname = 'ulm-ingestion-driver-every-1min' and command not like '%http%://%';
+  if n <> 1 then raise exception 'timer missing or hard-codes an address'; end if;
+  raise notice 'catalog checks passed (% tables)', (select count(*) from pg_tables where schemaname = 'public');
+end $$;
+
+\echo == 2. user A builds a library
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+insert into public.profiles (user_id, display_name, onboarding_completed) values (auth.uid(), 'A', true);
+insert into public.books (id, title, status) values ('a1000000-0000-0000-0000-000000000001', 'Book A', 'ready');
+insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'S1');
+insert into public.source_chunks (id, book_id, section_id, text) values ('a3000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'a2000000-0000-0000-0000-000000000001', 'chunk text');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'a2000000-0000-0000-0000-000000000001', 'a3000000-0000-0000-0000-000000000001', 'L1', 'quote');
+insert into public.cards (id, lesson_id, book_id, prompt_type, prompt, answer) values ('a5000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'free_recall', 'Q?', 'A.');
+insert into public.cards (id, lesson_id, book_id, prompt_type, prompt, answer) values ('a5000000-0000-0000-0000-000000000002', 'a4000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'cloze', 'Q2?', 'A2.');
+insert into public.card_states (card_id) values ('a5000000-0000-0000-0000-000000000001');
+insert into public.card_states (card_id) values ('a5000000-0000-0000-0000-000000000002');
+do $$
+begin
+  if (select user_id from public.books) <> auth.uid() then raise exception 'books.user_id not set from caller'; end if;
+  if (select count(*) from public.sources) <> 1 then raise exception 'book source row not created'; end if;
+  if (select book_id from public.card_states limit 1) is null then raise exception 'card_states.book_id not derived'; end if;
+end $$;
+commit;
+
+\echo == 2b. a stored file's path must sit inside its owner's folder (books.file_path, pending_storage_deletions.storage_path)
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare
+  bad text[] := array[
+    'bbbbbbbb-0000-0000-0000-00000000000b/book.pdf',                 -- another user's folder
+    '../bbbbbbbb-0000-0000-0000-00000000000b/book.pdf',              -- climbs out
+    'aaaaaaaa-0000-0000-0000-00000000000a/../bbbbbbbb-0000-0000-0000-00000000000b/book.pdf',  -- starts in A's folder, then climbs into B's
+    'aaaaaaaa-0000-0000-0000-00000000000a/a..b.pdf',                 -- two dots anywhere are refused
+    'book.pdf',                                                -- no folder at all
+    '/aaaaaaaa-0000-0000-0000-00000000000a/book.pdf',                -- leading slash
+    'aaaaaaaa-0000-0000-0000-00000000000abook.pdf',                  -- A's id without the slash
+    'cccccccc-0000-0000-0000-00000000000c/book.pdf'];
+  p text;
+begin
+  foreach p in array bad loop
+    perform ulm_test.expect_msg(format('insert into public.books (title, file_path) values (%L, %L)', 'bad', p), 'new row for relation "books" violates check constraint "books_file_path_own_folder"');
+    perform ulm_test.expect_msg(format('update public.books set file_path = %L where id = %L', p, 'a1000000-0000-0000-0000-000000000001'), 'new row for relation "books" violates check constraint "books_file_path_own_folder"');
+  end loop;
+  -- a normal path still works, on insert and on update, and a book with no file is fine
+  insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-0000000000f1', 'ok', 'aaaaaaaa-0000-0000-0000-00000000000a/ok.pdf');
+  update public.books set file_path = 'aaaaaaaa-0000-0000-0000-00000000000a/folder/nested.epub' where id = 'a1000000-0000-0000-0000-000000000001';
+  update public.books set file_path = null where id = 'a1000000-0000-0000-0000-000000000001';
+  if (select file_path from public.books where id = 'a1000000-0000-0000-0000-0000000000f1') <> 'aaaaaaaa-0000-0000-0000-00000000000a/ok.pdf' then raise exception 'normal path not stored'; end if;
+end $$;
+rollback;
+-- the clean-up list refuses the same paths, even for a privileged writer (as postgres, RLS does not apply)
+do $$
+declare
+  bad text[] := array['bbbbbbbb-0000-0000-0000-00000000000b/book.pdf', '../bbbbbbbb-0000-0000-0000-00000000000b/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/../bbbbbbbb-0000-0000-0000-00000000000b/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/a..b.pdf', 'book.pdf', '/aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000abook.pdf'];
+  p text;
+begin
+  foreach p in array bad loop
+    perform ulm_test.expect_msg(format('insert into public.pending_storage_deletions (storage_path, user_id) values (%L, %L)', p, 'aaaaaaaa-0000-0000-0000-00000000000a'), 'new row for relation "pending_storage_deletions" violates check constraint "pending_storage_deletions_path_own_folder"');
+  end loop;
+  -- a row can't name one user and a folder of another
+  perform ulm_test.expect_msg($q$insert into public.pending_storage_deletions (storage_path, user_id) values ('bbbbbbbb-0000-0000-0000-00000000000b/x.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a')$q$, 'new row for relation "pending_storage_deletions" violates check constraint "pending_storage_deletions_path_own_folder"');
+  insert into public.pending_storage_deletions (storage_path, user_id) values ('aaaaaaaa-0000-0000-0000-00000000000a/fine.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a');
+  delete from public.pending_storage_deletions where storage_path = 'aaaaaaaa-0000-0000-0000-00000000000a/fine.pdf';
+end $$;
+
+\echo == 3. study session, queue, review, completion (A)
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare s public.study_sessions; q record; n bigint; rv public.reviews; st jsonb; res jsonb;
+begin
+  s := public.start_session(current_date);
+  if s.user_id <> auth.uid() or s.local_date <> current_date then raise exception 'start_session wrong row'; end if;
+  if (public.start_session(current_date)).id <> s.id then raise exception 'start_session not idempotent'; end if;
+  select count(*) into n from public.get_session_queue(10, 10);
+  if n <> 2 then raise exception 'queue should have 2 new cards, has %', n; end if;
+  select * into q from public.get_session_queue(10, 10) order by queue_position limit 1;
+  if q.card_id is null or q.book_id is null then raise exception 'queue row missing ids'; end if;
+  st := jsonb_build_object('reps', 1, 'stability', 2.5, 'difficulty', 5, 'due_at', now() + interval '1 day', 'state', 'learning', 'learning_steps', 1);
+  rv := public.submit_review(q.card_id, s.id, 3::smallint, 1200, null, null, null, st);
+  if rv.user_id <> auth.uid() or rv.session_id <> s.id then raise exception 'review wrong owner/session'; end if;
+  if (select cards_reviewed from public.study_sessions where id = s.id) <> 1 then raise exception 'cards_reviewed not incremented'; end if;
+  if (select total_reviews from public.user_stats where user_id = auth.uid()) <> 1 then raise exception 'user_stats.total_reviews'; end if;
+  -- load-bearing wording: the app (offline-queue.ts) matches these strings, so each submit_review error is
+  -- checked against its EXACT full text. (The 11th, 'no user_settings row for caller', cannot be reached: the
+  -- function inserts that row just before reading it and desired_retention is NOT NULL.)
+  perform set_config('TimeZone', 'UTC', true);
+  perform ulm_test.expect_msg(format($q$select public.submit_review(%L, %L, 5::smallint, 1, null, null, null, '{}'::jsonb)$q$, q.card_id, s.id),
+    'submit_review: rating must be 1..4');
+  perform ulm_test.expect_msg(format($q$select public.submit_review(%L, %L, 3::smallint, 1, null, null, null, jsonb_build_object('reps', 2, 'stability', 1, 'due_at', now() + interval '1 day', 'state', 'review'))$q$, q.card_id, s.id),
+    'submit_review: learning_steps is required in p_next_state');
+  perform ulm_test.expect_msg(format($q$select public.submit_review(%L, %L, 3::smallint, 1, null, null, null, jsonb_build_object('reps', 5, 'stability', 1, 'due_at', now() + interval '1 day', 'state', 'review', 'learning_steps', 0))$q$, q.card_id, s.id),
+    'submit_review: reps must increase by exactly 1 (was 1, proposed 5)');
+  perform ulm_test.expect_msg(format($q$select public.submit_review(%L, %L, 3::smallint, 1, null, null, null, jsonb_build_object('reps', 2, 'stability', 0, 'due_at', now() + interval '1 day', 'state', 'review', 'learning_steps', 0))$q$, q.card_id, s.id),
+    'submit_review: stability must be > 0 (proposed 0)');
+  perform ulm_test.expect_msg(format($q$select public.submit_review(%L, %L, 3::smallint, 1, null, null, null, jsonb_build_object('reps', 2, 'stability', 1, 'due_at', '2020-01-01T00:00:00Z', 'state', 'review', 'learning_steps', 0))$q$, q.card_id, s.id),
+    'submit_review: due_at must be in the future (proposed 2020-01-01 00:00:00+00)');
+  perform ulm_test.expect_msg(format($q$select public.submit_review(%L, %L, 3::smallint, 1, null, null, null, jsonb_build_object('reps', 2, 'stability', 1, 'due_at', now() + interval '1 day', 'learning_steps', 0))$q$, q.card_id, s.id),
+    'submit_review: state is required');
+  -- a card that is still 'new' cannot jump to 'relearning'
+  perform ulm_test.expect_msg(format($q$select public.submit_review(%L, %L, 3::smallint, 1, null, null, null, jsonb_build_object('reps', 1, 'stability', 1, 'due_at', now() + interval '1 day', 'state', 'relearning', 'learning_steps', 0))$q$,
+      (select card_id from public.card_states where state = 'new' limit 1), s.id),
+    'submit_review: illegal transition new -> relearning');
+  -- append-only reviews: a user's UPDATE/DELETE touches nothing (no policy allows it)
+  update public.reviews set rating = 1; get diagnostics n = row_count;
+  if n <> 0 then raise exception 'user updated % review rows', n; end if;
+  delete from public.reviews; get diagnostics n = row_count;
+  if n <> 0 then raise exception 'user deleted % review rows', n; end if;
+  if (select rating from public.reviews) <> 3 then raise exception 'review changed'; end if;
+  res := public.complete_session(s.id);
+  if (res->>'current_streak')::int <> 1 or (res->>'total_sessions')::int <> 1 then raise exception 'complete_session stats: %', res; end if;
+  if (public.complete_session(s.id) ->> 'total_sessions')::int <> 1 then raise exception 'complete_session not idempotent'; end if;
+end $$;
+commit;
+
+\echo == 3b. even a privileged writer cannot rewrite the review log (trigger)
+do $$
+begin
+  begin update public.reviews set rating = 1; raise exception 'no error';
+  exception when others then if sqlerrm not like '%append-only%' then raise exception 'reviews update not blocked by trigger: %', sqlerrm; end if; end;
+  begin delete from public.reviews; raise exception 'no error';
+  exception when others then if sqlerrm not like '%append-only%' then raise exception 'reviews delete not blocked by trigger: %', sqlerrm; end if; end;
+end $$;
+
+select set_config('ulm.sess_a', (select id::text from public.study_sessions where user_id = :A), false);
+
+\echo == 4. promotions, verdicts (A)
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+insert into public.lesson_promotions (id, lesson_id, accepted_text) values ('a6000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'Do the thing');
+do $$
+declare n bigint;
+begin
+  insert into public.lesson_verdicts (promotion_id, verdict) values ('a6000000-0000-0000-0000-000000000001', 'adopted');
+  -- adoption pauses the lesson's cards (suspended_at set)
+  if exists (select 1 from public.cards where lesson_id = 'a4000000-0000-0000-0000-000000000001' and suspended_at is null) then
+    raise exception 'cards not suspended after adoption';
+  end if;
+  -- a card added after adoption starts suspended too
+  insert into public.cards (id, lesson_id, book_id, prompt_type, prompt, answer) values ('a5000000-0000-0000-0000-000000000003', 'a4000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'why', 'Q3?', 'A3.');
+  if (select suspended_at from public.cards where id = 'a5000000-0000-0000-0000-000000000003') is null then raise exception 'new card not suspended'; end if;
+  -- suspended cards leave the queue
+  insert into public.card_states (card_id) values ('a5000000-0000-0000-0000-000000000003');
+  if (select count(*) from public.get_session_queue(10, 10)) <> 0 then raise exception 'suspended cards still queued'; end if;
+  -- verdict log is append-only: either RLS hides the row from UPDATE/DELETE or the trigger refuses it
+  begin
+    update public.lesson_verdicts set verdict = 'abandoned'; get diagnostics n = row_count;
+    if n <> 0 then raise exception 'user updated % verdict rows', n; end if;
+  exception when others then if sqlerrm not like '%append-only%' then raise; end if; end;
+  begin
+    delete from public.lesson_verdicts; get diagnostics n = row_count;
+    if n <> 0 then raise exception 'user deleted % verdict rows', n; end if;
+  exception when others then if sqlerrm not like '%append-only%' then raise; end if; end;
+  if (select verdict from public.lesson_verdicts) <> 'adopted' then raise exception 'verdict changed'; end if;
+end $$;
+commit;
+
+\echo == 4b. even a privileged writer cannot rewrite the verdict log (trigger)
+do $$
+begin
+  perform ulm_test.expect_err($q$update public.lesson_verdicts set verdict = 'abandoned'$q$, '%append-only%');
+  perform ulm_test.expect_err($q$delete from public.lesson_verdicts$q$, '%append-only%');
+end $$;
+
+\echo == 5. reader, jobs, keys, tokens, notifications (A)
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  perform public.reader_save_position('a1000000-0000-0000-0000-000000000001', 120, null, now());
+  insert into public.reader_highlights (book_id, start_word, end_word, text) values ('a1000000-0000-0000-0000-000000000001', 1, 5, 'hello world');
+  insert into public.reader_sessions (book_id, local_date, started_at, ended_at, words_read, mode) values ('a1000000-0000-0000-0000-000000000001', current_date, now() - interval '5 min', now(), 300, 'rsvp');
+  insert into public.user_api_keys (user_id, provider, encrypted_key, key_last4) values (auth.uid(), 'openai', 'ciphertext', 'abcd');
+  insert into public.user_ai_preferences (user_id) values (auth.uid());
+  insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.invalid/a', 'p', 'k');
+  insert into public.self_explanations (user_id, lesson_id, prompt) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'explain it');
+  perform ulm_test.expect_err($q$insert into public.ai_feedback_notes (user_id, kind, card_id, attempt_text, feedback_text) values (auth.uid(), 'answer_feedback', 'a5000000-0000-0000-0000-000000000001', 'my answer', 'good')$q$, '42501'); -- user wrote an ai_feedback_note directly
+  insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values (auth.uid(), repeat('a', 64), 'wxyz', array['read']);
+  perform public.enqueue_agent_job('self_mastery.answer_feedback', 'card', 'a5000000-0000-0000-0000-000000000001', '{"x":1}'::jsonb, 5);
+  perform ulm_test.expect_err($q$select public.enqueue_agent_job('school.question_draft', null, null, '{}'::jsonb, 1)$q$, '23514'); -- school job kind accepted
+  perform ulm_test.expect_err($q$select public.enqueue_agent_job('self_mastery.answer_feedback', 'class', 'a5000000-0000-0000-0000-000000000001', '{}'::jsonb, 1)$q$, 'subject not found'); -- class subject accepted
+  perform ulm_test.expect_err($q$insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values (auth.uid(), repeat('b', 64), 'wxyz', array['kill_list'])$q$, '23514'); -- kill_list scope accepted
+  -- users cannot write the audit log or server-only tables
+  perform ulm_test.expect_err($q$insert into public.mcp_audit_log (user_id, tool_name, args, outcome, operation) values (auth.uid(), 'read', '{}', 'ok', 'x.y.z')$q$, '42501'); -- user could write mcp_audit_log
+  perform ulm_test.expect_err($q$select public.get_vault_secrets(array['app_url'])$q$, '42501'); -- user could call get_vault_secrets
+end $$;
+commit;
+-- server-side rows for A (as postgres, bypasses RLS)
+insert into public.mcp_oauth_clients (client_id, redirect_uris) values ('c1', array['https://x.invalid/cb']);
+insert into public.ingestion_jobs (book_id, user_id) values ('a1000000-0000-0000-0000-000000000001', :A);
+insert into public.ingestion_job_stage_attempts (job_id, user_id, stage) select id, user_id, 'queued' from public.ingestion_jobs where user_id = :A;
+insert into public.mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at)
+  values (repeat('c', 64), 'c1', :A, 'https://x.invalid/cb', 'challenge', 'S256', array['read'], now() + interval '5 minutes');
+insert into public.mcp_oauth_refresh_tokens (token_hash, access_token_id, client_id, user_id)
+  select repeat('d', 64), id, 'c1', user_id from public.mcp_access_tokens where user_id = :A limit 1;
+insert into public.pending_storage_deletions (storage_path, user_id) values (:A || '/old.pdf', :A);
+insert into public.ai_usage_log (user_id, feature, model, key_source, prompt_hash, succeeded) values (:A, 'f', 'm', 'user', 'h', true);
+insert into public.mcp_audit_log (user_id, tool_name, args, outcome, operation) values (:A, 'read', '{}', 'ok', 'x.y.z');
+insert into public.ai_feedback_notes (user_id, kind, card_id, attempt_text, feedback_text) values (:A, 'answer_feedback', 'a5000000-0000-0000-0000-000000000001', 'my answer', 'good');
+insert into public.due_card_notification_log (user_id, sent_date) values (:A, current_date);
+insert into public.book_ready_notification_log (user_id, book_id) values (:A, 'a1000000-0000-0000-0000-000000000001');
+insert into public.ulm_weekly_recaps (user_id, week_start, overall_retention_pct, trend) values (:A, current_date, 80, 'flat');
+insert into public.fsrs_user_parameters (user_id, weights, trained_at, review_count_at_train) values (:A, array[1.0,2.0], now(), 10);
+insert into storage.buckets (id, name) values ('tmp-ignore','tmp-ignore') on conflict do nothing;
+insert into storage.objects (bucket_id, name) values ('books', :A || '/book.pdf'), ('books', :B || '/book.pdf');
+
+-- the table's own constraints (not just the functions) refuse School kinds and subjects, even for a privileged writer
+do $$
+begin
+  perform ulm_test.expect_err($q$insert into public.agent_jobs (user_id, kind, subject_type, input, input_chars) values ('aaaaaaaa-0000-0000-0000-00000000000a', 'self_mastery.answer_feedback', 'class', '{}', 1)$q$, '23514');
+  perform ulm_test.expect_err($q$insert into public.agent_jobs (user_id, kind, input, input_chars) values ('aaaaaaaa-0000-0000-0000-00000000000a', 'school.question_draft', '{}', 1)$q$, '23514');
+end $$;
+
+\echo == 5b. agent jobs, reader position, ingestion claim, timer
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare j uuid; c record; n int;
+begin
+  j := public.enqueue_agent_job('self_mastery.teach_back_grade', 'lesson', 'a4000000-0000-0000-0000-000000000001', '{"attempt":"x"}'::jsonb, 1);
+  select * into c from public.claim_agent_jobs('self_mastery.teach_back_grade', 5, j, null) limit 1;
+  if c.id is distinct from j then raise exception 'A could not claim own job'; end if;
+  if public.complete_agent_job(j, '{"ok":true}'::jsonb) <> 0 then raise exception 'job completed without going through the applying step'; end if;
+  if public.begin_agent_job_submit(j, null) is null then raise exception 'begin_agent_job_submit'; end if;
+  if public.complete_agent_job(j, '{"ok":true}'::jsonb) <> 1 then raise exception 'complete_agent_job'; end if;
+  perform public.enqueue_agent_job('self_mastery.teach_back_grade', 'lesson', 'a4000000-0000-0000-0000-000000000001', '{"attempt":"y"}'::jsonb, 1); -- left pending for the isolation check
+  -- book steps cannot be queued by users
+  perform ulm_test.expect_err($q$select public.enqueue_agent_job('self_mastery.book_stage', 'book', 'a1000000-0000-0000-0000-000000000001', '{}'::jsonb, 1)$q$, '%book steps are queued by the ingestion pipeline%'); -- user queued a book stage
+  -- reader position: a stale write loses
+  perform public.reader_save_position('a1000000-0000-0000-0000-000000000001', 500, null, now());
+  perform public.reader_save_position('a1000000-0000-0000-0000-000000000001', 50, null, now() - interval '1 hour');
+  if (select word_index from public.reader_positions where book_id = 'a1000000-0000-0000-0000-000000000001') <> 500 then raise exception 'stale reader position overwrote a newer one'; end if;
+  -- users cannot run the ingestion worker's functions
+  begin perform public.claim_ingestion_job(); raise exception 'no error';
+  exception when insufficient_privilege then null; end;
+  begin perform public.sweep_agent_jobs(); raise exception 'no error';
+  exception when insufficient_privilege then null; end;
+  begin perform public.mcp_rate_limit_consume(array['k'], array[1], 60); raise exception 'no error';
+  exception when insufficient_privilege then null; end;
+end $$;
+commit;
+-- the worker (service role) can claim A's queued ingestion job
+begin;
+set local role service_role;
+do $$
+declare j public.ingestion_jobs;
+begin
+  j := public.claim_ingestion_job();
+  if j.id is null or j.user_id <> 'aaaaaaaa-0000-0000-0000-00000000000a' then raise exception 'service role could not claim the queued job'; end if;
+  if public.sweep_agent_jobs() < 0 then raise exception 'sweep'; end if;
+  perform ulm_test.expect_msg($q$select public.submit_review('a5000000-0000-0000-0000-000000000002', null, 3::smallint, 1, null, null, null, '{}'::jsonb)$q$, 'submit_review: no authenticated user');
+  if public.book_is_deleted('a1000000-0000-0000-0000-000000000001') is null then raise exception 'server (no caller) cannot ask book_is_deleted'; end if;
+end $$;
+commit;
+-- the timer does nothing until the vault is configured, and posts once it is
+do $$
+declare c text; before_n bigint; after_n bigint;
+begin
+  select command into c from cron.job where jobname = 'ulm-ingestion-driver-every-1min';
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into before_n;
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <> before_n then raise exception 'timer posted with no secrets configured'; end if;
+  perform vault.create_secret('http://127.0.0.1:1', 'app_url');
+  perform vault.create_secret('test-only-secret', 'self_mastery_ingestion_secret');
+  update public.ingestion_jobs set stage = 'queued', cursor_attempt = 0, max_attempts = 3 where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+  execute c;
+  select (select count(*) from net.http_request_queue) + (select count(*) from net._http_response) into after_n;
+  if after_n <= before_n then raise exception 'timer did not post with secrets set and a job open'; end if;
+  delete from vault.secrets where name in ('app_url', 'self_mastery_ingestion_secret');
+end $$;
+
+\echo == 5d. jobs, ingestion worker, rate limits, OAuth refresh, privileged helpers (user C)
+-- C's library, built as C
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"cccccccc-0000-0000-0000-00000000000c","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-00000000000c', true);
+insert into public.books (id, title, status, file_path) values ('c1000000-0000-0000-0000-000000000001', 'C failed book', 'failed', 'cccccccc-0000-0000-0000-00000000000c/retry.pdf');
+insert into public.books (id, title, status) values ('c1000000-0000-0000-0000-000000000002', 'C ready book', 'ready');
+insert into public.lessons (id, book_id, title, provenance_quote) values ('c4000000-0000-0000-0000-000000000001', 'c1000000-0000-0000-0000-000000000002', 'CL', 'quote');
+commit;
+insert into storage.objects (bucket_id, name) values ('books', 'cccccccc-0000-0000-0000-00000000000c/retry.pdf');
+
+-- retry / unpark / cancel (C), isolation (B)
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-00000000000b","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-00000000000b', true);
+do $$
+begin
+  if public.retry_book_ingestion('c1000000-0000-0000-0000-000000000001') <> 'not_found' then raise exception 'B retried C book'; end if;
+  if public.unpark_ingestion_for_book('c1000000-0000-0000-0000-000000000001') <> 0 then raise exception 'B unparked C book'; end if;
+  if public.cancel_book_agent_work('c1000000-0000-0000-0000-000000000001') <> 0 then raise exception 'B cancelled C work'; end if;
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"cccccccc-0000-0000-0000-00000000000c","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-00000000000c', true);
+do $$
+declare s text;
+begin
+  s := public.retry_book_ingestion('c1000000-0000-0000-0000-000000000001');
+  if s <> 'retried' then raise exception 'retry_book_ingestion gave %', s; end if;
+  if (select status from public.books where id = 'c1000000-0000-0000-0000-000000000001') <> 'processing' then raise exception 'book not processing after retry'; end if;
+  if (select count(*) from public.ingestion_jobs where book_id = 'c1000000-0000-0000-0000-000000000001' and stage = 'queued') <> 1 then raise exception 'retry did not queue one job'; end if;
+  if public.retry_book_ingestion('c1000000-0000-0000-0000-000000000001') <> 'not_failed' then raise exception 'second retry should say not_failed'; end if;
+end $$;
+commit;
+-- worker functions (service role): enqueue book steps, advance, park, skip
+begin;
+set local role service_role;
+do $$
+declare j uuid; r public.ingestion_jobs;
+begin
+  perform ulm_test.expect_err($q$select public.enqueue_book_stage_jobs('cccccccc-0000-0000-0000-00000000000c', 'c1000000-0000-0000-0000-000000000001', 'queued', '[]'::jsonb)$q$, '%not a model stage%');
+  perform ulm_test.expect_err($q$select public.enqueue_book_stage_jobs('bbbbbbbb-0000-0000-0000-00000000000b', 'c1000000-0000-0000-0000-000000000001', 'extracting_lessons', '[]'::jsonb)$q$, '%book not found%');
+  if public.enqueue_book_stage_jobs('cccccccc-0000-0000-0000-00000000000c', 'c1000000-0000-0000-0000-000000000001', 'extracting_lessons',
+       '[{"unit_id":"u1","input":{"text":"hello"}}]'::jsonb) <> 1 then raise exception 'enqueue_book_stage_jobs did not queue the unit'; end if;
+  if public.enqueue_book_stage_jobs('cccccccc-0000-0000-0000-00000000000c', 'c1000000-0000-0000-0000-000000000001', 'extracting_lessons',
+       '[{"unit_id":"u1","input":{"text":"hello"}}]'::jsonb) <> 0 then raise exception 'same unit queued twice'; end if;
+  select id into j from public.ingestion_jobs where book_id = 'c1000000-0000-0000-0000-000000000001';
+  update public.ingestion_jobs set stage = 'extracting_lessons', cursor_chunk_index = 0, cursor_attempt = 1 where id = j;
+  perform ulm_test.expect_err(format($q$select public.advance_ingestion_cursor(%L, 'extracting_lessons', 0, 1, 'verifying_grounding', 0)$q$, j), '%no successful attempt recorded%');
+  insert into public.ingestion_job_stage_attempts (job_id, user_id, stage, chunk_index, attempt, finished_at, succeeded) values (j, 'cccccccc-0000-0000-0000-00000000000c', 'extracting_lessons', 0, 1, now(), true);
+  r := public.advance_ingestion_cursor(j, 'extracting_lessons', 0, 1, 'verifying_grounding', 0);
+  if r.stage <> 'verifying_grounding' or r.cursor_attempt <> 0 then raise exception 'advance_ingestion_cursor did not advance'; end if;
+  -- park: waits for the agent, gives the attempt back
+  update public.ingestion_jobs set cursor_attempt = 1 where id = j;
+  r := public.park_ingestion_job(j, 'verifying_grounding', 0, 1);
+  if r.waiting_on_agent_since is null or r.cursor_attempt <> 0 then raise exception 'park_ingestion_job did not park'; end if;
+  -- skip: only at an exhausted position
+  perform ulm_test.expect_err(format($q$select public.skip_ingestion_cursor_position(%L, 'verifying_grounding', 0, 0, 'generating_cards', 0, 'x')$q$, j), '%refusing to skip a position that has not exhausted%');
+  update public.ingestion_jobs set cursor_attempt = max_attempts where id = j;
+  r := public.skip_ingestion_cursor_position(j, 'verifying_grounding', 0, 3, 'generating_cards', 0, 'gave up on this passage');
+  if r.stage <> 'generating_cards' or r.skipped_positions <> 1 or r.last_error <> 'gave up on this passage' then raise exception 'skip_ingestion_cursor_position did not skip'; end if;
+end $$;
+commit;
+-- unpark and cancel work (C), after the worker parked the job
+update public.ingestion_jobs set waiting_on_agent_since = now() where book_id = 'c1000000-0000-0000-0000-000000000001';
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"cccccccc-0000-0000-0000-00000000000c","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-00000000000c', true);
+do $$
+begin
+  if public.unpark_ingestion_for_book('c1000000-0000-0000-0000-000000000001') <> 1 then raise exception 'unpark_ingestion_for_book'; end if;
+  if public.cancel_book_agent_work('c1000000-0000-0000-0000-000000000001') <> 1 then raise exception 'cancel_book_agent_work should cancel the one queued step'; end if;
+  if (select status from public.books where id = 'c1000000-0000-0000-0000-000000000001') <> 'failed' then raise exception 'book not failed after cancel'; end if;
+  if exists (select 1 from public.agent_jobs where subject_id = 'c1000000-0000-0000-0000-000000000001' and status in ('pending','claimed','applying')) then raise exception 'step still live after cancel'; end if;
+end $$;
+commit;
+
+-- agent job lifecycle (C): feedback note, consume, fail, reject, cancel
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"cccccccc-0000-0000-0000-00000000000c","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-00000000000c', true);
+do $$
+declare j uuid; c record; note uuid;
+begin
+  j := public.enqueue_agent_job('self_mastery.teach_back_grade', 'lesson', 'c4000000-0000-0000-0000-000000000001', '{"explanation":"my words"}'::jsonb, 8);
+  select * into c from public.claim_agent_jobs('self_mastery.teach_back_grade', 1, j, null);
+  if public.apply_agent_feedback_note(j, 'good', 4, null) <> 0 then raise exception 'feedback applied to a job that is not applying'; end if;
+  perform public.begin_agent_job_submit(j, null);
+  if public.apply_agent_feedback_note(j, 'well explained', 4, '["why?"]'::jsonb) <> 1 then raise exception 'apply_agent_feedback_note'; end if;
+  select id into note from public.ai_feedback_notes where agent_job_id = j;
+  if note is null then raise exception 'feedback note not stored'; end if;
+  perform set_config('ulm.note_c', note::text, false);
+  if public.complete_agent_job(j, '{"ok":true}'::jsonb) <> 1 then raise exception 'complete'; end if;
+  if public.consume_agent_job(j) <> 1 then raise exception 'consume_agent_job'; end if;
+  if public.consume_agent_job(j) <> 0 then raise exception 'consumed twice'; end if;
+  if public.mark_feedback_note_seen(note) <> 1 then raise exception 'mark_feedback_note_seen'; end if;
+  if public.mark_feedback_note_seen(note) <> 0 then raise exception 'marked seen twice'; end if;
+  -- fail
+  j := public.enqueue_agent_job('self_mastery.teach_back_grade', 'lesson', 'c4000000-0000-0000-0000-000000000001', '{"explanation":"b"}'::jsonb, 1);
+  perform public.claim_agent_jobs('self_mastery.teach_back_grade', 1, j, null);
+  if public.fail_agent_job(j, 'cannot grade this', null) <> 1 then raise exception 'fail_agent_job'; end if;
+  if (select status || '/' || error from public.agent_jobs where id = j) <> 'failed/cannot grade this' then raise exception 'fail_agent_job state'; end if;
+  -- reject a submission: goes back to claimed (attempts < 3)
+  j := public.enqueue_agent_job('self_mastery.teach_back_grade', 'lesson', 'c4000000-0000-0000-0000-000000000001', '{"explanation":"c"}'::jsonb, 1);
+  perform public.claim_agent_jobs('self_mastery.teach_back_grade', 1, j, null);
+  perform public.begin_agent_job_submit(j, null);
+  if public.reject_agent_job_submit(j, 'bad shape') <> 1 then raise exception 'reject_agent_job_submit'; end if;
+  if (select status from public.agent_jobs where id = j) <> 'claimed' then raise exception 'rejected job should be claimed again'; end if;
+  -- cancel a waiting job
+  j := public.enqueue_agent_job('self_mastery.teach_back_grade', 'lesson', 'c4000000-0000-0000-0000-000000000001', '{"explanation":"d"}'::jsonb, 1);
+  if public.cancel_agent_job(j) <> 1 then raise exception 'cancel_agent_job'; end if;
+  if public.cancel_agent_job(j) <> 0 then raise exception 'cancelled twice'; end if;
+end $$;
+commit;
+-- B cannot touch C's job results
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-00000000000b","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-00000000000b', true);
+do $$
+begin
+  if public.mark_feedback_note_seen(current_setting('ulm.note_c')::uuid) <> 0 then raise exception 'B marked C note'; end if;
+  if (select count(*) from public.ai_feedback_notes) <> 0 then raise exception 'B reads C notes'; end if;
+end $$;
+commit;
+
+-- storage clean-up queue: confirm_storage_deleted only removes the caller's own entry
+insert into public.pending_storage_deletions (storage_path, user_id) values ('cccccccc-0000-0000-0000-00000000000c/gone.pdf', 'cccccccc-0000-0000-0000-00000000000c');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-00000000000b","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-00000000000b', true);
+select public.confirm_storage_deleted('cccccccc-0000-0000-0000-00000000000c/gone.pdf');
+commit;
+do $$ begin if not exists (select 1 from public.pending_storage_deletions where storage_path like '%/gone.pdf') then raise exception 'B removed the clean-up entry of C'; end if; end $$;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"cccccccc-0000-0000-0000-00000000000c","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-00000000000c', true);
+select public.confirm_storage_deleted('cccccccc-0000-0000-0000-00000000000c/gone.pdf');
+commit;
+do $$ begin if exists (select 1 from public.pending_storage_deletions where storage_path like '%/gone.pdf') then raise exception 'confirm_storage_deleted did not remove the entry'; end if; end $$;
+
+-- vault helpers and the kick (service role); secrets are test-only and removed again
+do $$ begin perform vault.create_secret('http://127.0.0.1:1', 'app_url'); perform vault.create_secret('kick-test-secret', 'self_mastery_ingestion_secret'); perform vault.create_secret('vault-probe-value', 'ulm_test_probe'); end $$;
+begin;
+set local role service_role;
+do $$
+declare t timestamptz;
+begin
+  if (select decrypted_secret from public.get_vault_secrets(array['ulm_test_probe'])) <> 'vault-probe-value' then raise exception 'get_vault_secrets'; end if;
+  if public.kick_ingestion_driver(0) then raise exception 'kick accepted hop 0'; end if;
+  if public.kick_ingestion_driver(31) then raise exception 'kick accepted hop 31'; end if;
+  if not public.kick_ingestion_driver(1) then raise exception 'kick did not send with secrets set'; end if;
+  if public.kick_ingestion_driver(2) then raise exception 'kick not rate limited (20 s guard)'; end if;
+end $$;
+commit;
+delete from vault.secrets where name in ('app_url', 'self_mastery_ingestion_secret', 'ulm_test_probe');
+-- with no secrets, kick sends nothing
+update public.ingestion_driver_heartbeats set last_kicked_at = null;
+begin;
+set local role service_role;
+do $$ begin if public.kick_ingestion_driver(1) then raise exception 'kick sent with no secrets'; end if; end $$;
+commit;
+
+-- rate limits and pruning (service role)
+begin;
+set local role service_role;
+do $$
+declare r jsonb;
+begin
+  perform ulm_test.expect_err($q$select public.mcp_rate_limit_consume(array['k1','k2'], array[1], 60)$q$, '22023');
+  perform ulm_test.expect_err($q$select public.mcp_rate_limit_note_failure('f', 0, 60)$q$, '22023');
+  if (public.mcp_rate_limit_consume(array['k1'], array[2], 3600) ->> 'allowed')::boolean is not true then raise exception 'first hit refused'; end if;
+  if (public.mcp_rate_limit_consume(array['k1'], array[2], 3600) ->> 'allowed')::boolean is not true then raise exception 'second hit refused'; end if;
+  r := public.mcp_rate_limit_consume(array['k1'], array[2], 3600);
+  if (r ->> 'allowed')::boolean is not false or r ->> 'limited_key' <> 'k1' then raise exception 'third hit should be limited: %', r; end if;
+  if (public.mcp_rate_limit_note_failure('f1', 2, 3600) ->> 'over_limit')::boolean is not false then raise exception 'failure 1 over limit'; end if;
+  perform public.mcp_rate_limit_note_failure('f1', 2, 3600);
+  if (public.mcp_rate_limit_note_failure('f1', 2, 3600) ->> 'over_limit')::boolean is not true then raise exception 'failure 3 not over limit'; end if;
+  insert into public.mcp_rate_limit_buckets (bucket_key, window_start, hits) values ('old', now() - interval '3 hours', 1);
+  if public.mcp_rate_limit_prune() < 1 then raise exception 'prune removed nothing'; end if;
+  if exists (select 1 from public.mcp_rate_limit_buckets where bucket_key = 'old') then raise exception 'old bucket survived prune'; end if;
+  insert into public.mcp_oauth_clients (client_id, redirect_uris, created_at) values ('stale-client', array['https://x.invalid/cb'], now() - interval '2 days');
+  if public.mcp_oauth_prune_stale_clients() < 1 then raise exception 'stale client not pruned'; end if;
+  if exists (select 1 from public.mcp_oauth_clients where client_id = 'stale-client') then raise exception 'stale client survived'; end if;
+  if not exists (select 1 from public.mcp_oauth_clients where client_id = 'c1') then raise exception 'client in use was pruned'; end if;
+end $$;
+commit;
+
+-- OAuth refresh grant: all four outcomes (service role)
+insert into public.mcp_access_tokens (id, user_id, token_hash, token_last4, scopes, client_kind, label) values
+  ('c7000000-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-00000000000c', repeat('1', 64), '1111', array['read','write'], 'mcp_oauth', 'old'),
+  ('c7000000-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-00000000000c', repeat('2', 64), '2222', array['read'], 'mcp_oauth', 'dead');
+update public.mcp_access_tokens set revoked_at = now() where id = 'c7000000-0000-0000-0000-000000000002';
+insert into public.mcp_oauth_refresh_tokens (token_hash, access_token_id, client_id, user_id) values
+  (repeat('a', 64), 'c7000000-0000-0000-0000-000000000001', 'c1', 'cccccccc-0000-0000-0000-00000000000c'),
+  (repeat('b', 64), 'c7000000-0000-0000-0000-000000000002', 'c1', 'cccccccc-0000-0000-0000-00000000000c');
+begin;
+set local role service_role;
+do $$
+declare r jsonb; new_id uuid;
+begin
+  perform ulm_test.expect_err($q$select public.mcp_oauth_refresh_grant(null, repeat('9',64), '9999', repeat('8',64), 'x', null)$q$, '22023');
+  -- invalid
+  r := public.mcp_oauth_refresh_grant(repeat('f', 64), repeat('3', 64), '3333', repeat('4', 64), 'new', now() + interval '1 day');
+  if r ->> 'outcome' <> 'invalid' then raise exception 'unknown refresh token should be invalid: %', r; end if;
+  if exists (select 1 from public.mcp_access_tokens where token_hash = repeat('3', 64)) then raise exception 'invalid grant minted a token'; end if;
+  -- ok
+  r := public.mcp_oauth_refresh_grant(repeat('a', 64), repeat('3', 64), '3333', repeat('4', 64), 'new', now() + interval '1 day');
+  if r ->> 'outcome' <> 'ok' then raise exception 'grant should be ok: %', r; end if;
+  if r ? 'repointed_scheduled_actions' then raise exception 'unexpected key in ok result'; end if;
+  new_id := (r ->> 'access_token_id')::uuid;
+  if (select revoked_at from public.mcp_access_tokens where id = 'c7000000-0000-0000-0000-000000000001') is null then raise exception 'old access token not revoked'; end if;
+  if (select (revoked_at is null) and scopes = array['read','write'] and token_hash = repeat('3', 64) and user_id = 'cccccccc-0000-0000-0000-00000000000c'
+        from public.mcp_access_tokens where id = new_id) is not true then raise exception 'new access token missing or wrong'; end if;
+  if (select rotated_at from public.mcp_oauth_refresh_tokens where token_hash = repeat('a', 64)) is null then raise exception 'old refresh token not rotated'; end if;
+  if not exists (select 1 from public.mcp_oauth_refresh_tokens where token_hash = repeat('4', 64) and access_token_id = new_id and rotated_at is null) then raise exception 'new refresh token missing'; end if;
+  -- the new refresh token works too
+  r := public.mcp_oauth_refresh_grant(repeat('4', 64), repeat('5', 64), '5555', repeat('6', 64), 'newer', now() + interval '1 day');
+  if r ->> 'outcome' <> 'ok' then raise exception 'chained grant should be ok: %', r; end if;
+  -- revoked access token behind the refresh token
+  r := public.mcp_oauth_refresh_grant(repeat('b', 64), repeat('9', 64), '9999', repeat('0', 64), 'zombie', now() + interval '1 day');
+  if r ->> 'outcome' <> 'revoked' then raise exception 'revoked pair should say revoked: %', r; end if;
+  if exists (select 1 from public.mcp_access_tokens where token_hash = repeat('9', 64)) then raise exception 'revoked grant minted a token'; end if;
+  -- reuse of an already-rotated token burns the whole chain
+  r := public.mcp_oauth_refresh_grant(repeat('a', 64), repeat('7', 64), '7777', repeat('8', 64), 'replay', now() + interval '1 day');
+  if r ->> 'outcome' <> 'reuse' then raise exception 'replayed token should be reuse: %', r; end if;
+  if (r ->> 'burned_refresh_tokens')::int < 1 or (r ->> 'revoked_access_tokens')::int < 1 then raise exception 'reuse did not burn/revoke: %', r; end if;
+  if exists (select 1 from public.mcp_access_tokens where token_hash in (repeat('3', 64), repeat('5', 64)) and revoked_at is null) then raise exception 'live token survived reuse'; end if;
+  if exists (select 1 from public.mcp_access_tokens where token_hash = repeat('7', 64)) then raise exception 'reuse minted a token'; end if;
+end $$;
+commit;
+
+-- live-token cap (trigger) and the signed-in user cannot call worker functions
+do $$
+declare i int;
+begin
+  for i in 1..30 loop
+    begin
+      insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values ('cccccccc-0000-0000-0000-00000000000c', md5('cap' || i) || md5('cap2' || i), 'cap1', array['read']);
+    exception when others then
+      if sqlerrm not like 'mcp_token_cap:%' then raise; end if;
+      return;
+    end;
+  end loop;
+  raise exception 'live-token cap never triggered';
+end $$;
+
+-- the safety net: a table created later gets row-level security on automatically
+create table public.ulm_test_rls_probe (id int);
+do $$ begin
+  if not (select relrowsecurity from pg_class where oid = 'public.ulm_test_rls_probe'::regclass) then raise exception 'ensure_rls did not enable RLS on a new table'; end if;
+end $$;
+drop table public.ulm_test_rls_probe;
+
+\echo == 5e. agent-job input limit, feedback notes (applied once, only about your own things, only readable by you)
+-- C: feedback applied twice for one job leaves ONE note (the first stays); input exactly at the limit passes, one byte more is refused
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"cccccccc-0000-0000-0000-00000000000c","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-00000000000c', true);
+do $$
+declare j uuid; j2 uuid; n int; v_n int; v_in jsonb;
+begin
+  j := public.enqueue_agent_job('self_mastery.teach_back_grade', 'lesson', 'c4000000-0000-0000-0000-000000000001', '{"explanation":"twice"}'::jsonb, 5);
+  perform public.claim_agent_jobs('self_mastery.teach_back_grade', 1, j, null);
+  perform public.begin_agent_job_submit(j, null);
+  if public.apply_agent_feedback_note(j, 'first note', 3, null) <> 1 then raise exception 'first apply'; end if;
+  perform public.apply_agent_feedback_note(j, 'second try', 1, null);   -- must not fail and must not add a note
+  select count(*) into n from public.ai_feedback_notes where agent_job_id = j;
+  if n <> 1 then raise exception 'feedback applied twice for one job left % notes', n; end if;
+  if (select feedback_text from public.ai_feedback_notes where agent_job_id = j) <> 'first note' then raise exception 'the second apply replaced the first note'; end if;
+
+  -- the limit is on the text form of the input: build one of EXACTLY 131072 bytes
+  v_n := 131072 - octet_length(jsonb_build_object('x', '')::text);
+  v_in := jsonb_build_object('x', repeat('a', v_n));
+  if octet_length(v_in::text) <> 131072 then raise exception 'test setup: input is % bytes, not 131072', octet_length(v_in::text); end if;
+  j2 := public.enqueue_agent_job('self_mastery.teach_back_grade', 'lesson', 'c4000000-0000-0000-0000-000000000001', v_in, 5);
+  if j2 is null then raise exception 'input exactly at the limit was refused'; end if;
+  v_in := jsonb_build_object('x', repeat('a', v_n + 1));
+  perform ulm_test.expect_msg(format('select public.enqueue_agent_job(%L, %L, %L, %L::jsonb, 5)',
+            'self_mastery.teach_back_grade', 'lesson', 'c4000000-0000-0000-0000-000000000001', v_in::text), 'job input too large');
+  perform set_config('ulm.job_c2', j2::text, false);
+end $$;
+commit;
+
+-- the worker's bulk queueing has the same limit (service role)
+begin;
+set local role service_role;
+do $$
+declare v_n int; v_in jsonb;
+begin
+  v_n := 131072 - octet_length(jsonb_build_object('x', '')::text);
+  v_in := jsonb_build_object('x', repeat('a', v_n));
+  if octet_length(v_in::text) <> 131072 then raise exception 'test setup: input is % bytes, not 131072', octet_length(v_in::text); end if;
+  if public.enqueue_book_stage_jobs('cccccccc-0000-0000-0000-00000000000c', 'c1000000-0000-0000-0000-000000000001', 'extracting_lessons',
+       jsonb_build_array(jsonb_build_object('unit_id', 'limit_ok', 'input', v_in))) <> 1 then
+    raise exception 'bulk input exactly at the limit was not queued';
+  end if;
+  v_in := jsonb_build_object('x', repeat('a', v_n + 1));
+  perform ulm_test.expect_msg(format('select public.enqueue_book_stage_jobs(%L, %L, %L, %L::jsonb)',
+            'cccccccc-0000-0000-0000-00000000000c', 'c1000000-0000-0000-0000-000000000001', 'extracting_lessons',
+            jsonb_build_array(jsonb_build_object('unit_id', 'limit_over', 'input', v_in))::text), 'job input too large');
+end $$;
+commit;
+
+-- a note cannot point at another user's card, lesson or job, even when it is written by the table owner (RLS does not apply to the owner)
+do $$
+declare a_job uuid; c_job uuid := current_setting('ulm.job_c2')::uuid; n int;
+begin
+  select id into a_job from public.agent_jobs where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' limit 1;
+  if a_job is null then raise exception 'test setup: A has no job'; end if;
+  perform ulm_test.expect_err($q$insert into public.ai_feedback_notes (user_id, kind, card_id, attempt_text, feedback_text)
+            values ('cccccccc-0000-0000-0000-00000000000c', 'answer_feedback', 'a5000000-0000-0000-0000-000000000001', 'x', 'y')$q$, '%"ai_feedback_notes_card_same_user"%');
+  perform ulm_test.expect_err($q$insert into public.ai_feedback_notes (user_id, kind, lesson_id, attempt_text, feedback_text)
+            values ('cccccccc-0000-0000-0000-00000000000c', 'teach_back', 'a4000000-0000-0000-0000-000000000001', 'x', 'y')$q$, '%"ai_feedback_notes_lesson_same_user"%');
+  perform ulm_test.expect_err(format($q$insert into public.ai_feedback_notes (user_id, kind, lesson_id, attempt_text, feedback_text, agent_job_id)
+            values ('cccccccc-0000-0000-0000-00000000000c', 'teach_back', 'c4000000-0000-0000-0000-000000000001', 'x', 'y', %L)$q$, a_job), '%"ai_feedback_notes_job_same_user"%');
+  -- the same inserts with C's OWN card, lesson and job work (so the refusals above are about whose they are, nothing else)
+  insert into public.ai_feedback_notes (user_id, kind, lesson_id, attempt_text, feedback_text, agent_job_id)
+    values ('cccccccc-0000-0000-0000-00000000000c', 'teach_back', 'c4000000-0000-0000-0000-000000000001', 'x', 'y', c_job);
+  delete from public.ai_feedback_notes where agent_job_id = c_job;
+  select count(*) into n from public.ai_feedback_notes where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+  if n < 1 then raise exception 'test setup: A has no feedback note'; end if;
+end $$;
+
+-- B cannot read, change or delete A's notes
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-00000000000b","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-00000000000b', true);
+do $$
+declare n bigint;
+begin
+  select count(*) into n from public.ai_feedback_notes where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' or card_id = 'a5000000-0000-0000-0000-000000000001';
+  if n <> 0 then raise exception 'B can read % notes of A', n; end if;
+  update public.ai_feedback_notes set feedback_text = 'hijacked' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'B changed % notes of A', n; end if;
+  delete from public.ai_feedback_notes where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'B deleted % notes of A', n; end if;
+end $$;
+commit;
+do $$
+begin
+  if not exists (select 1 from public.ai_feedback_notes where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' and feedback_text <> 'hijacked') then raise exception 'A note is gone or changed'; end if;
+end $$;
+
+\echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
+do $$
+declare r record; n bigint;
+begin
+  for r in select c.relname from pg_class c join pg_namespace ns on ns.oid = c.relnamespace
+           where ns.nspname = 'public' and c.relkind = 'r'
+             and exists (select 1 from information_schema.columns k where k.table_schema = 'public' and k.table_name = c.relname and k.column_name = 'user_id') loop
+    execute format('select count(*) from public.%I where user_id = %L', r.relname, 'aaaaaaaa-0000-0000-0000-00000000000a') into n;
+    if n = 0 then raise exception 'test gap: user A has no row in %', r.relname; end if;
+  end loop;
+end $$;
+
+\echo == 6. user B sees and changes nothing of user A (every table)
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-00000000000b","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-00000000000b', true);
+do $$
+declare r record; n bigint; m bigint; total_a bigint := 0; forged_owner uuid;
+begin
+  for r in select c.relname, exists (select 1 from information_schema.columns k where k.table_schema='public' and k.table_name=c.relname and k.column_name='user_id') has_uid
+           from pg_class c join pg_namespace ns on ns.oid=c.relnamespace where ns.nspname='public' and c.relkind='r' loop
+    if r.has_uid then
+      -- B cannot UPDATE A's rows: RLS hides them (0 rows), or B has no UPDATE right at all (42501). Nothing else is accepted: a trigger raising would hide an open policy.
+      begin
+        execute format('update public.%I set user_id = user_id where user_id = %L', r.relname, 'aaaaaaaa-0000-0000-0000-00000000000a');
+        get diagnostics m = row_count;
+        if m <> 0 then raise exception 'B updated % rows of A in %', m, r.relname; end if;
+      exception when insufficient_privilege then null;   -- the only error that counts as blocked is 42501 (no right at all); any other error is a failure
+      end;
+      begin
+        execute format('select count(*) from public.%I', r.relname) into n;
+      exception when insufficient_privilege then n := 0; end;
+      if n <> 0 then raise exception 'B can read % rows of A in %', n, r.relname; end if;
+      -- B cannot update or delete A's rows (RLS filters them; sqlstate 42501 also counts as blocked)
+      begin
+        execute format('delete from public.%I where user_id = %L', r.relname, 'aaaaaaaa-0000-0000-0000-00000000000a');
+        get diagnostics m = row_count;
+        if m <> 0 then raise exception 'B deleted % rows of A in %', m, r.relname; end if;
+      exception when insufficient_privilege then null;   -- the only error that counts as blocked is 42501 (no right at all); any other error is a failure
+      end;
+    end if;
+  end loop;
+  -- B cannot hand its own rows to A
+  insert into public.books (title) values ('B own book');
+  insert into public.profiles (user_id, display_name) values (auth.uid(), 'B');
+  insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.invalid/b', 'p', 'k');
+  insert into public.user_api_keys (user_id, provider, encrypted_key, key_last4) values (auth.uid(), 'openai', 'ciphertext', 'wxyz');
+  perform ulm_test.expect_err($q$update public.books set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
+  perform ulm_test.expect_err($q$update public.profiles set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
+  perform ulm_test.expect_err($q$update public.push_subscriptions set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
+  perform ulm_test.expect_err($q$update public.user_api_keys set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
+  -- B cannot create rows for A
+  perform ulm_test.expect_err($q$insert into public.push_subscriptions (user_id, endpoint, p256dh, auth_key) values ('aaaaaaaa-0000-0000-0000-00000000000a', 'https://x.invalid', 'p', 'k')$q$, '42501'); -- B inserted a row for A
+  -- the owner column is overwritten with the caller: a forged user_id still lands on B, never on A
+  insert into public.books (user_id, title) values ('aaaaaaaa-0000-0000-0000-00000000000a', 'forged') returning user_id into forged_owner;
+  if forged_owner <> auth.uid() then raise exception 'B created a book owned by %', forged_owner; end if;
+  -- B cannot grade A's card, nor attach to A's session/book/lesson
+  perform ulm_test.expect_msg($q$select public.submit_review('a5000000-0000-0000-0000-000000000002', null, 3::smallint, 1, null, null, null, jsonb_build_object('reps', 1, 'stability', 1, 'due_at', now() + interval '1 day', 'state', 'learning', 'learning_steps', 0))$q$, 'submit_review: no card_states row for card a5000000-0000-0000-0000-000000000002 / user bbbbbbbb-0000-0000-0000-00000000000b'); -- B graded A card
+  perform ulm_test.expect_err($q$insert into public.cards (lesson_id, book_id, prompt_type, prompt, answer) values ('a4000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'cloze', 'x', 'y')$q$, '%set_user_id_from_book: book % not found%'); -- B added a card to A lesson
+  if public.book_is_deleted('a1000000-0000-0000-0000-000000000001') is not null then raise exception 'B learned about A book via book_is_deleted'; end if;
+  if public.book_is_deleted('a1000000-0000-0000-0000-0000000000ff') is not null then raise exception 'book_is_deleted on a missing id'; end if;
+  perform ulm_test.expect_err($q$select public.delete_book('a1000000-0000-0000-0000-000000000001')$q$, '%not found for caller%'); -- B deleted A book
+  perform ulm_test.expect_err($q$select public.complete_session(current_setting('ulm.sess_a')::uuid)$q$, '%not found for caller%'); -- B completed A session
+  if (select count(*) from public.get_session_queue(10,10)) <> 0 then raise exception 'B sees A in the queue'; end if;
+  if (select count(*) from public.match_source_chunks(array_fill(0::real, array[384])::vector, 'm', 5)) <> 0 then raise exception 'B search sees A chunks'; end if;
+  if (select count(*) from public.claim_agent_jobs('self_mastery.teach_back_grade', 5, null, null)) <> 0 then raise exception 'B claimed A job'; end if;
+  -- storage: B sees only B's folder; cannot touch A's
+  if (select count(*) from storage.objects where bucket_id = 'books' and name like 'aaaaaaaa%') <> 0 then raise exception 'B sees A storage'; end if;
+  if (select count(*) from storage.objects where bucket_id = 'books' and name like 'bbbbbbbb%') <> 1 then raise exception 'B cannot see own storage'; end if;
+  perform ulm_test.expect_err($q$insert into storage.objects (bucket_id, name) values ('books', 'aaaaaaaa-0000-0000-0000-00000000000a/evil.pdf')$q$, '42501'); -- B wrote into A folder
+end $$;
+commit;
+
+\echo == 7. anonymous sees nothing
+begin;
+set local role anon;
+do $$
+declare r record; n int := 0;
+begin
+  for r in select relname from pg_class c join pg_namespace ns on ns.oid=c.relnamespace where ns.nspname='public' and c.relkind='r' loop
+    begin execute format('select count(*) from public.%I', r.relname); raise exception 'anon could read %', r.relname;
+    exception when insufficient_privilege then n := n + 1; end;
+  end loop;
+  begin perform public.start_session(current_date); raise exception 'anon ran start_session';
+  exception when insufficient_privilege then null; end;
+  begin perform public.get_vault_secrets(array['x']); raise exception 'anon ran get_vault_secrets';
+  exception when insufficient_privilege then null; end;
+  raise notice 'anon blocked on % tables', n;
+end $$;
+commit;
+
+\echo == 8. A still sees own data; deletes
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare r jsonb;
+begin
+  if (select count(*) from public.books) <> 1 or (select count(*) from public.reviews) <> 1 then raise exception 'A lost data'; end if;
+  -- a book with reviews is soft-deleted (history kept) and then invisible
+  if public.book_is_deleted('a1000000-0000-0000-0000-000000000001') is distinct from false then raise exception 'book_is_deleted should be false for a live own book'; end if;
+  r := public.delete_book('a1000000-0000-0000-0000-000000000001');
+  if (r->>'hard_deleted')::boolean then raise exception 'book with reviews hard-deleted'; end if;
+  if public.book_is_deleted('a1000000-0000-0000-0000-000000000001') is distinct from true then raise exception 'book_is_deleted should be true for a soft-deleted own book'; end if;
+  perform ulm_test.expect_msg($q$select public.submit_review('a5000000-0000-0000-0000-000000000001', null, 3::smallint, 1, null, null, null, jsonb_build_object('reps', 2, 'stability', 1, 'due_at', now() + interval '2 day', 'state', 'review', 'learning_steps', 0))$q$, 'submit_review: book for card a5000000-0000-0000-0000-000000000001 has been deleted');
+  if (select count(*) from public.books) <> 0 then raise exception 'soft-deleted book still visible'; end if;
+  if (select count(*) from public.get_session_queue(10,10)) <> 0 then raise exception 'deleted book still queued'; end if;
+  perform public.restore_book('a1000000-0000-0000-0000-000000000001');
+  if (select count(*) from public.books) <> 1 then raise exception 'restore failed'; end if;
+  -- a book with no reviews is removed for real, and everything under it goes
+  insert into public.books (id, title) values ('a1000000-0000-0000-0000-000000000009', 'Empty');
+  insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-000000000009', 'a1000000-0000-0000-0000-000000000009', 'S');
+  insert into public.source_chunks (id, book_id, section_id, text) values ('a3000000-0000-0000-0000-000000000009', 'a1000000-0000-0000-0000-000000000009', 'a2000000-0000-0000-0000-000000000009', 't');
+  insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-000000000009', 'a1000000-0000-0000-0000-000000000009', 'a2000000-0000-0000-0000-000000000009', 'a3000000-0000-0000-0000-000000000009', 'L', 'q');
+  -- deleting a section / chunk with children only clears that one column (not user_id)
+  delete from public.book_sections where id = 'a2000000-0000-0000-0000-000000000009';
+  if (select section_id from public.lessons where id = 'a4000000-0000-0000-0000-000000000009') is not null then raise exception 'section_id not nulled'; end if;
+  delete from public.source_chunks where id = 'a3000000-0000-0000-0000-000000000009';
+  if (select source_chunk_id from public.lessons where id = 'a4000000-0000-0000-0000-000000000009') is not null then raise exception 'source_chunk_id not nulled'; end if;
+  r := public.delete_book('a1000000-0000-0000-0000-000000000009');
+  if not (r->>'hard_deleted')::boolean then raise exception 'empty book not hard-deleted'; end if;
+  if exists (select 1 from public.lessons where id = 'a4000000-0000-0000-0000-000000000009') then raise exception 'lesson survived book delete'; end if;
+end $$;
+commit;
+
+\echo == 8b. deleting a book: any study history hides it (nothing lost), no history removes it; file size bound; ingestion jobs a person may only add (queued) and read
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare r jsonb; n bigint;
+begin
+  -- (a) an adopted lesson (promotion + verdict) but NO reviews: the book is hidden, not removed (removing it fails on the append-only verdict log)
+  insert into public.books (id, title) values ('a1000000-0000-0000-0000-0000000000b1', 'History: adopted lesson');
+  insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-0000000000b1', 'a1000000-0000-0000-0000-0000000000b1', 'S');
+  insert into public.source_chunks (id, book_id, section_id, text) values ('a3000000-0000-0000-0000-0000000000b1', 'a1000000-0000-0000-0000-0000000000b1', 'a2000000-0000-0000-0000-0000000000b1', 't');
+  insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-0000000000b1', 'a1000000-0000-0000-0000-0000000000b1', 'a2000000-0000-0000-0000-0000000000b1', 'a3000000-0000-0000-0000-0000000000b1', 'L', 'q');
+  insert into public.lesson_promotions (id, lesson_id, accepted_text) values ('a6000000-0000-0000-0000-0000000000b1', 'a4000000-0000-0000-0000-0000000000b1', 'Do it');
+  insert into public.lesson_verdicts (promotion_id, verdict) values ('a6000000-0000-0000-0000-0000000000b1', 'adopted');
+  r := public.delete_book('a1000000-0000-0000-0000-0000000000b1');
+  if (r->>'hard_deleted')::boolean then raise exception 'a book with an adopted lesson was removed for good'; end if;
+  if (r->>'review_count')::int <> 0 then raise exception 'test setup: this book was meant to have no reviews'; end if;
+  if public.book_is_deleted('a1000000-0000-0000-0000-0000000000b1') is distinct from true then raise exception 'the book is not hidden'; end if;
+  if (select count(*) from public.lesson_promotions where id = 'a6000000-0000-0000-0000-0000000000b1') <> 1
+     or (select count(*) from public.lesson_verdicts where promotion_id = 'a6000000-0000-0000-0000-0000000000b1') <> 1 then
+    raise exception 'the promotion or its verdict was lost';
+  end if;
+  perform public.restore_book('a1000000-0000-0000-0000-0000000000b1');
+  if (select count(*) from public.books where id = 'a1000000-0000-0000-0000-0000000000b1') <> 1 then raise exception 'restore failed'; end if;
+
+  -- (b) a self-explanation only (no reviews, no promotion): hidden too
+  insert into public.books (id, title) values ('a1000000-0000-0000-0000-0000000000b2', 'History: self-explanation');
+  insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-0000000000b2', 'a1000000-0000-0000-0000-0000000000b2', 'S');
+  insert into public.source_chunks (id, book_id, section_id, text) values ('a3000000-0000-0000-0000-0000000000b2', 'a1000000-0000-0000-0000-0000000000b2', 'a2000000-0000-0000-0000-0000000000b2', 't');
+  insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-0000000000b2', 'a1000000-0000-0000-0000-0000000000b2', 'a2000000-0000-0000-0000-0000000000b2', 'a3000000-0000-0000-0000-0000000000b2', 'L', 'q');
+  insert into public.self_explanations (user_id, lesson_id, prompt) values (auth.uid(), 'a4000000-0000-0000-0000-0000000000b2', 'explain it');
+  r := public.delete_book('a1000000-0000-0000-0000-0000000000b2');
+  if (r->>'hard_deleted')::boolean then raise exception 'a book with a self-explanation was removed for good'; end if;
+  if (select count(*) from public.self_explanations where lesson_id = 'a4000000-0000-0000-0000-0000000000b2') <> 1 then raise exception 'the self-explanation was lost'; end if;
+
+  -- (c) no history at all: removed for good, lesson and all
+  insert into public.books (id, title) values ('a1000000-0000-0000-0000-0000000000b3', 'No history');
+  insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-0000000000b3', 'a1000000-0000-0000-0000-0000000000b3', 'S');
+  insert into public.source_chunks (id, book_id, section_id, text) values ('a3000000-0000-0000-0000-0000000000b3', 'a1000000-0000-0000-0000-0000000000b3', 'a2000000-0000-0000-0000-0000000000b3', 't');
+  insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-0000000000b3', 'a1000000-0000-0000-0000-0000000000b3', 'a2000000-0000-0000-0000-0000000000b3', 'a3000000-0000-0000-0000-0000000000b3', 'L', 'q');
+  r := public.delete_book('a1000000-0000-0000-0000-0000000000b3');
+  if not (r->>'hard_deleted')::boolean then raise exception 'a book with no history was not removed'; end if;
+  if exists (select 1 from public.lessons where id = 'a4000000-0000-0000-0000-0000000000b3') then raise exception 'its lesson survived'; end if;
+
+  -- (d) books.file_size_bytes is bounded (the owner can write it): 0 and exactly 50 MB are fine, one byte more or negative is refused
+  insert into public.books (id, title, file_size_bytes) values ('a1000000-0000-0000-0000-0000000000c1', 'Size ok', 52428800);
+  insert into public.books (id, title, file_size_bytes) values ('a1000000-0000-0000-0000-0000000000c2', 'Size zero', 0);
+  insert into public.books (id, title, file_size_bytes) values ('a1000000-0000-0000-0000-0000000000c3', 'Size null', null);
+  perform ulm_test.expect_msg($q$insert into public.books (title, file_size_bytes) values ('too big', 52428801)$q$, 'new row for relation "books" violates check constraint "books_file_size_bytes_range"');
+  perform ulm_test.expect_msg($q$insert into public.books (title, file_size_bytes) values ('negative', -1)$q$, 'new row for relation "books" violates check constraint "books_file_size_bytes_range"');
+  perform ulm_test.expect_msg($q$update public.books set file_size_bytes = 99999999999 where id = 'a1000000-0000-0000-0000-0000000000c1'$q$, 'new row for relation "books" violates check constraint "books_file_size_bytes_range"');
+
+  -- (e) ingestion jobs: a person may add ONE new job for their OWN book at the start, and read their own; nothing else
+  insert into public.ingestion_jobs (book_id) values ('a1000000-0000-0000-0000-0000000000c1');   -- own book, defaults: allowed
+  select count(*) into n from public.ingestion_jobs where book_id = 'a1000000-0000-0000-0000-0000000000c1';
+  if n <> 1 then raise exception 'the person cannot read the job they added'; end if;
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, stage) values ('a1000000-0000-0000-0000-0000000000c2', 'done')$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, stage) values ('a1000000-0000-0000-0000-0000000000c2', 'generating_cards')$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, max_attempts) values ('a1000000-0000-0000-0000-0000000000c2', 1000)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, cursor_attempt) values ('a1000000-0000-0000-0000-0000000000c2', 2)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, leased_until) values ('a1000000-0000-0000-0000-0000000000c2', now() + interval '1 year')$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, last_error) values ('a1000000-0000-0000-0000-0000000000c2', 'x')$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, reingest) values ('a1000000-0000-0000-0000-0000000000c2', true)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, waiting_on_agent_since) values ('a1000000-0000-0000-0000-0000000000c2', now())$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, skipped_positions) values ('a1000000-0000-0000-0000-0000000000c2', 5)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, consecutive_skipped_positions) values ('a1000000-0000-0000-0000-0000000000c2', 2)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, cursor_chunk_index) values ('a1000000-0000-0000-0000-0000000000c2', 5)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id) values ('c1000000-0000-0000-0000-000000000001')$q$, '%book % not found%');  -- another person's book
+  perform ulm_test.expect_err($q$update public.ingestion_jobs set stage = 'done'$q$, '42501');
+  perform ulm_test.expect_err($q$update public.ingestion_jobs set max_attempts = 1000$q$, '42501');
+  perform ulm_test.expect_err($q$delete from public.ingestion_jobs$q$, '42501');
+end $$;
+rollback;
+
+\echo == 9. account purge removes everything of A, leaves B
+-- one of A's files is ALREADY on the clean-up list: purge must not list it a second time
+insert into public.pending_storage_deletions (storage_path, user_id) values ('aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a');
+-- ... and one row of B's lists a file that sits in A's folder (the folder rule forbids that, so the rule is lifted for this setup
+-- only, as the postgres role, and put back right after). Purge must still queue the file for A: B's row cannot hide it.
+alter table public.pending_storage_deletions drop constraint pending_storage_deletions_path_own_folder;
+insert into public.pending_storage_deletions (storage_path, user_id) values ('aaaaaaaa-0000-0000-0000-00000000000a/hidden.pdf', 'bbbbbbbb-0000-0000-0000-00000000000b');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-000000000004', 'Hidden', 'aaaaaaaa-0000-0000-0000-00000000000a/hidden.pdf');
+-- A has four books whose files must be cleaned up: one file, and one file shared by two book rows (listed once)
+update public.books set file_path = 'aaaaaaaa-0000-0000-0000-00000000000a/book.pdf' where id = 'a1000000-0000-0000-0000-000000000001';
+insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-000000000002', 'Second', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf');
+insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-000000000003', 'Second copy', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf');
+select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a');
+commit;
+delete from public.pending_storage_deletions where user_id = 'bbbbbbbb-0000-0000-0000-00000000000b' and storage_path like '%/hidden.pdf';
+alter table public.pending_storage_deletions add constraint pending_storage_deletions_path_own_folder
+  check (starts_with(storage_path, (user_id)::text || '/') and position('..' in storage_path) = 0);
+do $$
+declare r record; n bigint;
+begin
+  if exists (select 1 from auth.users where id = 'aaaaaaaa-0000-0000-0000-00000000000a') then raise exception 'A still exists'; end if;
+  for r in select c.relname from pg_class c join pg_namespace ns on ns.oid=c.relnamespace
+           where ns.nspname='public' and c.relkind='r'
+             and exists (select 1 from information_schema.columns k where k.table_schema='public' and k.table_name=c.relname and k.column_name='user_id') loop
+    execute format('select count(*) from public.%I where user_id = %L', r.relname, 'aaaaaaaa-0000-0000-0000-00000000000a') into n;
+    -- (pending_storage_deletions is deliberately excluded here: it must keep its rows, and is checked exactly below)
+    if n <> 0 and r.relname <> 'pending_storage_deletions' then raise exception '% rows of A left in %', n, r.relname; end if;
+  end loop;
+  -- the clean-up list outlives the account: exactly one row per stored file (the old.pdf row from section 5, the book.pdf row that was already
+  -- listed, hidden.pdf, which another user's row tried to hide, and second.pdf, which is shared by two books and listed once)
+  if (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 4 then
+    raise exception 'expected 4 clean-up rows for A, found %', (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a');
+  end if;
+  if (select array_agg(storage_path order by storage_path) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a')
+       is distinct from array['aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/hidden.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/old.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf'] then
+    raise exception 'clean-up rows are not exactly the four stored files';
+  end if;
+  if exists (select 1 from public.pending_storage_deletions group by storage_path having count(*) > 1) then raise exception 'a file is listed twice'; end if;
+  if not exists (select 1 from auth.users where id = 'bbbbbbbb-0000-0000-0000-00000000000b') then raise exception 'B was removed'; end if;
+  -- reviews triggers back on after purge
+  if (select count(*) from pg_trigger where tgrelid = 'public.reviews'::regclass and tgname in ('reviews_no_update','reviews_no_delete') and tgenabled = 'O') <> 2 then
+    raise exception 'reviews append-only triggers not re-enabled';
+  end if;
+  if (select count(*) from pg_trigger where tgrelid = 'public.lesson_verdicts'::regclass and tgname = 'lesson_verdicts_no_update' and tgenabled = 'O') <> 1 then
+    raise exception 'lesson_verdicts append-only trigger not re-enabled';
+  end if;
+end $$;
+
+\echo == 10. cleanup
+delete from auth.users where id in (:A, :B, 'cccccccc-0000-0000-0000-00000000000c');
+delete from storage.objects where bucket_id = 'books';
+delete from public.mcp_oauth_clients where client_id = 'c1';
+delete from public.pending_storage_deletions where user_id in ('aaaaaaaa-0000-0000-0000-00000000000a', 'cccccccc-0000-0000-0000-00000000000c');
+delete from storage.buckets where id = 'tmp-ignore';
+\echo ALL CHECKS PASSED
