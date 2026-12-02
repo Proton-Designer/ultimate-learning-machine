@@ -1,0 +1,41 @@
+# Used by scripts/test-schema-mutations.sh. Each mutation breaks ONE rule in a throwaway copy of the
+# migration (never the real file); the schema tests must then FAIL. Usage:
+#   schema-mutations.py list | <migration.sql> <mutation-name> <output.sql>
+M = {
+ 'rls_off_cards':        ("ALTER TABLE public.cards ENABLE ROW LEVEL SECURITY;", "ALTER TABLE public.cards DISABLE ROW LEVEL SECURITY;"),
+ 'vault_open_to_users':  ("elsif r.proname = any (v_server_only) then", "elsif r.proname = any (v_server_only) and r.proname <> 'get_vault_secrets' then\n      execute format('grant execute on function %s to authenticated, service_role', r.sig);\n    elsif r.proname = any (v_server_only) then"),
+ 'policy_open_card_states': ("CREATE POLICY card_states_own_row ON public.card_states TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid))) WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));",
+                              "CREATE POLICY card_states_own_row ON public.card_states TO authenticated USING (true) WITH CHECK (true);"),
+ # Postgres ALSO checks an updated row against the SELECT policy, so a lone WITH CHECK (true) is not enough to let a
+ # user hand a row to someone else (verified by experiment); both walls are opened here:
+ 'api_keys_owner_change_allowed': [("CREATE POLICY user_api_keys_update_own ON public.user_api_keys FOR UPDATE TO authenticated USING ((auth.uid() = user_id)) WITH CHECK ((auth.uid() = user_id));",
+                                    "CREATE POLICY user_api_keys_update_own ON public.user_api_keys FOR UPDATE TO authenticated USING ((auth.uid() = user_id)) WITH CHECK (true);"),
+                                   ("CREATE POLICY user_api_keys_select_own ON public.user_api_keys FOR SELECT TO authenticated USING ((auth.uid() = user_id));",
+                                    "CREATE POLICY user_api_keys_select_own ON public.user_api_keys FOR SELECT TO authenticated USING (true);")],
+ 'submit_review_wording': ("raise exception 'submit_review: state is required';", "raise exception 'submit_review: state is missing';"),
+ 'book_is_deleted_any_book': ("where id = p_book_id and (auth.uid() is null or user_id = auth.uid());", "where id = p_book_id;"),
+ 'unqualified_set_null': ("ON DELETE SET NULL (section_id);", "ON DELETE SET NULL;"),
+ 'definer_without_pg_temp': ("SET search_path TO 'public', 'pg_temp'\n    AS $$\ndeclare\n  v_uid uuid := auth.uid();\n  v_live integer;", "SET search_path TO 'public'\n    AS $$\ndeclare\n  v_uid uuid := auth.uid();\n  v_live integer;"),
+ 'anon_can_read':        ("revoke all on all tables in schema public from anon;", "-- (anon revoke removed)"),
+ 'class_subject_allowed': ("ARRAY['card'::text, 'lesson'::text, 'book'::text]", "ARRAY['class'::text, 'card'::text, 'lesson'::text, 'book'::text]"),
+ 'refresh_grant_touches_missing_table': ("  insert into public.mcp_oauth_refresh_tokens (token_hash, access_token_id, client_id, user_id)\n  values (p_new_refresh_token_hash", "  update public.mcp_scheduled_actions s set token_id = v_new_id where s.token_id = v_old.id;\n  insert into public.mcp_oauth_refresh_tokens (token_hash, access_token_id, client_id, user_id)\n  values (p_new_refresh_token_hash"),
+ 'refresh_grant_keeps_old_token_live': ("  update public.mcp_access_tokens set revoked_at = pg_catalog.now() where id = v_old.id;\n", ""),
+ 'pending_deletions_cascade_back': ("-- 6. Foreign keys (all carry user_id; SET NULL limited to its own column) -----\n", "-- 6. Foreign keys (all carry user_id; SET NULL limited to its own column) -----\nALTER TABLE ONLY public.pending_storage_deletions ADD CONSTRAINT pending_storage_deletions_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;\n"),
+ 'purge_lists_file_twice': ("      and not exists (select 1 from public.pending_storage_deletions d where d.storage_path = b.file_path);", ";"),
+ 'purge_no_distinct': ("    select distinct b.file_path, p_user_id", "    select b.file_path, p_user_id"),
+ 'purge_skips_verdicts': ("  alter table public.lesson_verdicts disable trigger lesson_verdicts_no_update;\n", ""),
+ 'reviews_not_append_only': ("CREATE TRIGGER reviews_no_update BEFORE UPDATE ON public.reviews FOR EACH ROW EXECUTE FUNCTION public.reject_review_mutation();", "-- (trigger removed)"),
+ 'storage_policy_any_folder': ("using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text);\ncreate policy \"books_own_folder_insert\"", "using (bucket_id = 'books');\ncreate policy \"books_own_folder_insert\""),
+}
+import sys
+if sys.argv[1] == 'list':
+    print('\n'.join(M)); sys.exit(0)
+src = open(sys.argv[1]).read()
+which = sys.argv[2]
+pairs = M[which] if isinstance(M[which], list) else [M[which]]
+out = src
+for old, new in pairs:
+    if out.count(old) < 1:
+        sys.exit(f'MUTATION {which}: pattern not found')
+    out = out.replace(old, new, 1)
+open(sys.argv[3], 'w').write(out)
