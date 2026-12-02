@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { getTeachableLessons, submitTeachBack, getLessonFeedbackState, markLessonFeedbackSeen, type TeachableLesson, type SubmitTeachBackResult } from "@/app/(app)/personal/teach-back-actions";
 import type { FeedbackState } from "@/lib/self-mastery/feedback-notes";
@@ -31,10 +31,16 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
   const [agentFeedback, setAgentFeedback] = useState<FeedbackState | null>(null);
   const [lessonsError, setLessonsError] = useState(false);
   const [isPending, startTransition] = useTransition();
+  // What is picked RIGHT NOW. An answer that arrives after the person picked something else is for a different book or lesson and is
+  // dropped: it must not show under the wrong pick (and a lesson's feedback notes must not be marked as seen when they were never shown).
+  const pickedBook = useRef<string | null>(null);
+  const pickedLesson = useRef<string | null>(null);
 
   if (books.length === 0) return null;
 
   function pickBook(id: string) {
+    pickedBook.current = id;
+    pickedLesson.current = null;
     setBookId(id);
     setLessonId(null);
     setLessons(null);
@@ -42,20 +48,25 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
     setLessonsError(false);
     startTransition(async () => {
       try {
-        setLessons(await getTeachableLessons(id));
+        const list = await getTeachableLessons(id);
+        if (pickedBook.current !== id) return; // another book was picked meanwhile: these lessons belong to the first one
+        setLessons(list);
       } catch {
+        if (pickedBook.current !== id) return;
         setLessonsError(true);
       }
     });
   }
 
   function pickLesson(id: string) {
+    pickedLesson.current = id;
     setLessonId(id);
     setExplanation("");
     setResult(null);
     setAgentFeedback(null);
     getLessonFeedbackState(id)
       .then((state) => {
+        if (pickedLesson.current !== id) return; // another lesson was picked meanwhile: not shown, so NOT marked as seen either
         setAgentFeedback(state);
         const fresh = state.notes.filter((n) => n.isNew).map((n) => n.id);
         if (fresh.length > 0) void markLessonFeedbackSeen(fresh).catch(() => {});
@@ -65,11 +76,15 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
 
   function handleSubmit() {
     if (!lessonId) return;
+    const forLesson = lessonId;
     startTransition(async () => {
       try {
-        setResult(await submitTeachBack(lessonId, explanation));
+        const answer = await submitTeachBack(forLesson, explanation);
+        if (pickedLesson.current !== forLesson) return; // the result of another lesson's explanation: not shown here
+        setResult(answer);
       } catch {
         // The call itself failed (network, server): keep what was typed and say so.
+        if (pickedLesson.current !== forLesson) return;
         setResult({ outcome: "failed" });
       }
     });

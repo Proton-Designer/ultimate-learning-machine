@@ -84,6 +84,10 @@ PY
          echo "MUTATION $m: caught -> $(grep -m1 -E '^ERROR' "$out" | cut -c1-170)"; docker rm -f "$name" >/dev/null; return 0
        fi
        if pgsql < supabase/tests/ulm_schema.test.sql >"$out" 2>&1; then
+         # the sequential tests passed: a mistake in the second migration may still show when many callers come at once
+         case "$m" in kc_*) if ! scripts/key-check-parallel.sh "$name" >"$out" 2>&1; then
+              echo "MUTATION $m: caught -> $(grep -m1 -E '^ERROR' "$out" | cut -c1-170)"; docker rm -f "$name" >/dev/null; return 0
+            fi ;; esac
          echo "MUTATION $m: NOT CAUGHT (tests still pass)"; docker rm -f "$name" >/dev/null; return 1
        fi ;;
   esac

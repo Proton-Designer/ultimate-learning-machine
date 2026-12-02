@@ -284,6 +284,22 @@ describe("a saved key is never shown or logged", () => {
     expect(currentChain.upsert).not.toHaveBeenCalled();
   });
 
+  it("NO console call (log, error, warn, info, debug) holds ANY 8-character piece of the key, on a save, a refused save and a test of a stored key", async () => {
+    const spies = (["log", "error", "warn", "info", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+    const { saveApiKey, testStoredKey } = await import("../api-key-actions");
+    const { encryptSecret } = await import("@/lib/ai/encryption");
+    await saveApiKey(keyForm("deepseek", USER_KEY)); // success
+    verifyKeyMock.mockResolvedValueOnce({ ok: false, message: `bad key ${USER_KEY}` } as never);
+    await saveApiKey(keyForm("deepseek", USER_KEY)); // provider refuses
+    rpcMock.mockResolvedValueOnce({ data: { allowed: false, retry_after_seconds: 5 }, error: null });
+    await saveApiKey(keyForm("deepseek", USER_KEY)); // over the limit
+    currentChain = makeChain({ data: { encrypted_key: encryptSecret(USER_KEY) }, error: null });
+    verifyKeyMock.mockResolvedValueOnce({ ok: false, message: `401 for ${USER_KEY}` } as never);
+    await testStoredKey("deepseek"); // a stored key stops working
+    const logged = JSON.stringify(spies.map((s) => s.mock.calls));
+    for (let i = 0; i + 8 <= USER_KEY.length; i++) expect(logged, `a console call holds the piece "${USER_KEY.slice(i, i + 8)}" of the key`).not.toContain(USER_KEY.slice(i, i + 8));
+  });
+
   it("the same scrubbing applies when a stored key stops working", async () => {
     const { encryptSecret } = await import("@/lib/ai/encryption");
     currentChain = makeChain({ data: { encrypted_key: encryptSecret(USER_KEY) }, error: null });
@@ -321,6 +337,16 @@ describe("a saved key is never shown or logged", () => {
     expect(currentChain.delete).not.toHaveBeenCalled();
     expect(rpcMock).not.toHaveBeenCalled();
     expect(verifyKeyMock).not.toHaveBeenCalled();
+  });
+
+  it("removeApiKey deletes only the CALLER's row for that provider: the delete is filtered by user_id AND provider", async () => {
+    const { removeApiKey } = await import("../api-key-actions");
+    currentChain = makeChain({ data: null, error: null });
+    (currentChain as Record<string, unknown>).then = (resolve: (v: unknown) => void) => resolve({ error: null });
+    await removeApiKey("deepseek");
+    expect(currentChain.delete).toHaveBeenCalledTimes(1);
+    expect(currentChain.eq).toHaveBeenCalledWith("user_id", "user-1");
+    expect(currentChain.eq).toHaveBeenCalledWith("provider", "deepseek");
   });
 
   it("a missing, non-text or wrong-typed field reads as empty: nothing is checked or stored", async () => {

@@ -10,7 +10,7 @@
 agent-job test -- scripts/test-schema.sh
 ```
 
-To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 79 mutations, 11 of them planted in the second migration):
+To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 81 mutations, 13 of them planted in the second migration):
 
 ```
 agent-job test -- scripts/test-schema-mutations.sh

@@ -872,6 +872,12 @@ begin
   insert into public.profiles (user_id, display_name) values (auth.uid(), 'B');
   insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.invalid/b', 'p', 'k');
   insert into public.user_api_keys (user_id, provider, encrypted_key, key_last4) values (auth.uid(), 'openai', 'ciphertext', 'wxyz');
+  -- B deleting API keys BY PROVIDER ONLY (no owner filter in the statement, as a buggy action might send it) touches only B's own key: row
+  -- security adds the owner filter; A's key is checked again in section 8
+  delete from public.user_api_keys where provider = 'openai';
+  get diagnostics m = row_count;
+  if m <> 1 then raise exception 'B deleted % API key rows by provider only (wanted only its own 1)', m; end if;
+  insert into public.user_api_keys (user_id, provider, encrypted_key, key_last4) values (auth.uid(), 'openai', 'ciphertext', 'wxyz');   -- put B's key back for the checks below
   perform ulm_test.expect_err($q$update public.books set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
   perform ulm_test.expect_err($q$update public.profiles set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
   perform ulm_test.expect_err($q$update public.push_subscriptions set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
@@ -924,6 +930,7 @@ do $$
 declare r jsonb;
 begin
   if (select count(*) from public.books) <> 1 or (select count(*) from public.reviews) <> 1 then raise exception 'A lost data'; end if;
+  if (select count(*) from public.user_api_keys where provider = 'openai') <> 1 then raise exception 'A lost an API key (B deleted it by provider only?)'; end if;
   -- a book with reviews is soft-deleted (history kept) and then invisible
   if public.book_is_deleted('a1000000-0000-0000-0000-000000000001') is distinct from false then raise exception 'book_is_deleted should be false for a live own book'; end if;
   r := public.delete_book('a1000000-0000-0000-0000-000000000001');
