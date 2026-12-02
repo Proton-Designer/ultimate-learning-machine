@@ -13,8 +13,9 @@ import { sweepStuckBooks, FAILED_JOB_BOOK_MESSAGE } from "@/lib/self-mastery/ing
 const CONTAINER = process.env.ULM_IT_DB_CONTAINER ?? "ulm-it-db";
 const REST_PORT = Number(process.env.ULM_IT_REST_PORT ?? 54592);
 const JWT_SECRET = process.env.ULM_IT_JWT_SECRET ?? "";
-const USER_A = "aaaaaaaa-0000-0000-0000-00000000000a";
-const USER_B = "bbbbbbbb-0000-0000-0000-00000000000b";
+// their own people: the other tests that share this database use aaaaaaaa-...-a and bbbbbbbb-...-b
+const USER_A = "cccccccc-0000-0000-0000-00000000000c";
+const USER_B = "dddddddd-0000-0000-0000-00000000000d";
 
 function psql(query: string): string {
   return execFileSync("docker", ["exec", CONTAINER, "psql", "-U", "postgres", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", query], { encoding: "utf8" }).trim();
@@ -42,6 +43,9 @@ function seed(opts: { user: string; bookStatus: "processing" | "failed" | "ready
   if (opts.withFile) psql(`insert into storage.objects (bucket_id, name) values ('books', '${path}')`);
   return id;
 }
+/** Stuck books that other tests sharing this database may have left (processing book, job failed over two minutes ago); the sweep repairs those too. */
+const alreadyStuck = () =>
+  Number(q1(`select count(*) from public.books b join public.ingestion_jobs j on j.book_id = b.id where b.status = 'processing' and j.stage = 'failed' and j.updated_at < now() - interval '2 minutes'`));
 const status = (id: string) => q1(`select status from public.books where id = '${id}'`);
 const message = (id: string) => q1(`select coalesce(error_message, '') from public.books where id = '${id}'`);
 
@@ -78,8 +82,10 @@ describe("sweepStuckBooks step 2b on the real database", () => {
     expect(status(retried)).toBe("processing");
     expect(q1(`select stage from public.ingestion_jobs where book_id = '${retried}'`)).toBe("queued");
 
+    const before = alreadyStuck(); // includes stuckA and stuckB
     const result = await sweepStuckBooks(service);
-    expect(result.repairedFailedJob).toBe(2);
+    expect(result.repairedFailedJob).toBe(before);
+    expect(before).toBeGreaterThanOrEqual(2);
 
     expect(status(stuckA)).toBe("failed");
     expect(message(stuckA)).toBe(FAILED_JOB_BOOK_MESSAGE);
@@ -107,7 +113,10 @@ describe("sweepStuckBooks step 2b on the real database", () => {
     // ... and behind 30 older failed jobs whose books are already failed (history)
     for (let i = 0; i < 30; i++) seed({ user: USER_A, bookStatus: "failed", jobStage: "failed", jobAgeMs: 95_000_000 + i * 1000, bookAgeMs: 95_000_000 + i * 1000 });
     const stuck = seed({ user: USER_B, bookStatus: "processing", jobStage: "failed", bookAgeMs: 80_000_000 });
-    expect((await sweepStuckBooks(service)).repairedFailedJob).toBe(1);
+    const before = alreadyStuck();
+    expect((await sweepStuckBooks(service)).repairedFailedJob).toBe(before); // 25 at most per poll: before is 1 unless others left some
+    expect(before).toBeGreaterThanOrEqual(1);
+    expect(before).toBeLessThanOrEqual(25);
     expect(status(stuck)).toBe("failed");
     expect(healthy.filter((id) => status(id) === "processing")).toHaveLength(30);
   });
