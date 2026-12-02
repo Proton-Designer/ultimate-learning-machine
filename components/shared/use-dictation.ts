@@ -3,16 +3,9 @@
 import { useState } from "react";
 
 /**
- * P2-16: extracted from `components/capture/global-capture-sheet.tsx` (the
- * app's original, and until now only, dictation caller) so Self-Mastery's
- * free-recall answer can REUSE the exact same in-browser Web Speech
- * mechanism rather than a second hand-rolled copy — same "one
- * implementation, not two that can drift" discipline as everywhere else in
- * this codebase. Behavior is byte-identical to what the capture sheet had
- * inline: same `en-US`/non-interim config, same on-result/on-end wiring.
- * The only change is the RESULT HANDOFF: the caller decides how to merge a
- * transcript into its own text state (append-with-a-space here, replace
- * there), so this hook stays state-shape-agnostic.
+ * In-browser dictation using the Web Speech API: `en-US`, non-interim results, on-result/on-end wiring. The caller
+ * decides how to merge a transcript into its own text state (the review session appends it with a space), so this
+ * hook stays state-shape-agnostic.
  *
  * Not in TypeScript's standard DOM lib (webkit-prefixed, non-standard API)
  * — `MinimalSpeechRecognition` below is the narrow slice this app actually

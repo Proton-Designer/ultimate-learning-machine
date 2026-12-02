@@ -58,9 +58,7 @@ async function resolveLocalDate(): Promise<{ localDate: string; timezone: string
  * The one entry point the session screen calls to load (or resume) today's
  * queue. Safe to call every time the screen mounts — start_session itself
  * resumes an incomplete same-local-date session rather than creating a
- * duplicate (D-014: retrieval sessions join, they don't compete — but
- * against their OWN kind='learn' check, never Lock-In's, which deliberately
- * excludes 'learn' via counts_toward_hours).
+ * duplicate.
  */
 export async function loadTodaysSession(): Promise<BuiltSession> {
   const { supabase, userId } = await requireUser();
@@ -161,7 +159,7 @@ export async function revalidateAfterReview(): Promise<void> {
 
 export interface FinishSessionResult extends SessionCompletionResult {
   dueTomorrow: number;
-  /** P3-03: whichever named study techniques this session actually recorded (lib/self-mastery/study-methods.ts). Empty for a session that touched nothing. */
+  /** Whichever named study techniques this session actually recorded (lib/self-mastery/study-methods.ts). Empty for a session that touched nothing. */
   studyMethods: StudyMethodId[];
 }
 
@@ -173,10 +171,10 @@ export interface FinishSessionResult extends SessionCompletionResult {
 export async function finishSession(sessionId: string): Promise<FinishSessionResult> {
   const { supabase, userId } = await requireUser();
   const { localDate, timezone } = await resolveLocalDate();
-  // P2-17: per-book retrievability for whatever book(s) this session
+  // Per-book retrievability for whatever book(s) this session
   // touched, computed BEFORE calling complete_session so the RPC's
-  // book_milestone check (migration 200) has real numbers to test against
-  // — {} for a question-only/empty session is a legitimate no-op, not an
+  // book_milestone check has real numbers to test against
+  // — {} for an empty session is a legitimate no-op, not an
   // error (computeSessionBookStrengths's own contract).
   const bookStrengths = await computeSessionBookStrengths(supabase, userId, sessionId, new Date());
   const [result, dueTomorrow, studyMethods] = await Promise.all([
@@ -248,15 +246,7 @@ export interface DueSummary {
    * newCount are both zero. See session-entry-card.tsx for the distinct
    * copy this drives.
    *
-   * [ONB item 11, 2026-09-19] This field used to be `starterDeckMissing`:
-   * onboarding auto-seeded a sample Marcus Aurelius deck for every
-   * Self-Mastery account, and zero books was the reliable signal that
-   * seed had failed (Boss ruling R7: "a seed failure must be visible,
-   * never silent"), driving a "Your starter deck didn't load" retry
-   * nudge. Ayman removed the automatic seed (a new account showing "47
-   * cards ready to start" out of nowhere was itself the bug) -- R7 is
-   * moot now, not overturned: there is no seed left to fail, so zero
-   * books is always a genuine, first-class empty state.
+   * Zero books is a genuine, first-class empty state, never a failure signal: new accounts get no seeded deck.
    */
   hasBooks: boolean;
 }

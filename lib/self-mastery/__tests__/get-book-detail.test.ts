@@ -1,9 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /**
- * S6, 2026-09-14. Covers only the NEW logic this pass adds — the
- * ingestion_jobs.updated_at lookup and its wiring into `looksStalled` — not
- * the whole file's pre-existing behaviour (memory strength, lesson mapping),
+ * Covers the ingestion_jobs.updated_at lookup and its wiring into `looksStalled`, not
+ * the rest of the file's behaviour (memory strength, lesson mapping),
  * which book-lesson-strength-consistency.test.ts already exercises.
  */
 
@@ -35,7 +34,7 @@ const BASE_BOOK = {
   ready_at: null,
 };
 
-describe("getBookDetail — stalled detection (S6)", () => {
+describe("getBookDetail — stalled detection", () => {
   beforeEach(() => {
     vi.resetModules();
     fromMock.mockClear();
@@ -65,7 +64,7 @@ describe("getBookDetail — stalled detection (S6)", () => {
     expect(detail?.looksStalled).toBe(false);
   });
 
-  it("is NOT stalled when there is no ingestion_jobs row at all (e.g. a seeded starter deck)", async () => {
+  it("is NOT stalled when there is no ingestion_jobs row at all (e.g. a book that never went through the pipeline)", async () => {
     responses.books = { data: { ...BASE_BOOK, status: "processing", stage: "extracting_lessons" }, error: null };
     responses.ingestion_jobs = { data: null, error: null };
 

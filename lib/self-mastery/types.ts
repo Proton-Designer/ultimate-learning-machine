@@ -20,14 +20,10 @@ export type IngestStage =
   | "embedding"
   | "extracting_lessons"
   | "merging"
-  // Added by migration 109 (2026-09-02), between merging and
-  // generating_cards -- missing here until now, which made
-  // bucketIngestStage's switch silently fall through to `undefined` for any
-  // book actually sitting in this stage (a real book stalls here for a
-  // real, measured ~13 minutes per book_sections.ts's own header). Found
-  // fixing the frozen books.stage bug (S6, 2026-09-14) — see
-  // ingestion-progress.ts's header for why books.stage was frozen at
-  // 'queued' for every book regardless of real pipeline position.
+  // Sits between merging and generating_cards. It must stay in this list: without it
+  // bucketIngestStage's switch silently falls through to `undefined` for any book
+  // sitting in this stage (a real book can take ~13 minutes here). See
+  // ingestion-progress.ts's header for why books.stage is not trusted as the live position.
   | "verifying_grounding"
   | "generating_cards"
   | "finalizing"

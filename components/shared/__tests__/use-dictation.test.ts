@@ -4,12 +4,7 @@ import { renderHook, act } from "@testing-library/react";
 import { useDictation } from "../use-dictation";
 
 /**
- * P2-16 — this hook is a pure extraction of what
- * `components/capture/global-capture-sheet.tsx` already had inline
- * (verified byte-identical at extraction time); these tests exist because
- * the inline version was never covered, and this is now shared by TWO
- * callers (the capture sheet, Self-Mastery's free-recall answer), so a
- * regression here breaks both silently without one.
+ * The hook's behavior with a fake Web Speech API: start/stop, transcript handoff, unsupported browsers, errors.
  */
 class FakeSpeechRecognition {
   lang = "";

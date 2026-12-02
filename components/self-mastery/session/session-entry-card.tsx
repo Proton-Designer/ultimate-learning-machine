@@ -32,9 +32,9 @@ export function SessionEntryCard({
   if (!dueSummary) return null;
 
   // A genuinely empty library (never added a book) shows NOTHING on Home: the "Add a book to get started"
-  // banner was removed on request (Ayman, 2026-10-04). Self-Mastery stays reachable from the nav; this is
+  // banner was removed. Library stays reachable from the nav; this is
   // deliberately separate from "Nothing due today" below, which is for an EXISTING book with nothing
-  // currently due. (Zero books is also never a failure signal: onboarding no longer seeds a starter deck.)
+  // currently due. (Zero books is also never a failure signal: new accounts get no seeded deck.)
   if (!dueSummary.hasBooks) return null;
 
   // Three genuinely different states, not two -- "due" (real review debt),
@@ -77,7 +77,7 @@ export function SessionEntryCard({
         <IconChip icon={BookOpen} accent="success" />
         <div className="flex-1">
           <div className="text-sm font-medium">{label}</div>
-          <div className="text-xs text-muted-foreground">{waiting > 0 ? `Self-Mastery · ${waiting} ${dueSummary.newAllowanceSpent && due === 0 ? "new waiting" : "more waiting"}` : "Self-Mastery"}</div>
+          <div className="text-xs text-muted-foreground">{waiting > 0 ? `ULM · ${waiting} ${dueSummary.newAllowanceSpent && due === 0 ? "new waiting" : "more waiting"}` : "ULM"}</div>
         </div>
         {/* A styled span, not a nested <button> -- the whole card above is
             already the single tap target (same discipline TaskRowList's

@@ -70,14 +70,14 @@ describe("SessionEntryCard", () => {
   it("describes what the session takes, not the whole library (222 new cards, 5 allowed)", () => {
     render(<SessionEntryCard dueSummary={due({ newCount: 222, sessionNewCount: 5, estimatedMinutes: 2 })} />);
     expect(screen.getByText("5 new cards today, ~2 min")).toBeInTheDocument();
-    expect(screen.getByText("Self-Mastery · 217 more waiting")).toBeInTheDocument();
+    expect(screen.getByText("ULM · 217 more waiting")).toBeInTheDocument();
     expect(screen.queryByText(/222/)).not.toBeInTheDocument();
   });
 
   it("allowance spent, nothing due: 'Done for today' with the new cards still waiting - not 'Nothing due today'", () => {
     render(<SessionEntryCard dueSummary={due({ newCount: 217, sessionNewCount: 0, newAllowanceSpent: true })} />);
     expect(screen.getByText("Done for today")).toBeInTheDocument();
-    expect(screen.getByText("Self-Mastery · 217 new waiting")).toBeInTheDocument();
+    expect(screen.getByText("ULM · 217 new waiting")).toBeInTheDocument();
     expect(screen.queryByText("Nothing due today")).not.toBeInTheDocument();
     expect(screen.getByText("Review anyway")).toBeInTheDocument();
   });
@@ -85,25 +85,25 @@ describe("SessionEntryCard", () => {
   it("allowance spent but cards are due: the due copy wins and the leftover new cards are 'more waiting'", () => {
     render(<SessionEntryCard dueSummary={due({ dueCount: 4, newCount: 217, sessionNewCount: 0, newAllowanceSpent: true, estimatedMinutes: 2 })} />);
     expect(screen.getByText("4 cards due, ~2 min")).toBeInTheDocument();
-    expect(screen.getByText("Self-Mastery · 217 more waiting")).toBeInTheDocument();
+    expect(screen.getByText("ULM · 217 more waiting")).toBeInTheDocument();
   });
 
   it("counts a due backlog the session can't fit as waiting too", () => {
     render(<SessionEntryCard dueSummary={due({ dueCount: 100, sessionDueCount: 24, newCount: 10, sessionNewCount: 0, estimatedMinutes: 8 })} />);
     expect(screen.getByText("24 cards due, ~8 min")).toBeInTheDocument();
-    expect(screen.getByText("Self-Mastery · 86 more waiting")).toBeInTheDocument();
+    expect(screen.getByText("ULM · 86 more waiting")).toBeInTheDocument();
   });
 
   it("no 'more waiting' note when the session takes everything, and singular 'new card'", () => {
     render(<SessionEntryCard dueSummary={due({ newCount: 1, estimatedMinutes: 1 })} />);
     expect(screen.getByText("1 new card today, ~1 min")).toBeInTheDocument();
-    expect(screen.getByText("Self-Mastery")).toBeInTheDocument();
+    expect(screen.getByText("ULM")).toBeInTheDocument();
   });
 
   it("new cards waiting but the limit allows none and nothing is due: not 'ready to start'", () => {
     render(<SessionEntryCard dueSummary={due({ newCount: 30, sessionNewCount: 0 })} />);
     expect(screen.getByText("Nothing due today")).toBeInTheDocument();
-    expect(screen.getByText("Self-Mastery · 30 more waiting")).toBeInTheDocument();
+    expect(screen.getByText("ULM · 30 more waiting")).toBeInTheDocument();
   });
 
   it("tapping the card opens the session overlay (loadTodaysSession fires, not blocked)", async () => {
@@ -115,9 +115,8 @@ describe("SessionEntryCard", () => {
     expect(loadTodaysSessionMock).toHaveBeenCalled();
   });
 
-  // The "Add a book to get started" banner was removed from Home on request (2026-10-04): an account with
-  // no books sees no Self-Mastery entry card at all. (Zero books is never a failure signal either: the old
-  // "Your starter deck didn't load" / "Retry" copy must stay gone.)
+  // An account with no books sees no entry card at all (the library page shows its own empty state). Zero books is
+  // never a failure signal either: no "starter deck didn't load" / "Retry" copy.
   describe("empty library (zero books)", () => {
     it("renders nothing: no 'add a book' banner, no failure copy, no 'nothing due' card", () => {
       const { container } = render(<SessionEntryCard dueSummary={due({ hasBooks: false })} />);

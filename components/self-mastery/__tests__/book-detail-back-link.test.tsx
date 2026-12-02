@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-// The book page while it is still processing (the page Home's "book loading"
-// card opens) had no way back to the library except pressing the
-// Self-Mastery tab again (2026-10-26).
+// The book page while it is still processing had no way back to the library
+// except pressing the Library tab again.
 vi.mock("@/lib/self-mastery/get-book-detail", () => ({
   getBookDetail: async () => ({
     id: "b1", title: "Actionable Gamification", author: null, sourceUrl: null, status: "processing",

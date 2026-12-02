@@ -1,7 +1,5 @@
-// LifeOS's own take on ULM's BookCover (deterministic per-book color from
-// title/author, no cover images) — simplified to a flat chip rather than
-// porting the "cloth and foil" font styling, since that's tuned to ULM's
-// own Fraunces/Inter Tight fonts. `coverHue` comes from the DB when the
+// A flat chip with a deterministic per-book color from
+// title/author (no cover images). `coverHue` comes from the DB when the
 // worker has set it (post-ingestion); a book still uploading has none yet,
 // so this derives a stable fallback from the title itself rather than
 // showing an undifferentiated gray box.

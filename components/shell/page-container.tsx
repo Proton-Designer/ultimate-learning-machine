@@ -2,8 +2,7 @@ import { cn } from "@/lib/utils";
 
 // The single place page width/padding is owned. Every route's page.tsx
 // (and matching loading.tsx skeleton) wraps its content in this instead of
-// each defining its own mx-auto/max-w-*/px-* — see
-// docs/audits/2026-08-15-frontend-structure-audit.md for why that mattered.
+// each defining its own mx-auto/max-w-*/px-*.
 export function PageContainer({
   className,
   children,

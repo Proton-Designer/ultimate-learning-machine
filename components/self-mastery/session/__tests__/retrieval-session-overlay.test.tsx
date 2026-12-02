@@ -225,10 +225,8 @@ describe("RetrievalSessionOverlay", () => {
     expect(screen.getByText("3 cards due tomorrow.")).toBeInTheDocument();
   });
 
-  // P3-03: one compact line naming the taxonomy's own labels (Opus Lead
-  // ruling: same vocabulary everywhere, and nothing rendered for an empty
-  // array -- clutter was tonight's product complaint, so this must never
-  // become a row of greyed-out unavailable modes).
+  // One compact line naming the taxonomy's own labels (same vocabulary everywhere, and nothing
+  // rendered for an empty array, so this never becomes a row of greyed-out unavailable modes).
   it("session-complete shows a single compact line of study-method labels when the session recorded any", async () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
     revealCardAnswerMock.mockResolvedValue("Answer text");

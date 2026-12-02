@@ -44,7 +44,7 @@ export function sourceKindForExtension(ext: string): "pdf" | "epub" | "text" {
 
 /**
  * Content type the client must send when uploading a source of this stored extension. Browsers report "" for
- * .md/.epub, and the `books` bucket only accepts the types listed in migration 269, so the server names the type.
+ * .md/.epub, and the `books` bucket only accepts the types listed in the schema migration, so the server names the type.
  */
 export function mimeForExtension(ext: string): string {
   switch (ext) {

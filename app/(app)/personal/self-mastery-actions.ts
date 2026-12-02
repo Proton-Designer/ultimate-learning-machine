@@ -43,7 +43,7 @@ export interface PrepareBookUploadResult {
   bookId: string;
   path: string;
   token: string;
-  /** The Content-Type the browser must upload with (the bucket only accepts the types in migration 269). */
+  /** The Content-Type the browser must upload with (the bucket only accepts the types listed in the schema migration). */
   contentType: string;
 }
 
@@ -92,29 +92,13 @@ const BOOKS_BUCKET = "books";
 const GENERIC_UPLOAD_ERROR = "Something went wrong uploading that file. Please try again.";
 
 /**
- * Step 1 of 2 (URGENT prod fix, 2026-09-19 -- BRIEF-pdf-upload.md): the old
- * single-action `uploadBook(formData)` sent the PDF bytes as part of the
- * Server Action's own request body. Next 16.3.5 hardcodes that body's
- * default cap at 1MB (verified in the INSTALLED package, not from memory --
- * node_modules/next/dist/server/app-render/action-handler.js:519), and
- * next.config.ts never raises `serverActions.bodySizeLimit`, so the runtime
- * rejected every book PDF over 1MB BEFORE this function ever ran --
- * `uploadBook` and its 200MB `validateBookFile` message could never be
- * reached for a real book, and the thrown rejection had no try/catch in
- * upload-book-dialog.tsx, so it rendered as the crash Ayman saw on
- * production. Same shape as school/lecture-actions.ts's
- * prepareLectureUpload/finalizeLectureUpload (P3-14): this mints a signed
- * UPLOAD url; the browser uploads straight to Storage (see
- * upload-book-dialog.tsx), so the PDF bytes never pass through a Server
- * Action's request body at all, then calls finalizeBookUpload below once
- * that succeeds.
+ * Step 1 of 2 of an upload. The file bytes never travel inside a Server Action request body (Next caps that body at
+ * 1MB by default, so a real book would be refused before this code ran): this action checks the request, inserts the
+ * `books` row and mints a signed UPLOAD url, the browser uploads straight to Storage, then calls finalizeBookUpload
+ * below once that succeeds.
  *
- * Every guard uploadBook used to run before touching `books` runs here
- * first, unchanged: driver-down, no usable key, no title. Size is checked
- * against BOOK_MAX_BYTES (50 MiB -- see that file's header for why 200MB
- * was never honest even before this bug: it's a project-wide Supabase
- * Storage account ceiling, not a Next/Vercel limit, so raising
- * bodySizeLimit alone would not have fixed this).
+ * Every guard runs here first, before anything is stored: processing available, a title, a non-empty file, and the
+ * size against BOOK_MAX_BYTES (50 MiB, the limit this app enforces itself; see book-upload-limits.ts).
  */
 export async function prepareBookUpload(
   title: string,
@@ -137,8 +121,7 @@ export async function prepareBookUpload(
   // lib/self-mastery/ingestion-availability.ts.
   if (!(await isIngestionAvailable())) return { ok: false, message: INGESTION_UNAVAILABLE_MESSAGE };
 
-  // NO KEY CHECK HERE ANY MORE (2026-10-25, Ayman: "anyone can upload"). There is no shared key, so a user without their
-  // own can still upload: the book is created and stays readable in the reader, and finalizeBookUpload marks it failed with
+  // NO KEY CHECK HERE: there is no shared key, so a user without their own can still upload: the book is created and stays readable in the reader, and finalizeBookUpload marks it failed with
   // the retryable "add a key, then Try again" message instead of queueing a job that could never run.
 
   const trimmedTitle = title.trim();
@@ -147,11 +130,10 @@ export async function prepareBookUpload(
   if (!(fileSizeBytes > 0)) return { ok: false, message: "That file is empty." };
   if (fileSizeBytes > BOOK_MAX_BYTES) return { ok: false, message: BOOK_MAX_SIZE_MESSAGE };
 
-  // P2-14B: narrowed defensively, same posture as worker-stages.ts's own
+  // Narrowed defensively, same posture as worker-stages.ts's own
   // getIngestionMode -- anything other than the literal "batch" degrades
   // to "standard" (the DB column's own default), never the other way
-  // around. Set once here, at upload time; never changed mid-ingest
-  // (migration 187's own header).
+  // around. Set once here, at upload time; never changed mid-ingest.
   const resolvedIngestionMode: "standard" | "batch" = ingestionMode === "batch" ? "batch" : "standard";
 
   const { data: inserted, error: insertError } = await untypedFrom(supabase, "books")
@@ -278,15 +260,10 @@ export async function finalizeBookUpload(bookId: string, path: string): Promise<
 }
 
 /**
- * The new orphan risk the client-side upload hop introduces (URGENT
- * pdf-upload fix): prepareBookUpload now inserts the `books` row BEFORE
- * the file ever reaches Storage, so a failure between then and a
- * successful finalizeBookUpload — the direct-to-storage PUT itself
- * failing, the tab closing mid-upload, a network error calling finalize —
- * used to be impossible (the old uploadBook did the insert and the upload
- * in one atomic Server Action call) and is now a real path to a "books"
- * row stuck at status "uploading" forever, pointing at nothing. The client
- * calls this in every failure branch after prepareBookUpload succeeds (see
+ * The orphan risk of the direct-to-Storage upload: prepareBookUpload inserts the `books` row BEFORE the file reaches
+ * Storage, so a failure between then and a successful finalizeBookUpload (the direct-to-storage PUT failing, the tab
+ * closing mid-upload, a network error calling finalize) would leave a "books" row stuck at status "uploading" forever,
+ * pointing at nothing. The client calls this in every failure branch after prepareBookUpload succeeds (see
  * upload-book-dialog.tsx) so that never happens silently.
  *
  * Guarded by status = "uploading": if the row already progressed past that
@@ -307,7 +284,7 @@ export async function cancelBookUpload(bookId: string): Promise<void> {
   // Whichever source file was uploaded: the extension is not stored until finalize, and removing a path that does not
   // exist is harmless.
   const paths = ALL_LESSON_PATH_EXTENSIONS.map((ext) => `${userId}/${bookId}.${ext}`);
-  // Best-effort, same posture as removeLectureRecording: the row is the
+  // Best-effort: the row is the
   // source of truth for whether this book exists to the user, so a failure
   // removing a storage object that may never have been written (upload
   // failed before any bytes landed) is an orphaned object, not lost data.
@@ -356,7 +333,7 @@ export async function getBookProcessingRoute(): Promise<"inline" | "queue" | "no
 }
 
 /**
- * Cancels the agent's remaining work on a book that is still processing and fails the book RETRYABLY (migration 281's cancel_book_agent_work):
+ * Cancels the agent's remaining work on a book that is still processing and fails the book RETRYABLY (the database function cancel_book_agent_work):
  * the queued steps are cancelled and "Try again" starts the book over. Owner only (the function acts as the caller).
  */
 export async function cancelAgentBookWork(bookId: string): Promise<{ ok: boolean }> {

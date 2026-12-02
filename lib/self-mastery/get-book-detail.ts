@@ -79,14 +79,13 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
   if (bookError) throw bookError;
   if (!book) return null;
 
-  // "Claimed but stopped moving" (S6, 2026-09-14) -- ingestion_jobs.updated_at
+  // "Claimed but stopped moving" -- ingestion_jobs.updated_at
   // is bumped by ingestion_jobs_touch_updated_at on every claim/advance/fail
   // write, so its age against `now` IS the real "how long since anything
   // happened to this job" answer, not a proxy for it (see looksStalled's own
   // header). Only meaningful while the book is still mid-pipeline -- skipped
   // for ready/failed, where "stalled" is a meaningless question. A book with
-  // no ingestion_jobs row at all (a seeded starter deck predating the real
-  // pipeline) reads as not-stalled via looksStalled's own null handling,
+  // no ingestion_jobs row at all (one that never went through the pipeline) reads as not-stalled via looksStalled's own null handling,
   // never fabricated.
   let jobUpdatedAt: Date | null = null;
   if (book.status !== "ready" && book.status !== "failed") {

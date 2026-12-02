@@ -41,14 +41,9 @@ type Phase = "loading" | "error" | "empty" | "card" | "revealed" | "self_explain
 /**
  * The full-screen retrieval session — warm-up -> due (interleaved) -> new ->
  * closer, with a self-explanation interstitial every 4-6 cards. Built on the
- * same radix Dialog primitive as LockInOverlay (full-screen takeover, focus
- * trap, body-scroll-lock for free) but its OWN provider-free component: no
- * app-wide context, since retrieval sessions are opened on demand from Home
- * and don't need a persistent minimized presentation elsewhere (unlike
- * Lock-In). Deliberately does NOT reuse LockInOverlayContext — 'learn'
- * sessions are concurrent-safe and orthogonal to the single-active-session
- * model that context implements (see lib/business/active-session.ts's own
- * comment on counts_toward_hours excluding 'learn' by construction).
+ * a radix Dialog (full-screen takeover, focus trap, body-scroll-lock for free) in its OWN provider-free component:
+ * no app-wide context, since review sessions are opened on demand from the Review page and need no persistent
+ * minimized presentation elsewhere.
  *
  * 🔴 THE non-negotiable invariant lives one layer down, in
  * lib/self-mastery/session/build-session.ts's hydrateQueueCards/
@@ -76,9 +71,8 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   const [sequence, setSequence] = useState<SessionCard[]>([]);
   const [cardIndex, setCardIndex] = useState(0);
   const [answeredText, setAnsweredText] = useState("");
-  // P2-16: the same in-browser dictation the Global Capture Sheet already
-  // has (components/shared/use-dictation.ts, extracted from there) —
-  // append-with-a-space onto whatever's already typed, same merge rule.
+  // In-browser dictation (components/shared/use-dictation.ts):
+  // append-with-a-space onto whatever's already typed.
   const dictation = useDictation((transcript) => setAnsweredText((prev) => (prev ? `${prev} ${transcript}` : transcript)));
   const [confidence, setConfidence] = useState<Confidence | null>(null);
   const [revealedAnswer, setRevealedAnswer] = useState<string | null>(null);

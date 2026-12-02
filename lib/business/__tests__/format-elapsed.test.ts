@@ -23,13 +23,8 @@ describe("formatElapsedDuration", () => {
     expect(formatElapsedDuration(119_999)).toBe("1m");
   });
 
-  // Production finding (live browser, 2026-09-09): a Lock-In session just
-  // started rendered "Locked in · -1m" -- the server's started_at can be
-  // trivially ahead of the browser's clock (a Vercel cold start is enough),
-  // making `now - startedAt` negative. Clamped at the chokepoint (this
-  // function), not at each of the 5 call sites -- two already wrapped it in
-  // Math.max(0, ...), three didn't, and "fix it everywhere it's called" is
-  // exactly the bug class AGENTS.md already recorded once for this program.
+  // A just-started session must never render "-1m": the server's started_at can be slightly ahead of the browser's
+  // clock, making `now - startedAt` negative. Clamped in the function itself, not at each call site.
   it("clamps any negative elapsed time to 0m -- a session that 'just started' must never show negative", () => {
     expect(formatElapsedDuration(-1)).toBe("0m");
     expect(formatElapsedDuration(-1200)).toBe("0m");

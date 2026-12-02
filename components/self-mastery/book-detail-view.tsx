@@ -58,7 +58,7 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
         </>
       ) : book.status !== "ready" ? (
         (() => {
-          // S6, 2026-09-14: a third real state, distinct from "never
+          // A third real state, distinct from "never
           // claimed" and "genuinely still working" — see looksStalled's own
           // header (lib/self-mastery/ingestion-stage.ts) and this page's
           // book prop (get-book-detail.ts), which is the only place that

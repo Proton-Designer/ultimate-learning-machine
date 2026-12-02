@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// P3-20: submitCardReview/submitQuestionReview (build-session.ts) now look
+// submitCardReview (build-session.ts) looks
 // up the caller's own tuned FSRS weights on every call -- mocked here so
-// these tests (which exercise gradeCard/gradeQuestion's own orchestration,
+// these tests (which exercise gradeCard's own orchestration,
 // not the tuning lookup) don't need a real `.from("fsrs_user_parameters")`
 // response on every fake client below. lib/self-mastery/__tests__/
 // fsrs-tuning.test.ts covers getUserFsrsWeights itself.
@@ -51,7 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-describe("Self-Mastery session actions", () => {
+describe("Session actions", () => {
   beforeEach(() => {
     getClaimsMock.mockClear();
     fromMock.mockClear();
@@ -286,7 +286,7 @@ describe("Self-Mastery session actions", () => {
       expect(result.currentStreak).toBe(2);
     });
 
-    // P3-03: study_methods is fetched alongside dueTomorrow/complete_session,
+    // study_methods is fetched alongside dueTomorrow/complete_session,
     // read-only, never fabricated beyond what study_sessions actually has.
     it("P3-03: passes through study_sessions.study_methods as studyMethods, unmodified", async () => {
       const tables: Record<string, ReturnType<typeof makeChain>> = {

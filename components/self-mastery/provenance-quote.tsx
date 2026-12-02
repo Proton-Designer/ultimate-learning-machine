@@ -1,5 +1,4 @@
-// ULM's most distinctive component, adapted to LifeOS's own tokens — a
-// highlighter wash with a left rule, the way a person marks a passage in a
+// A passage quote: a highlighter wash with a left rule, the way a person marks a passage in a
 // physical book.
 //
 // `sectionTitle` (Phase 1 #8): the prior ruling here was that `chapter`
@@ -31,7 +30,7 @@ export function ProvenanceQuote({
       }}
     >
       {/* whitespace-pre-wrap + break-words, no line-clamp/truncation anywhere
-          in this component — the Lead's explicit instruction: a user who
+          in this component, on purpose: a user who
           taps through and can't see the full quote has lost the thing that
           makes AI-extracted content trustworthy. */}
       <p className="whitespace-pre-wrap break-words font-serif text-base italic text-foreground">&ldquo;{quote}&rdquo;</p>

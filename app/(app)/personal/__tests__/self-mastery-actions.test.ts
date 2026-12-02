@@ -1,16 +1,10 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 /**
- * URGENT pdf-upload fix (2026-09-19, BRIEF-pdf-upload.md): `uploadBook`
- * used to accept the PDF as part of its own FormData request body, which
- * Next 16.3.5 caps at 1MB by default -- every real book crashed before
- * this file ever ran. Replaced with a three-hop direct-to-Storage flow
- * (prepareBookUpload -> browser uploads straight to Storage ->
- * finalizeBookUpload), same shape as school/lecture-actions.ts's
- * prepareLectureUpload/finalizeLectureUpload. `uploadBook` no longer
- * exists; the pre-upload gates it used to run (driver-down, no usable key,
- * no title) now run in prepareBookUpload, still before `books` is ever
- * touched.
+ * Uploads go straight to Storage: prepareBookUpload (checks, inserts the `books` row, mints a signed upload url) ->
+ * the browser uploads the file -> finalizeBookUpload. The file never travels inside a Server Action request body
+ * (Next caps that at 1MB by default). The pre-upload gates (processing available, title, size) run in
+ * prepareBookUpload, before `books` is ever touched.
  */
 
 const revalidatePathMock = vi.fn();
@@ -185,9 +179,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
       expect(fromMock).not.toHaveBeenCalled();
     });
 
-    // The real, honest limit (URGENT pdf-upload fix): a project-wide
-    // Supabase Storage account ceiling of 50 MiB, not the old, never-
-    // honored 200MB promise. Pinned to lib/self-mastery/book-upload-
+    // The limit this app enforces itself: 50 MiB. Pinned to lib/self-mastery/book-upload-
     // limits.ts's exact constant/message, not a re-typed literal.
     it("rejects an oversize file with the honest 50MB message, without inserting a row", async () => {
       const { prepareBookUpload } = await import("../self-mastery-actions");
