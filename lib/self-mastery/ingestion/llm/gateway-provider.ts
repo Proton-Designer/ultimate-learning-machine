@@ -1,13 +1,7 @@
 /**
- * The ingestion LLM provider adapter. L9/R6's engine, EXTENDED: R6's original
- * ruling drew a hard line at "DeepSeek is the bulk-text summarization
- * engine, not a second lesson-extraction backend" -- true when this file
- * had no funded key and no spend-controlled gateway to call through. The
- * gateway now exists (`lib/ai/gateway.ts`'s `gatewayChat()`, with
- * tiering/retry/a per-user monthly cap/usage logging, on the user's OWN key), so
- * that ruling is SUPERSEDED for the three methods the pipeline actually
- * calls on a real-model provider: `extractLessons`, `generateCards`,
- * `checkEntailment`.
+ * The ingestion LLM provider adapter. It calls the AI gateway (`lib/ai/gateway.ts`'s `gatewayChat()`: tiering, retry, a per-user
+ * monthly cap and usage logging, on the person's OWN key) for the three methods the pipeline calls on a real-model provider:
+ * `extractLessons`, `generateCards`, `checkEntailment`.
  *
  * `mergeLessons` and `triageChunk` are DELIBERATELY still not implemented,
  * verified rather than assumed: `worker-stages.ts`'s `mergingStage` always
@@ -107,7 +101,7 @@ const MAX_TOKENS_CARDS = 600;
 const MAX_TOKENS_ENTAILMENT = 220;
 
 /**
- * P2-14 batch mode. `BATCH_SIZE_*` is how many chunks/lessons
+ * Batch mode. `BATCH_SIZE_*` is how many chunks/lessons
  * `worker-stages.ts` combines into one call -- kept here, not there,
  * because it's the token-budget math below that actually bounds it, not a
  * pipeline concern. `MAX_TOKENS_*_BATCH` is `MAX_TOKENS_*` per item times
@@ -548,7 +542,7 @@ Respond with ONLY a JSON object: {"passage_point": "<one short sentence>", "verd
   }
 
   /**
-   * P2-14 batch mode: ONE combined call for up to `BATCH_SIZE_EXTRACT`
+   * Batch mode: ONE combined call for up to `BATCH_SIZE_EXTRACT`
    * passages, not a loop of `extractLessons` -- fewer calls at lower total
    * cost is the entire point. Deliberately NO strictness-note retry loop
    * here, unlike the single-item method: a malformed shape or a
@@ -703,7 +697,7 @@ Return ONLY strict JSON: {"results": [{"lessons": [{"title": "...", "core_claim"
   }
 
   /**
-   * P2-14 batch mode: ONE combined call for up to `BATCH_SIZE_CARDS`
+   * Batch mode: ONE combined call for up to `BATCH_SIZE_CARDS`
    * lessons. Same posture as `extractLessonsBatch` -- no strictness-note
    * retry loop here; a malformed shape or wrong-length `results` array
    * makes every slot `null`, and the caller falls back to `generateCards`

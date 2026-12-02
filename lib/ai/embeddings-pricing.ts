@@ -5,7 +5,7 @@
  * embeddings call is input-tokens-only, no completion side. Kept in its
  * own file rather than added to pricing.ts, the same "own file"
  * boundary `lib/ai/transcription-pricing.ts` already established for
- * audio, itself following P2-20's Canvas precedent.
+ * audio.
  *
  * ONE NUMBER PER PROVIDER, NOT PER DIMENSION: both providers below bill
  * identically regardless of the requested output size (`dimensions`/

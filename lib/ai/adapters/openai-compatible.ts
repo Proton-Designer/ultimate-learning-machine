@@ -5,7 +5,7 @@ import type { ChatResult } from "./types";
 
 /**
  * OpenAI-wire chat adapter — DeepSeek's original client.ts implementation,
- * MOVED HERE VERBATIM (multi-provider slice 3) so it's
+ * MOVED HERE VERBATIM (multi-provider) so it's
  * byte-for-byte diffable against its pre-move form: same function body,
  * same behavior, only the file and export name changed (was `chat()` in
  * client.ts, is `openAiCompatibleChat()` here). DeepSeek, OpenAI, Kimi/

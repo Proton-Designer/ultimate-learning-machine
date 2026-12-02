@@ -1,7 +1,7 @@
 import type { Chunk, DetectedSection } from "./types";
 
 /**
- * L9/R6's structural half: what to write to `book_sections`/
+ * the structural half: what to write to `book_sections`/
  * `source_chunks.section_id`, kept pure and separate from `worker-stages.ts`'s
  * DB I/O specifically so the risky part — the index→id mapping, and which
  * chunks get which section (or none) — is testable without mocking a

@@ -86,7 +86,7 @@ function normalizeTitle(title: string): string {
  * (page-range buckets) rather than clustering in one chapter.
  *
  * WHY THE TITLE FALLBACK EXISTS: `HeuristicProvider.mergeLessons` runs with
- * no real embedder anywhere in this repo today (ADR-003; worker-stages.ts's
+ * no real embedder anywhere in this repo today (worker-stages.ts's
  * own header) — every embedding is `[]`, `cosineSimilarity([], [])` is
  * always 0, so the embedding half of this function NEVER fires in
  * production; it only clusters when a real embedder is eventually wired in.
@@ -103,7 +103,7 @@ function normalizeTitle(title: string): string {
  * (`merge.test.ts`) for both cases side by side, with the real text. This is
  * a narrow patch for a demonstrated gap, not a claim that title-matching
  * replaces real semantic dedup; a real embedder remains the actual fix
- * (tracked as out of this scope — ADR-003).
+ * (tracked as out of this scope).
  *
  * `n` is resolved by the caller from `MergeLessonsInput.targetCount` — this
  * function doesn't compute the target itself since the LlmProvider contract

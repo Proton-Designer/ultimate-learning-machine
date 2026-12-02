@@ -61,6 +61,17 @@ describe("UploadBookDialog -- direct-to-storage upload", () => {
     uploadToSignedUrlMock.mockReset().mockResolvedValue({ data: {}, error: null });
   });
 
+  it("can be reached and opened with the keyboard alone (Tab to the button, Enter opens the dialog, Escape closes it)", async () => {
+    const user = userEvent.setup();
+    render(<UploadBookDialog />);
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Add a book" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("submitting runs prepare -> direct-to-storage upload -> finalize, in that order, then navigates to the book", async () => {
     const user = userEvent.setup();
     await openAndPickFile(user);

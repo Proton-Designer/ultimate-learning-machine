@@ -1,5 +1,5 @@
 /**
- * The dev-only local provider (R22 / boss-handoff `08-DEV-PROVIDER-SCOPE.md`).
+ * The dev-only local provider.
  * A localhost shim (`scripts/dev-provider-shim.mjs`), backed by a headless
  * `claude -p` with ALL tools disabled (`--tools ""`), speaking the OpenAI
  * chat-completions wire — so ingestion can be exercised end to end before a

@@ -269,7 +269,7 @@ export function findAccessProblems(appDir: string): string[] {
  * (see SECRET_GUARDED_ROUTES in route-access.ts). The processing route reads and advances every person's jobs, which no
  * signed-in client could.
  */
-export const SERVICE_ROLE_ROUTE_FILES: readonly string[] = ["app/api/self-mastery/ingestion/step/route.ts"];
+export const SERVICE_ROLE_ROUTE_FILES: readonly string[] = Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`);
 
 /** Files that import the RLS-bypassing client from user-facing code (app/ or components/), except the named secret-guarded route files. */
 export function findServiceRoleImports(dirs: string[], allowedFiles: readonly string[] = []): string[] {

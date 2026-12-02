@@ -65,7 +65,7 @@ export const PROVIDERS = {
     // answer feedback) is exactly that kind of call.
     defaultModel: "deepseek-flash",
     /**
-     * Model tiering (Phase 1 LLM gateway). `cheap` is the default for
+     * Model tiering . `cheap` is the default for
      * anything interactive or speculative (verifyKey, per-answer feedback) --
      * with a $1.98 total account balance at the time this was built,
      * tiering is the difference between the gateway working at all and

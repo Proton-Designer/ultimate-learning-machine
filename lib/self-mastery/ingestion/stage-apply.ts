@@ -75,7 +75,7 @@ export async function applyGeneratedCards(
       .select("id");
     if (insertError) throw insertError;
 
-    // THE BUG THIS CLOSES (post-deploy finding, item 5 follow-up): a card
+    // THE BUG THIS CLOSES (found after deployment): a card
     // with no `card_states` row can never enter `get_session_queue` --
     // BOTH arms (071/126) select FROM card_states, never from cards, so a
     // card this stage creates and never gives a scheduler row to is

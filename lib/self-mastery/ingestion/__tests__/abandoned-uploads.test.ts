@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { ABANDONED_AFTER_MS, ABANDON_LIMIT, sweepAbandonedUploads } from "../abandoned-uploads";
+import { ABANDON_LIMIT, sweepAbandonedUploads } from "../abandoned-uploads";
 
 const U = "11111111-1111-4111-8111-111111111111";
 const B1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const NOW = new Date("2026-12-02T12:00:00Z");
+/** Older than any cut-off here: a book with no creation time given counts as long abandoned. */
+const OLD = "2026-12-02T08:00:00.000Z";
 
-function makeSupabase(opts: { books?: { id: string; user_id: string }[]; removeError?: string; queueError?: boolean; selectThrows?: boolean } = {}) {
+type FakeBook = { id: string; user_id: string; status?: string; created_at?: string };
+
+function makeSupabase(opts: { books?: FakeBook[]; removeError?: string; queueError?: boolean; selectThrows?: boolean } = {}) {
   const log: { table: string; op: string; arg?: unknown; filters: Record<string, unknown> }[] = [];
   const remove = vi.fn(async (_paths: string[]) => ({ data: null, error: opts.removeError ? { message: opts.removeError } : null }));
   const from = (table: string) => {
@@ -18,7 +22,14 @@ function makeSupabase(opts: { books?: { id: string; user_id: string }[]; removeE
     c.lt = vi.fn((k: string, v: unknown) => ((entry.filters[`lt:${k}`] = v), c));
     c.returns = vi.fn(async () => {
       if (opts.selectThrows) throw new Error("boom");
-      return { data: opts.books ?? [], error: null };
+      // The fake database APPLIES the filters the sweep sends (status and creation time), like a real one, so the cut-off matters.
+      const status = entry.filters.status;
+      const before = entry.filters["lt:created_at"] as string | undefined;
+      const rows = (opts.books ?? [])
+        .filter((b) => (status === undefined ? true : (b.status ?? "uploading") === status))
+        .filter((b) => (before === undefined ? true : (b.created_at ?? OLD) < before))
+        .map(({ id, user_id }) => ({ id, user_id }));
+      return { data: rows, error: null };
     });
     c.insert = vi.fn(async (rows: unknown) => {
       entry.op = "insert";
@@ -33,10 +44,30 @@ function makeSupabase(opts: { books?: { id: string; user_id: string }[]; removeE
 }
 
 describe("sweepAbandonedUploads", () => {
+  it("the limit is one hour, in literal times: a book created 59 minutes ago is kept, one created 61 minutes ago is removed", async () => {
+    const at = (minutesAgo: number) => new Date(NOW.getTime() - minutesAgo * 60_000).toISOString();
+    const { remove, supabase } = makeSupabase({
+      books: [
+        { id: B1, user_id: U, created_at: at(59) },
+        { id: B2, user_id: U, created_at: at(61) },
+      ],
+    });
+    const r = await sweepAbandonedUploads(supabase, NOW);
+    expect(r).toEqual({ removed: 1, queuedForCleanup: 0 });
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith(["pdf", "epub", "txt", "md"].map((e) => `${U}/${B2}.${e}`)); // only the 61-minute-old book's files
+  });
+
+  it("a book that is no longer 'uploading' is never listed, however old", async () => {
+    const { remove, supabase } = makeSupabase({ books: [{ id: B1, user_id: U, status: "processing", created_at: "2020-01-01T00:00:00.000Z" }] });
+    expect(await sweepAbandonedUploads(supabase, NOW)).toEqual({ removed: 0, queuedForCleanup: 0 });
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it("only looks at books still 'uploading' for over an hour", async () => {
     const { log, supabase } = makeSupabase();
     await sweepAbandonedUploads(supabase, NOW);
-    expect(log[0]!.filters).toMatchObject({ status: "uploading", "lt:created_at": new Date(NOW.getTime() - ABANDONED_AFTER_MS).toISOString() });
+    expect(log[0]!.filters).toMatchObject({ status: "uploading", "lt:created_at": "2026-12-02T11:00:00.000Z" });
   });
 
   it("removes the file under every extension it could have, inside the owner's folder only, then the row (only while still 'uploading')", async () => {
