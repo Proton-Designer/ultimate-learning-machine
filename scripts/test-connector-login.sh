@@ -3,11 +3,12 @@
 # then the real connector code (codes, tokens, refresh chain, failed-try limit, the minted session) runs as TWO different people
 # (integration-connector/connector.itest.ts). Own container names and port. Never touches a real project.
 #   agent-job test -- scripts/test-connector-login.sh
+#   (ULM_CN_SUFFIX=-x gives other container names)
 #   ULM_CN_MUTATIONS=1 agent-job test -- scripts/test-connector-login.sh     the planted mistakes (scripts/connector-mutations.sh)
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 export PATH="$HOME/.local/node/node-v24.23.0-darwin-arm64/bin:$PATH"
-NET=ulm-cn-net; DB=ulm-cn-db; REST=ulm-cn-rest; PORT=${ULM_CN_REST_PORT:-54684}
+SFX=${ULM_CN_SUFFIX:-}; NET=ulm-cn-net$SFX; DB=ulm-cn-db$SFX; REST=ulm-cn-rest$SFX; PORT=${ULM_CN_REST_PORT:-54684}
 SECRET="local-only-jwt-secret-for-the-connector-test-0123456789"
 cleanup() { docker rm -f "$DB" "$REST" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; }
 trap cleanup EXIT; cleanup
