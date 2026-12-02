@@ -203,6 +203,20 @@ describe("a failure keeps what was typed and says so", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
   });
 
+  it("pasted text: an import that breaks half way (the call throws) also keeps the text and says so", async () => {
+    const user = userEvent.setup();
+    createImport.mockRejectedValue(new Error("boom"));
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    await user.click(screen.getByRole("button", { name: "Paste" }));
+    await user.type(screen.getByLabelText("Text to read"), "Half-way text");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("didn't go through");
+    expect(alert).toHaveTextContent("Your text is still here.");
+    expect(screen.getByLabelText("Text to read")).toHaveValue("Half-way text");
+  });
+
   it("link: a refused address leaves the link in the box and says so", async () => {
     const user = userEvent.setup();
     createImport.mockResolvedValue({ ok: false, message: "That link points to a private or local address, which can't be imported." });

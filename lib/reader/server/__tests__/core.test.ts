@@ -296,7 +296,10 @@ describe("getReaderBootstrapCore", () => {
     fake.seed("books", [{ id: BOOK, user_id: ME, title: "Hidden", reader_status: "ready", reader_word_count: 10, reader_doc_version: 1, deleted_at: "2026-10-19T10:00:00Z" }]);
     const r = await getReaderBootstrapCore(db(), ME, BOOK);
     expect(r).toMatchObject({ ok: false, message: "That book wasn't found." });
+    fake.filtersSeen.length = 0;
     expect(await prepareReaderDocCore(db(), ME, BOOK)).toMatchObject({ ok: false });
+    // the book lookup itself leaves hidden books out (pinned on the query: this fake has no row rule)
+    expect(fake.filtersSeen).toContainEqual({ table: "books", col: "deleted_at", op: "is" });
     // positive control: the same book, not hidden, opens
     fake.seed("books", [{ id: BOOK, user_id: ME, title: "Visible", reader_status: "ready", reader_word_count: 10, reader_doc_version: 1, deleted_at: null }]);
     expect((await getReaderBootstrapCore(db(), ME, BOOK)).ok).toBe(true);
