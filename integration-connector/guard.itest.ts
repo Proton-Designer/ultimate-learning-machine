@@ -107,7 +107,7 @@ describe("a connector session cannot make, change or delete authorization codes"
 });
 
 describe("normal people and the server work as before", () => {
-  it("a person's own browser session (no claim) can still make, change and delete their own tokens and codes", async () => {
+  it("a person's own browser session (no claim) can still make, change and delete their own tokens and make their own codes", async () => {
     const ins = await pA.from("mcp_access_tokens").insert(tokenRow(A, "guard-person-1"));
     expect(ins.error).toBeNull();
     const up = await pA.from("mcp_access_tokens").update({ revoked_at: new Date().toISOString() }).eq("token_hash", "guard-person-1").select("id");
@@ -116,8 +116,9 @@ describe("normal people and the server work as before", () => {
     expect((del.data ?? []).length).toBe(1);
     const code = await pA.from("mcp_oauth_codes").insert(codeRow(A, "guard-person-code"));
     expect(code.error).toBeNull();
-    const delCode = await pA.from("mcp_oauth_codes").delete().eq("code_hash", "guard-person-code").select("id");
-    expect((delCode.data ?? []).length).toBe(1);
+    // (the first file gives a person no update or delete rule on codes at all: the server's service key spends and clears them)
+    expect(((await pA.from("mcp_oauth_codes").select("code_hash").eq("code_hash", "guard-person-code")).data ?? []).length).toBe(1);
+    await service.from("mcp_oauth_codes").delete().eq("code_hash", "guard-person-code");
   });
   it("the other person's browser session works too, and neither can touch the other's rows", async () => {
     expect((await pB.from("mcp_access_tokens").insert(tokenRow(B, "guard-person-b"))).error).toBeNull();
