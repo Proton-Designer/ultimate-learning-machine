@@ -1,10 +1,8 @@
 /**
- * Multi-provider AI catalog (Phase 1, 2026-09-14, Ayman's request via the
- * Phase-1 Opus lead). Every model ID and price below was fetched from that
+ * Multi-provider AI catalog. Every model ID and price below was fetched from that
  * provider's own official docs on 2026-09-14 — never carried over from
- * training-time memory, per the Lead's explicit instruction ("your
- * knowledge of these IDs is stale by months; a wrong model string is a 400
- * for every user who picks it"). Source URL and fetch date are recorded
+ * training-time memory (model IDs go stale within months, and a wrong model
+ * string is a 400 for every user who picks it). Source URL and fetch date are recorded
  * next to every entry so staleness is auditable later, same discipline
  * `lib/ai/pricing.ts`'s DeepSeek table already established.
  *

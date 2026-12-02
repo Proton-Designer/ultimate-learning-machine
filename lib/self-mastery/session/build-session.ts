@@ -65,12 +65,15 @@ export async function loadRecentElapsedMs(client: TypedClient, userId: string, l
 }
 
 export async function countDueCards(client: TypedClient, userId: string, now: Date): Promise<number> {
+  // Only cards of a book that is not hidden (deleted_at is null): get_session_queue skips a hidden book's cards, so the
+  // number shown must not count them either (otherwise "3 due" opens an empty session).
   const { count, error } = await client
     .from("card_states")
-    .select("card_id", { count: "exact", head: true })
+    .select("card_id, books!inner(deleted_at)", { count: "exact", head: true })
     .eq("user_id", userId)
     .neq("state", "new")
-    .lte("due_at", now.toISOString());
+    .lte("due_at", now.toISOString())
+    .is("books.deleted_at", null);
   if (error) throw error;
   return count ?? 0;
 }
@@ -87,11 +90,13 @@ export async function countDueCards(client: TypedClient, userId: string, now: Da
  * like caught-up-and-done) when the honest state is "ready to start."
  */
 export async function countNewCards(client: TypedClient, userId: string): Promise<number> {
+  // Same rule as countDueCards: a hidden book's cards are not counted.
   const { count, error } = await client
     .from("card_states")
-    .select("card_id", { count: "exact", head: true })
+    .select("card_id, books!inner(deleted_at)", { count: "exact", head: true })
     .eq("user_id", userId)
-    .eq("state", "new");
+    .eq("state", "new")
+    .is("books.deleted_at", null);
   if (error) throw error;
   return count ?? 0;
 }
@@ -275,7 +280,7 @@ export interface DueCardDetail {
 
 /**
  * Real evidence for the arbiter's Self-Mastery candidate (R19). Same
- * `neq('state','new')` + `lte('due_at', now)` shape as countDueCards --
+ * `neq('state','new')` + `lte('due_at', now)` + not-hidden-book shape as countDueCards --
  * this fetches the actual rows that count is over, since dueAt/decay need
  * real per-card fields, not just a count. Self-mastery decks are small
  * (dozens of cards, single-user), so fetching real rows here is the same
@@ -284,10 +289,11 @@ export interface DueCardDetail {
 export async function fetchDueCardDetail(client: TypedClient, userId: string, now: Date): Promise<DueCardDetail> {
   const { data, error } = await client
     .from("card_states")
-    .select("stability, difficulty, due_at, reps, lapses, state, last_review_at, learning_steps")
+    .select("stability, difficulty, due_at, reps, lapses, state, last_review_at, learning_steps, books!inner(deleted_at)")
     .eq("user_id", userId)
     .neq("state", "new")
-    .lte("due_at", now.toISOString());
+    .lte("due_at", now.toISOString())
+    .is("books.deleted_at", null);
   if (error) throw error;
   const rows = data ?? [];
   if (rows.length === 0) return { earliestDueAt: null, lowestRetrievability: null };
@@ -389,7 +395,7 @@ export async function buildTodaysSession(
   // start_session MUST complete before the settings read, and this ordering is
   // load-bearing rather than stylistic.
   //
-  // THE BUG THIS FIXES (found by the stranger-journey acceptance run):
+  // THE BUG THIS FIXES (found by a first-run walkthrough of a brand-new account):
   // `start_session` is the ensure-point for `user_settings` (080's
   // ensure-insert). `loadSessionSettings` reads that row with `.single()`,
   // which throws PGRST116 ("The result contains 0 rows") when it is absent.

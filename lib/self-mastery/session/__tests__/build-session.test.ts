@@ -27,7 +27,7 @@ import type { QueueEntry } from "../types";
 
 function makeChain(resolvedValue: { data: unknown; error: null } = { data: null, error: null }) {
   const chain: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "neq", "lte", "in", "single", "insert", "update"]) {
+  for (const method of ["select", "eq", "neq", "lte", "is", "in", "single", "insert", "update"]) {
     chain[method] = vi.fn(() => chain);
   }
   chain.then = (resolve: (v: typeof resolvedValue) => void) => resolve(resolvedValue);
@@ -36,6 +36,7 @@ function makeChain(resolvedValue: { data: unknown; error: null } = { data: null,
     eq: ReturnType<typeof vi.fn>;
     neq: ReturnType<typeof vi.fn>;
     lte: ReturnType<typeof vi.fn>;
+    is: ReturnType<typeof vi.fn>;
     in: ReturnType<typeof vi.fn>;
     single: ReturnType<typeof vi.fn>;
     insert: ReturnType<typeof vi.fn>;
@@ -291,6 +292,54 @@ describe("countDueCards vs countNewCards -- the day-one distinction", () => {
     await countNewCards(client, "user-1");
 
     expect(chain.eq).toHaveBeenCalledWith("state", "new");
+  });
+});
+
+describe("the counts leave out the cards of a hidden (deleted) book, as get_session_queue does", () => {
+  // The session itself never serves a hidden book's cards. If the numbers on the Review page and the library entry
+  // card counted them, a person would see "3 due" and open an empty session.
+  const NOW = new Date("2026-09-01T12:00:00Z");
+  const readers: [string, (c: Parameters<typeof hydrateQueueCards>[0]) => Promise<unknown>][] = [
+    ["countDueCards", (c) => countDueCards(c, "user-1", NOW)],
+    ["countNewCards", (c) => countNewCards(c, "user-1")],
+    ["fetchDueCardDetail", (c) => fetchDueCardDetail(c, "user-1", NOW)],
+  ];
+
+  it.each(readers)("%s joins the book (inner) and keeps only books whose deleted_at is null", async (_name, run) => {
+    const chain = makeChain({ data: [], error: null });
+    const client = { from: vi.fn(() => chain) } as unknown as Parameters<typeof hydrateQueueCards>[0];
+
+    await run(client);
+
+    expect(client.from).toHaveBeenCalledWith("card_states");
+    const columns = chain.select.mock.calls[0]![0] as string;
+    expect(columns, "the select must join the book as an inner join, or a hidden book's rows would stay").toContain("books!inner(deleted_at)");
+    expect(chain.is).toHaveBeenCalledWith("books.deleted_at", null);
+  });
+
+  it("a hidden book's cards are not counted: only rows the database returns after the filter are counted", async () => {
+    // The fake database applies the filter it was given, like PostgREST would: one visible book and one hidden book, a due card and a new card each.
+    const rows = [
+      { book: "visible", state: "review", due: "2026-08-31T00:00:00Z", deleted_at: null },
+      { book: "hidden", state: "review", due: "2026-08-31T00:00:00Z", deleted_at: "2026-08-30T00:00:00Z" },
+      { book: "visible", state: "new", due: null, deleted_at: null },
+      { book: "hidden", state: "new", due: null, deleted_at: "2026-08-30T00:00:00Z" },
+    ];
+    const makeClient = () => {
+      const filters: ((r: (typeof rows)[number]) => boolean)[] = [];
+      const chain: Record<string, unknown> = {
+        select: () => chain,
+        eq: (col: string, v: unknown) => (col === "state" && filters.push((r) => r.state === v), chain),
+        neq: (col: string, v: unknown) => (col === "state" && filters.push((r) => r.state !== v), chain),
+        lte: (col: string, v: string) => (col === "due_at" && filters.push((r) => r.due !== null && r.due <= v), chain),
+        is: (col: string, v: null) => (col === "books.deleted_at" && v === null && filters.push((r) => r.deleted_at === null), chain),
+        then: (resolve: (v: { count: number; error: null }) => void) => resolve({ count: rows.filter((r) => filters.every((f) => f(r))).length, error: null }),
+      };
+      return { from: () => chain } as unknown as Parameters<typeof hydrateQueueCards>[0];
+    };
+
+    expect(await countDueCards(makeClient(), "user-1", NOW)).toBe(1);
+    expect(await countNewCards(makeClient(), "user-1")).toBe(1);
   });
 });
 
@@ -553,8 +602,8 @@ describe("P3-03: buildTodaysSession records which study methods it actually used
 
 describe("a brand-new user's very first session", () => {
   /**
-   * REGRESSION for the defect the stranger-journey acceptance run found on
-   * production: `buildTodaysSession` ran `loadSessionSettings` and
+   * REGRESSION for a defect a first-run walkthrough of a brand-new account found:
+   * `buildTodaysSession` ran `loadSessionSettings` and
    * `startTodaysSession` inside ONE Promise.all. `start_session` is the
    * ensure-point for the `user_settings` row (080), and `loadSessionSettings`
    * reads it with `.single()`, which throws PGRST116 on zero rows. So the

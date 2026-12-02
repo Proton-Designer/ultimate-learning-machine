@@ -28,7 +28,7 @@ describe("buildCardSequence", () => {
   });
 });
 
-// Phase 1 #25 required addition (Opus Lead): INTERLEAVE, don't append. get_session_queue
+// Requirement: INTERLEAVE, don't append. get_session_queue
 // already round-robins book/course sources by queue_position; a naive "cards then
 // questions" append would throw that interleaving away.
 describe("rollNextInterstitialGap", () => {

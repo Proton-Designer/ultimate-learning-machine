@@ -64,11 +64,13 @@ describe("renameBookCore", () => {
     expect(await renameBookCore(client, OWNER, BOOK, { title: "T" })).toEqual({ ok: false, message: "That book wasn't found." });
   });
 
-  it("a database error becomes a generic message, never its own text", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  it("a database error becomes a generic message for the person, and its own message goes to the log (not an empty {})", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { client } = renameClient({ data: null, error: { message: "SECRET relation books violates something" } });
     const r = await renameBookCore(client, OWNER, BOOK, { title: "T" });
     expect(r).toEqual({ ok: false, message: "Something went wrong. Try again in a moment." });
+    expect(JSON.stringify(r)).not.toContain("SECRET");
+    expect(log).toHaveBeenCalledWith("[book-admin]", "SECRET relation books violates something");
   });
 });
 

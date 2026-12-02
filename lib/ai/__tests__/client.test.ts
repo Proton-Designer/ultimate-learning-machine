@@ -156,8 +156,7 @@ describe("chat()'s HTTP status / content-shape mapping", () => {
   });
 });
 
-// Regression for the 2026-09-13 finding (Boss ruling, relayed via the LifeOS
-// lead): verifyKey() used to call with maxTokens: 5 against a REASONING
+// Regression for a 2026-09-13 finding: verifyKey() used to call with maxTokens: 5 against a REASONING
 // model that defaults to thinking mode on. A trivial "reply with ok" burned
 // 24 of 26 output tokens on hidden reasoning_content in one measured real
 // call, content came back empty, and client.ts's own empty-content check
