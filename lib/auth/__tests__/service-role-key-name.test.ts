@@ -2,13 +2,17 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { findServiceRoleKeyNameUses, SERVICE_ROLE_KEY_NAME } from "../source-guards";
+import { findServiceRoleKeyNameUses, SERVICE_ROLE_KEY_NAME, SERVICE_ROLE_KEY_NAME_ALLOWED } from "../source-guards";
 
 const ROOT = path.resolve(__dirname, "../../..");
 
 describe("the server key's setting name", () => {
   it("the real repo names it only in lib/supabase/service-role.ts, the example settings file, and tests", () => {
     expect(findServiceRoleKeyNameUses(ROOT)).toEqual([]);
+  });
+
+  it("the list of files allowed to name it is exactly these three: adding a fourth is a decision that has to change this test", () => {
+    expect([...SERVICE_ROLE_KEY_NAME_ALLOWED].sort()).toEqual([".env.example", "lib/auth/source-guards.ts", "lib/supabase/service-role.ts"]);
   });
 
   it("the name the guard looks for is the real one (the one module that reads it still holds it)", async () => {
