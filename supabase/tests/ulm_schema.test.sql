@@ -877,6 +877,7 @@ begin
   delete from public.user_api_keys where provider = 'openai';
   get diagnostics m = row_count;
   if m <> 1 then raise exception 'B deleted % API key rows by provider only (wanted only its own 1)', m; end if;
+  insert into public.user_api_keys (user_id, provider, encrypted_key, key_last4) values (auth.uid(), 'openai', 'ciphertext', 'wxyz');   -- put B's key back for the checks below
   perform ulm_test.expect_err($q$update public.books set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
   perform ulm_test.expect_err($q$update public.profiles set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
   perform ulm_test.expect_err($q$update public.push_subscriptions set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
