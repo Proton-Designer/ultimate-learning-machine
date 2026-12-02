@@ -68,6 +68,8 @@ begin
   if n > 0 then raise exception 'anon has % table grants', n; end if;
   for r in select p.proname from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
            where ns.nspname = 'public' and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+             and pg_get_userbyid(p.proowner) = current_user  -- (a function another role already had there is not ours to judge)
+             and p.proname not like 'other\_app\_fn\_%'  -- test fixtures standing in for another app's functions (preexisting-objects.sql)
              and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('public', p.oid, 'execute')) loop
     raise exception 'anon/public can execute %', r.proname;
   end loop;

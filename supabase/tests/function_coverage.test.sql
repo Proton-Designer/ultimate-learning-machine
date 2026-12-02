@@ -9,6 +9,7 @@ begin
     from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
     where ns.nspname = 'public' and p.prokind = 'f'
       and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+      and p.proname not like 'other\_app\_fn\_%'  -- test fixtures standing in for another app's functions (preexisting-objects.sql)
       and p.proname not in (
         'rls_auto_enable',              -- event trigger: exercised by creating a table (test 5d), not counted as a call
         'reject_review_mutation',       -- only ever raises; Postgres does not count calls that end in an error (tested in 3b)

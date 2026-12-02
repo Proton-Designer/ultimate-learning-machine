@@ -22,6 +22,9 @@
 
 begin;
 
+-- pgvector may already be installed in `public` or in `extensions`: find its type and operators in either.
+set local search_path = public, extensions, pg_temp;
+
 -- 1. Extensions ---------------------------------------------------------------
 create extension if not exists pgcrypto with schema extensions;
 create extension if not exists vector with schema public;
@@ -174,7 +177,7 @@ CREATE TABLE public.source_chunks (
     page_end integer,
     token_count integer,
     sort_order integer DEFAULT 0 NOT NULL,
-    embedding public.vector(384),
+    embedding vector(384),
     embedding_model text
 );
 
@@ -194,7 +197,7 @@ CREATE TABLE public.lessons (
     page_ref integer,
     rank integer,
     status public.lesson_status DEFAULT 'active'::public.lesson_status NOT NULL,
-    embedding public.vector(384),
+    embedding vector(384),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     extracted_by public.extracted_by,
     relevance_floor public.relevance_floor_status DEFAULT 'not_checked'::public.relevance_floor_status NOT NULL,
@@ -868,7 +871,7 @@ CREATE UNIQUE INDEX book_sections_user_id_id_key ON public.book_sections USING b
 
 CREATE INDEX source_chunks_book_id ON public.source_chunks USING btree (book_id);
 
-CREATE INDEX source_chunks_embedding_hnsw ON public.source_chunks USING hnsw (embedding public.vector_cosine_ops);
+CREATE INDEX source_chunks_embedding_hnsw ON public.source_chunks USING hnsw (embedding vector_cosine_ops);
 
 CREATE INDEX source_chunks_user_id_book_id_fkx ON public.source_chunks USING btree (user_id, book_id);
 
@@ -878,7 +881,7 @@ CREATE INDEX source_chunks_user_id_section_id_fkx ON public.source_chunks USING 
 
 CREATE INDEX lessons_book_id ON public.lessons USING btree (book_id);
 
-CREATE INDEX lessons_embedding_hnsw ON public.lessons USING hnsw (embedding public.vector_cosine_ops);
+CREATE INDEX lessons_embedding_hnsw ON public.lessons USING hnsw (embedding vector_cosine_ops);
 
 CREATE INDEX lessons_user_id_book_id_fkx ON public.lessons USING btree (user_id, book_id);
 
@@ -1842,9 +1845,9 @@ begin
 end;
 $$;
 
-CREATE FUNCTION public.match_source_chunks(p_query_embedding public.vector, p_embedding_model text, p_match_count integer DEFAULT 8) RETURNS TABLE(id uuid, book_id uuid, book_title text, text text, page_start integer, page_end integer, similarity double precision)
+CREATE FUNCTION public.match_source_chunks(p_query_embedding vector, p_embedding_model text, p_match_count integer DEFAULT 8) RETURNS TABLE(id uuid, book_id uuid, book_title text, text text, page_start integer, page_end integer, similarity double precision)
     LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
+    SET search_path TO 'public', 'extensions', 'pg_temp'
     AS $$
   select
     sc.id,
@@ -1853,13 +1856,13 @@ CREATE FUNCTION public.match_source_chunks(p_query_embedding public.vector, p_em
     sc.text,
     sc.page_start,
     sc.page_end,
-    (1 - (sc.embedding OPERATOR(public.<=>) p_query_embedding))::float8
+    (1 - (sc.embedding <=> p_query_embedding))::float8
   from public.source_chunks sc
   join public.books b on b.id = sc.book_id
   where sc.user_id = auth.uid()
     and sc.embedding is not null
     and sc.embedding_model = p_embedding_model
-  order by sc.embedding OPERATOR(public.<=>) p_query_embedding
+  order by sc.embedding <=> p_query_embedding
   limit greatest(least(p_match_count, 50), 0);
 $$;
 
@@ -2896,6 +2899,10 @@ begin
 end;
 $$;
 
+do $mk$
+begin
+  if not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'rls_auto_enable') then
+    execute $fn$
 CREATE FUNCTION public.rls_auto_enable() RETURNS event_trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
@@ -2923,6 +2930,11 @@ BEGIN
   END LOOP;
 END;
 $$;
+$fn$;
+    revoke all on function public.rls_auto_enable() from public, anon, authenticated, service_role;
+  end if;
+end
+$mk$;
 
 -- 8. Triggers -----------------------------------------------------------------
 CREATE TRIGGER books_create_source AFTER INSERT ON public.books FOR EACH ROW EXECUTE FUNCTION public.create_book_source();
@@ -3150,11 +3162,14 @@ alter default privileges for role postgres in schema public revoke all on sequen
 alter default privileges for role postgres in schema public revoke truncate, references, trigger, maintain on tables from authenticated;
 alter default privileges for role postgres in schema public revoke execute on functions from public, anon, authenticated;
 
--- Functions: close every function this file owns, then open exactly the ones below.
--- (Extension functions, e.g. pgvector's, are left alone.)
+-- Functions: close every function this file created, then open exactly the ones named below.
+-- Only functions this file owns AND names are touched: anything else already in `public`
+-- (another app's functions, extension functions such as pgvector's, a platform-provided
+-- rls_auto_enable) is left alone. A failure on one of OUR functions is not hidden.
 do $$
 declare
   r record;
+  n text;
   v_signed_in constant text[] := array[
     'apply_agent_feedback_note', 'begin_agent_job_submit', 'book_is_deleted', 'cancel_agent_job',
     'cancel_book_agent_work', 'claim_agent_jobs', 'complete_agent_job', 'complete_session',
@@ -3167,12 +3182,26 @@ declare
     'kick_ingestion_driver', 'mcp_oauth_prune_stale_clients', 'mcp_oauth_refresh_grant',
     'mcp_rate_limit_consume', 'mcp_rate_limit_note_failure', 'mcp_rate_limit_prune',
     'park_ingestion_job', 'skip_ingestion_cursor_position', 'sweep_agent_jobs'];
+  v_internal constant text[] := array[
+    'card_states_derive_and_check', 'check_review_session_owner', 'check_self_explanation_owner',
+    'create_book_source', 'mcp_access_tokens_enforce_live_cap', 'reject_lesson_verdict_mutation',
+    'reject_review_mutation', 'reject_verdict_on_retired_promotion', 'retire_promotion_on_terminal_verdict',
+    'set_review_owner', 'set_user_id_from_book', 'set_user_id_from_caller', 'set_user_id_from_ingestion_job',
+    'suspend_cards_on_adopted_verdict', 'suspend_new_card_if_lesson_adopted', 'touch_updated_at'];
 begin
+  -- every function we mean to open must exist and be ours (a typo here would otherwise open nothing, silently)
+  foreach n in array v_signed_in || v_server_only || v_internal loop
+    if not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = n
+                     and pg_get_userbyid(p.proowner) = current_user) then
+      raise exception 'privileges: function public.% is not defined by this file (or not owned by %)', n, current_user;
+    end if;
+  end loop;
   for r in
     select p.oid::regprocedure as sig, p.proname
     from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.prokind = 'f'
+    where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+      and pg_get_userbyid(p.proowner) = current_user
+      and p.proname = any (v_signed_in || v_server_only || v_internal)
       and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
   loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', r.sig);
@@ -3185,29 +3214,52 @@ begin
 end $$;
 
 -- 11. Storage: private `books` bucket, each user limited to their own folder ---
+-- A bucket named `books` that already exists is left exactly as it is (its size limit and file types
+-- stay), but only if it is private: a public one makes this file stop, so nothing is applied.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('books', 'books', false, 52428800, array[
   'application/pdf', 'application/epub+zip', 'text/plain', 'text/markdown',
   'text/html', 'application/xhtml+xml', 'application/json'])
-on conflict (id) do update
-  set public = false,
-      file_size_limit = excluded.file_size_limit,
-      allowed_mime_types = excluded.allowed_mime_types;
+on conflict (id) do nothing;
 
-drop policy if exists "books_own_folder_select" on storage.objects;
-drop policy if exists "books_own_folder_insert" on storage.objects;
-drop policy if exists "books_own_folder_update" on storage.objects;
-drop policy if exists "books_own_folder_delete" on storage.objects;
+do $$
+begin
+  if (select public from storage.buckets where id = 'books') then
+    raise exception 'storage bucket "books" already exists and is PUBLIC: make it private first (nothing was applied)';
+  end if;
+end $$;
 
-create policy "books_own_folder_select" on storage.objects for select to authenticated
-  using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy "books_own_folder_insert" on storage.objects for insert to authenticated
-  with check (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy "books_own_folder_update" on storage.objects for update to authenticated
-  using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)
-  with check (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy "books_own_folder_delete" on storage.objects for delete to authenticated
-  using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text);
+-- The four folder rules are created only when a rule of that name is not already there
+-- (an existing one is left alone; a warning says so if it is not limited to signed-in users).
+do $$
+declare
+  v_name text;
+  v_def text;
+  v_defs constant text[][] := array[
+    ['books_own_folder_select', $p$create policy "books_own_folder_select" on storage.objects for select to authenticated
+       using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],
+    ['books_own_folder_insert', $p$create policy "books_own_folder_insert" on storage.objects for insert to authenticated
+       with check (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],
+    ['books_own_folder_update', $p$create policy "books_own_folder_update" on storage.objects for update to authenticated
+       using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)
+       with check (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],
+    ['books_own_folder_delete', $p$create policy "books_own_folder_delete" on storage.objects for delete to authenticated
+       using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$]];
+  i int;
+begin
+  for i in 1 .. array_length(v_defs, 1) loop
+    v_name := v_defs[i][1];
+    v_def := v_defs[i][2];
+    if exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = v_name) then
+      if exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = v_name
+                   and roles <> array['authenticated']::name[]) then
+        raise warning 'storage policy % already exists and is not limited to signed-in users: left as it is, please review it', v_name;
+      end if;
+    else
+      execute v_def;
+    end if;
+  end loop;
+end $$;
 
 -- 12. Seed row ---------------------------------------------------------------
 -- The ingestion driver's liveness row (the table allows exactly one row, id = 1).
@@ -3216,13 +3268,16 @@ values (1, 'epoch'::timestamptz)
 on conflict (id) do nothing;
 
 -- 13. Safety net: any table created later in `public` gets row-level security -
+-- A new Supabase project already has rls_auto_enable() and the ensure_rls event trigger (possibly owned by
+-- another role). Existing ones are left alone; they are created here only when missing.
 do $$
 begin
-  drop event trigger if exists ensure_rls;
-  create event trigger ensure_rls
-    on ddl_command_end
-    when tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
-    execute function public.rls_auto_enable();
+  if not exists (select 1 from pg_event_trigger where evtname = 'ensure_rls') then
+    create event trigger ensure_rls
+      on ddl_command_end
+      when tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+      execute function public.rls_auto_enable();
+  end if;
 exception when insufficient_privilege then
   raise warning 'ensure_rls NOT installed (needs superuser): every new table must declare its own row-level security.';
 end $$;

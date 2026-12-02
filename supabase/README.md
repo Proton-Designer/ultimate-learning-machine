@@ -8,19 +8,34 @@
 agent-job test -- scripts/test-schema.sh
 ```
 
-To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 23 mutations):
+To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 32 mutations):
 
 ```
 agent-job test -- scripts/test-schema-mutations.sh
 ```
 
-Needs Docker. It starts a new `supabase/postgres` container, applies the migration, runs `tests/ulm_schema.test.sql`, then (in a new session) `tests/function_coverage.test.sql`, which fails if any function in the schema was never executed, and removes the container. The test covers: row-level security on every table, nothing for the anonymous role, foreign-key shape, the full study loop (queue, review, completion), append-only review and verdict logs, card pausing after a lesson is adopted, the book-processing and agent-job functions, the private `books` bucket, the timer, account purge, and a two-user check that neither user can read or change the other's rows (tables, functions, search, storage).
+Needs Docker. It runs four times, each in a new `supabase/postgres` container that is removed afterwards:
+
+- **A. empty database:** applies the migration, runs `tests/ulm_schema.test.sql`, then (in a new session) `tests/function_coverage.test.sql`, which fails if any function in the schema was never executed.
+- **B. what a new Supabase project already has:** first creates, as another role, pgvector in the `extensions` schema, the platform's `rls_auto_enable()` and `ensure_rls`, a private `books` bucket with its own limits, a public `public-assets` bucket and two foreign functions in `public` (`tests/preexisting-objects.sql`). The migration must apply cleanly, leave every one of them exactly as it was (`tests/preexisting-objects.check.sql`), and still pass all tests.
+- **C. a migration that fails part-way:** an error is injected before the storage section and the file is run WITHOUT stopping at the first error (like pasting it into an SQL editor); nothing may be left behind (`tests/rollback.check.sql`).
+- **D. a public `books` bucket already exists:** the migration refuses and applies nothing. The test covers: row-level security on every table, nothing for the anonymous role, foreign-key shape, the full study loop (queue, review, completion), append-only review and verdict logs, card pausing after a lesson is adopted, the book-processing and agent-job functions, the private `books` bucket, the timer, account purge, and a two-user check that neither user can read or change the other's rows (tables, functions, search, storage).
 
 ## What is in it
 
 38 tables: books, book_sections, source_chunks, lessons, cards, sources, card_states, reviews, self_explanations, study_sessions, user_settings, user_stats, fsrs_user_parameters, ingestion_jobs, ingestion_job_stage_attempts, ingestion_driver_heartbeats, pending_storage_deletions, lesson_promotions, lesson_verdicts, reader_positions, reader_highlights, reader_sessions, ulm_weekly_recaps, ai_feedback_notes, agent_jobs, user_api_keys, user_ai_preferences, ai_usage_log, push_subscriptions, book_ready_notification_log, due_card_notification_log, profiles, and the connector tables mcp_access_tokens, mcp_audit_log, mcp_oauth_clients, mcp_oauth_codes, mcp_oauth_refresh_tokens, mcp_rate_limit_buckets.
 
 Also: the private `books` storage bucket and its per-user folder rules, the `ensure_rls` safety net, and the every-minute book-processing timer.
+
+## Applying it to a project that already has things in it
+
+The migration is meant for an empty project, and also copes with what a new Supabase project ships with:
+
+- Extensions use `create extension if not exists`; pgvector is found wherever it already lives (`public` or `extensions`): the vector type is written without a schema and `match_source_chunks` has `public, extensions, pg_temp` as its search path.
+- `rls_auto_enable()` and the `ensure_rls` event trigger are created only if missing; existing ones (whoever owns them) are not replaced, dropped or changed.
+- The `books` bucket is created only if missing; an existing one keeps its size limit and file types. If it is PUBLIC the migration stops and applies nothing. The four `books_own_folder_*` storage rules are created only if no rule of that name exists (a warning is printed if an existing one is not limited to signed-in users). The `public-assets` bucket is never touched.
+- The privilege step only touches functions this file created and owns, by name. Functions already in `public` (another app's, extension functions) are left as they are. A name this file is meant to open that does not exist is an error.
+- The whole file is one transaction: if anything fails, nothing is applied (tested, including when the failure is not the first error).
 
 ## Left out on purpose
 

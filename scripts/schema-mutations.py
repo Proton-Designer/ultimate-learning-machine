@@ -28,9 +28,20 @@ M = {
  'pending_path_other_folder_allowed': ("starts_with(storage_path, (user_id)::text || '/') AND ", ""),
  'pending_path_dotdot_allowed': (" AND (POSITION(('..'::text) IN (storage_path)) = 0)", ""),
  'purge_no_distinct': ("    select distinct b.file_path, p_user_id", "    select b.file_path, p_user_id"),
+ # --- names starting pre_ run on a database that already has a new Supabase project's objects (test-schema.sh phase B),
+ # rb_ run the part-way failure check (phase C), pub_ the public-bucket refusal (phase D); all others run on an empty database (phase A)
+ 'grant_list_typo': ("'start_session', 'submit_review'", "'start_sesion', 'submit_review'"),
+ 'pre_rls_auto_enable_replaced': ("if not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'rls_auto_enable') then", "if true then"),
+ 'pre_event_trigger_guard_removed': ("  if not exists (select 1 from pg_event_trigger where evtname = 'ensure_rls') then", "  if true then"),
+ 'pre_bucket_overwritten': ("on conflict (id) do nothing;", "on conflict (id) do update set file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;"),
+ 'pre_loop_closes_foreign_functions': [("      and pg_get_userbyid(p.proowner) = current_user\n      and p.proname = any (v_signed_in || v_server_only || v_internal)\n", "")],
+ 'pre_loop_ignores_names': ("      and p.proname = any (v_signed_in || v_server_only || v_internal)\n", ""),
+ 'pre_vector_in_public_only': ("embedding vector(384)", "embedding public.vector(384)"),
+ 'rb_no_transaction': ("begin;\n\n-- pgvector may already", "\n-- pgvector may already"),
+ 'pub_public_bucket_accepted': ("  if (select public from storage.buckets where id = 'books') then", "  if false then"),
  'purge_skips_verdicts': ("  alter table public.lesson_verdicts disable trigger lesson_verdicts_no_update;\n", ""),
  'reviews_not_append_only': ("CREATE TRIGGER reviews_no_update BEFORE UPDATE ON public.reviews FOR EACH ROW EXECUTE FUNCTION public.reject_review_mutation();", "-- (trigger removed)"),
- 'storage_policy_any_folder': ("using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text);\ncreate policy \"books_own_folder_insert\"", "using (bucket_id = 'books');\ncreate policy \"books_own_folder_insert\""),
+ 'storage_policy_any_folder': ("using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],\n    ['books_own_folder_insert'", "using (bucket_id = 'books')$p$],\n    ['books_own_folder_insert'"),
 }
 import sys
 if sys.argv[1] == 'list':
