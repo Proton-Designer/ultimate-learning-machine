@@ -9,7 +9,7 @@ MIG=supabase/migrations/20261202000100_key_check_limit.sql
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"; for c in $(docker ps -aq --filter "name=ulm-kcm-$$-"); do docker rm -f "$c" >/dev/null 2>&1; done' EXIT
 
-# name | text to find | replacement  (each text must be found exactly in the migration, or the run fails)
+# name | text to find | replacement, or (nothing) to delete the text  (each text must be found exactly in the migration, or the run fails)
 MUTATIONS=(
   "limit_one_too_high|v_max constant integer := 10;|v_max constant integer := 11;"
   "limit_one_too_low|v_max constant integer := 10;|v_max constant integer := 9;"
@@ -17,11 +17,11 @@ MUTATIONS=(
   "no_caller_check|  if v_uid is null then
     raise exception 'not authenticated' using errcode = '28000';
   end if;
-||"
+|(nothing)"
   "anon_may_call|grant execute on function public.consume_key_check() to authenticated;|grant execute on function public.consume_key_check() to authenticated, anon;"
   "table_left_open|revoke all on public.key_check_attempts from anon, authenticated;|create policy open_all on public.key_check_attempts for all to authenticated using (true) with check (true);"
   "old_rows_kept|  delete from public.key_check_attempts where user_id = v_uid and attempted_at < now() - interval '1 day';
-||"
+|(nothing)"
   "counts_everyone|  select count(*), min(attempted_at) into v_used, v_oldest
     from public.key_check_attempts
    where user_id = v_uid and|  select count(*), min(attempted_at) into v_used, v_oldest
@@ -34,6 +34,7 @@ i=0
 for m in "${MUTATIONS[@]}"; do
   i=$((i + 1))
   name="${m%%|*}"; rest="${m#*|}"; find="${rest%%|*}"; repl="${rest#*|}"
+  [ "$repl" = "(nothing)" ] && repl=""
   python3 - "$MIG" "$WORK/$name.sql" "$find" "$repl" <<'PY' || { echo "MUTATION $name: PATTERN NOT FOUND"; bad=$((bad + 1)); continue; }
 import sys
 src = open(sys.argv[1]).read()
