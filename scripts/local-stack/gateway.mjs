@@ -11,8 +11,9 @@
 //   /mail, /mail.json -> every email the auth service "sent" (an SMTP sink on the SMTP port), with its links, so a person can click them
 //   /_app/*         -> the app itself (so the database timer can reach it while the app listens on 127.0.0.1 only)
 //   /__health       -> "ok"
-// Everything listens on 127.0.0.1 (the SMTP sink and the templates on all interfaces, because the auth container reaches them through
-// host.docker.internal). Nothing here reaches the internet.
+// Everything listens on 127.0.0.1 ONLY (the gateway, the mail page and the SMTP sink): nobody else on the network can reach the mail page or the
+// app. The containers still get here through host.docker.internal, which Docker Desktop forwards to this machine's loopback; start.sh checks that
+// from inside a container and refuses to start if it does not hold. Nothing here reaches the internet.
 import http from "node:http";
 import net from "node:net";
 import { createHash } from "node:crypto";
@@ -259,7 +260,7 @@ const server = http.createServer(async (req, res) => {
     return send(res, 502, { message: err instanceof Error ? err.message : String(err) });
   }
 });
-server.listen(GW_PORT, "0.0.0.0", () => console.log(`gateway: listening on ${GW_PORT} (app ${APP_URL || "unset"})`));
+server.listen(GW_PORT, "127.0.0.1", () => console.log(`gateway: listening on ${GW_PORT} (app ${APP_URL || "unset"})`));
 
 // ---------------------------------------------------------------------------------------------------------------- the SMTP sink
 function decodeQuotedPrintable(text) {
@@ -322,6 +323,6 @@ const smtp = net.createServer((socket) => {
   });
   socket.on("error", () => {});
 });
-smtp.listen(SMTP_PORT, "0.0.0.0", () => console.log(`gateway: mail sink on ${SMTP_PORT}`));
+smtp.listen(SMTP_PORT, "127.0.0.1", () => console.log(`gateway: mail sink on ${SMTP_PORT}`));
 
 for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => process.exit(0));
