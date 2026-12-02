@@ -6,6 +6,7 @@ import { getOAuthClient, mintAuthorizationCode, parseScopeParam } from "@/lib/mc
 import { renderConsentPage, renderErrorPage, renderLoginRequiredPage } from "@/lib/mcp/authorize-page";
 import type { McpScope } from "@/lib/mcp/tokens";
 import { publicOrigin } from "@/lib/mcp/public-origin";
+import { BODY_LIMIT_AUTHORIZE, NO_STORE, readLimitedText } from "@/lib/mcp/http-safety";
 import { connectorEnabled, connectorOffResponse } from "@/lib/mcp/enabled";
 import { authorizeReturnPath, isAllowedResource, isSameOriginRequest } from "@/lib/mcp/authorize-guards";
 import { noteAuthFailure, tooManyAuthFailuresResponse } from "@/lib/mcp/auth-failure-limit";
@@ -52,12 +53,12 @@ interface ResolvedAuthorize {
   state: string | null;
   resource: string | null;
   scopes: McpScope[];
+  accountEmail: string | null;
 }
 
 type ResolveResult =
   | { stage: "client_error"; message: string }
   | { stage: "needs_login" }
-  | { stage: "redirect_error"; redirectUri: string; state: string | null; error: string; description: string }
   | { stage: "ready"; resolved: ResolvedAuthorize };
 
 /**
@@ -93,25 +94,19 @@ async function resolveAuthorizeRequest(params: URLSearchParams, origins: string[
   // From here on, redirectUriParam is a value this client registered for
   // itself — safe to redirect errors to, per RFC 6749 sec 4.1.2.1.
   if (responseType !== "code") {
-    return { stage: "redirect_error", redirectUri: redirectUriParam, state, error: "unsupported_response_type", description: "Only response_type=code is supported." };
+    return { stage: "client_error", message: "Only response_type=code is supported." };
   }
   if (codeChallengeMethod !== "S256" || !codeChallenge) {
-    return { stage: "redirect_error", redirectUri: redirectUriParam, state, error: "invalid_request", description: "PKCE with code_challenge_method=S256 is required." };
+    return { stage: "client_error", message: "PKCE with code_challenge_method=S256 is required." };
   }
   const parsedScopes = parseScopeParam(scopeParam);
   if (parsedScopes === null) {
-    return { stage: "redirect_error", redirectUri: redirectUriParam, state, error: "invalid_scope", description: `Unknown scope in "${scopeParam}".` };
+    return { stage: "client_error", message: "The app asked for a permission ULM does not have." };
   }
   // P4-13: omitted scope = read only. Write access has to be asked for explicitly.
   const scopes: McpScope[] = parsedScopes.length > 0 ? parsedScopes : ["read"];
   if (!isAllowedResource(resource, origins)) {
-    return {
-      stage: "redirect_error",
-      redirectUri: redirectUriParam,
-      state,
-      error: "invalid_target",
-      description: "The requested resource is not this server's MCP endpoint (/api/mcp).",
-    };
+    return { stage: "client_error", message: "The requested resource is not this server's connector address." };
   }
 
   const user = await getAuthedUser();
@@ -128,6 +123,7 @@ async function resolveAuthorizeRequest(params: URLSearchParams, origins: string[
       state,
       resource,
       scopes,
+      accountEmail: user.email ?? null,
     },
   };
 }
@@ -142,11 +138,18 @@ function redirectWithError(redirectUri: string, state: string | null, error: str
   url.searchParams.set("error", error);
   url.searchParams.set("error_description", description);
   if (state) url.searchParams.set("state", state);
-  return NextResponse.redirect(url.toString(), 302);
+  return noStoreRedirect(url);
+}
+
+/** A redirect that is never cached (it can carry a code). */
+function noStoreRedirect(url: URL): Response {
+  const response = NextResponse.redirect(url.toString(), 302);
+  for (const [k, v] of Object.entries(NO_STORE)) response.headers.set(k, v);
+  return response;
 }
 
 function html(body: string, status = 200): Response {
-  return new NextResponse(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
+  return new NextResponse(body, { status, headers: { "content-type": "text/html; charset=utf-8", ...NO_STORE } });
 }
 
 /**
@@ -169,8 +172,6 @@ export async function GET(request: Request) {
   switch (result.stage) {
     case "client_error":
       return clientErrorResponse(request, result.message);
-    case "redirect_error":
-      return redirectWithError(result.redirectUri, result.state, result.error, result.description);
     case "needs_login":
       return html(renderLoginRequiredPage(loginUrlFor(searchParams)));
     case "ready": {
@@ -191,6 +192,7 @@ export async function GET(request: Request) {
           clientId: r.clientId,
           redirectUri: r.redirectUri,
           scopes: r.scopes,
+          accountEmail: r.accountEmail,
           hiddenFields,
           formAction: "/api/mcp/oauth/authorize",
         })
@@ -208,24 +210,17 @@ export async function POST(request: Request) {
     return html(renderErrorPage("This request didn't come from the ULM consent screen. Start the connection again from your app."), 403);
   }
 
-  let form: FormData;
-  try {
-    form = await request.formData();
-  } catch {
-    return html(renderErrorPage("That request could not be read. Start the connection again from your app."), 400);
-  }
-  const params = new URLSearchParams();
-  for (const [key, value] of form.entries()) {
-    if (typeof value === "string") params.set(key, value);
-  }
+  // The body is cut off at a limit BEFORE it is parsed (a consent form is a handful of short fields).
+  const text = await readLimitedText(request, BODY_LIMIT_AUTHORIZE);
+  if (text === null) return html(renderErrorPage("That request is too large. Start the connection again from your app."), 413);
+  const params = new URLSearchParams(text);
+  const form = params;
 
   const result = await resolveAuthorizeRequest(params, origins);
 
   switch (result.stage) {
     case "client_error":
       return clientErrorResponse(request, result.message);
-    case "redirect_error":
-      return redirectWithError(result.redirectUri, result.state, result.error, result.description);
     case "needs_login":
       // The session that rendered the GET consent page has gone away
       // between then and now (e.g. it expired mid-decision) — never mint a
@@ -262,7 +257,7 @@ export async function POST(request: Request) {
       const url = new URL(r.redirectUri);
       url.searchParams.set("code", mintResult.code);
       if (r.state) url.searchParams.set("state", r.state);
-      return NextResponse.redirect(url.toString(), 302);
+      return noStoreRedirect(url);
     }
   }
 }

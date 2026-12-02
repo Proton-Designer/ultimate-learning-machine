@@ -142,14 +142,47 @@ describe("POST /api/mcp/oauth/token", () => {
     const FOUND = { accessTokenId: "tok-old", userId: "user-1", clientId: "cid" };
 
     it("rejects a missing refresh_token", async () => {
-      const response = await POST(formRequest({ grant_type: "refresh_token" }));
+      const response = await POST(formRequest({ grant_type: "refresh_token", client_id: "cid" }));
       expect(response.status).toBe(400);
+      expect(runRefreshGrant).not.toHaveBeenCalled();
+    });
+
+    it("a refresh without client_id is refused (invalid_request), and the token is not looked up or spent", async () => {
+      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt" }));
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe("invalid_request");
+      expect(findAccessTokenForRefreshToken).not.toHaveBeenCalled();
+      expect(runRefreshGrant).not.toHaveBeenCalled();
+    });
+
+    it("a refresh by ANOTHER client is refused (invalid_grant) without spending the token", async () => {
+      findAccessTokenForRefreshToken.mockResolvedValueOnce(FOUND);
+      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt", client_id: "someone-else" }));
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe("invalid_grant");
+      expect(runRefreshGrant).not.toHaveBeenCalled();
+    });
+
+    it.each(["cid ", "CID", "ci", "cidx", ""])("the client must match exactly: %j is refused", async (wrong) => {
+      findAccessTokenForRefreshToken.mockResolvedValueOnce(FOUND);
+      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt", client_id: wrong }));
+      expect(response.status).toBe(400);
+      expect(runRefreshGrant).not.toHaveBeenCalled();
+    });
+
+    it("a person who was deleted or banned gets no new token from a refresh, and the token is not spent", async () => {
+      findAccessTokenForRefreshToken.mockResolvedValueOnce(FOUND);
+      isUserActive.mockResolvedValueOnce(false);
+      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt", client_id: "cid" }));
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe("invalid_grant");
+      expect(isUserActive).toHaveBeenCalledWith("service-client-marker", "user-1");
       expect(runRefreshGrant).not.toHaveBeenCalled();
     });
 
     it("an unknown refresh token is invalid_grant, and the grant never runs", async () => {
       findAccessTokenForRefreshToken.mockResolvedValueOnce(null);
-      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt" }));
+      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt", client_id: "cid" }));
       expect(response.status).toBe(400);
       expect((await response.json()).error).toBe("invalid_grant");
       expect(runRefreshGrant).not.toHaveBeenCalled();
@@ -160,7 +193,7 @@ describe("POST /api/mcp/oauth/token", () => {
       getOAuthClient.mockResolvedValueOnce({ client_id: "cid", client_name: "Claude", redirect_uris: [], created_at: "x" });
       runRefreshGrant.mockResolvedValueOnce({ outcome: "ok", accessToken: "ulm_pat_new", refreshToken: "ulm_oauthrefresh_new", accessTokenId: "tok-new", scopes: ["read"] });
 
-      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt-live" }));
+      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt-live", client_id: "cid" }));
 
       expect(getOAuthClient).toHaveBeenCalledWith("service-client-marker", "cid");
       const [client, raw, params] = runRefreshGrant.mock.calls[0] as [string, string, { label: string; expiresAt: string }];
@@ -183,7 +216,7 @@ describe("POST /api/mcp/oauth/token", () => {
     ] as const)("outcome %s -> 400 invalid_grant, no tokens in the response", async (outcome, message) => {
       findAccessTokenForRefreshToken.mockResolvedValueOnce(FOUND);
       runRefreshGrant.mockResolvedValueOnce({ outcome });
-      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt" }));
+      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt", client_id: "cid" }));
       expect(response.status).toBe(400);
       const body = await response.json();
       expect(body.error).toBe("invalid_grant");
@@ -194,7 +227,7 @@ describe("POST /api/mcp/oauth/token", () => {
     it("outcome error -> 500 with a GENERIC description (never DB text)", async () => {
       findAccessTokenForRefreshToken.mockResolvedValueOnce(FOUND);
       runRefreshGrant.mockResolvedValueOnce({ outcome: "error" });
-      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt" }));
+      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt", client_id: "cid" }));
       expect(response.status).toBe(500);
       const body = await response.json();
       expect(body.error).toBe("server_error");
@@ -204,7 +237,7 @@ describe("POST /api/mcp/oauth/token", () => {
     it("outcome cap -> 500 with the clear 'revoke a connection' message", async () => {
       findAccessTokenForRefreshToken.mockResolvedValueOnce(FOUND);
       runRefreshGrant.mockResolvedValueOnce({ outcome: "cap" });
-      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt" }));
+      const response = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt", client_id: "cid" }));
       expect(response.status).toBe(500);
       expect((await response.json()).error_description).toMatch(/Revoke one in ULM Settings/);
     });
@@ -212,9 +245,55 @@ describe("POST /api/mcp/oauth/token", () => {
     it("never mints tokens itself on the refresh path (createAccessToken/mintRefreshToken are the authorization_code path only)", async () => {
       findAccessTokenForRefreshToken.mockResolvedValueOnce(FOUND);
       runRefreshGrant.mockResolvedValueOnce({ outcome: "ok", accessToken: "a", refreshToken: "r", accessTokenId: "t", scopes: ["read"] });
-      await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt" }));
+      await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt", client_id: "cid" }));
       expect(createAccessToken).not.toHaveBeenCalled();
       expect(mintRefreshToken).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("answers are never cached, and the body is limited", () => {
+  const GOOD_REFRESH = { accessTokenId: "tok-old", userId: "user-1", clientId: "cid" };
+
+  it("a token answer carries Cache-Control: no-store (and Pragma: no-cache)", async () => {
+    findAccessTokenForRefreshToken.mockResolvedValueOnce(GOOD_REFRESH);
+    runRefreshGrant.mockResolvedValueOnce({ outcome: "ok", accessToken: "a", refreshToken: "r", accessTokenId: "t", scopes: ["read"] });
+    const ok = await POST(formRequest({ grant_type: "refresh_token", refresh_token: "rt", client_id: "cid" }));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("cache-control")).toBe("no-store");
+    expect(ok.headers.get("pragma")).toBe("no-cache");
+  });
+
+  it("a code exchange answer carries no-store", async () => {
+    consumeAuthorizationCode.mockResolvedValueOnce({ ok: true, userId: "user-1", scopes: ["read"], resource: null });
+    createAccessToken.mockResolvedValueOnce({ ok: true, token: "t", status: { id: "tok-1", scopes: ["read"] } });
+    mintRefreshToken.mockResolvedValueOnce({ ok: true, refreshToken: "r" });
+    const ok = await POST(formRequest({ grant_type: "authorization_code", code: "c", redirect_uri: "https://a.example.com/cb", client_id: "cid", code_verifier: "v" }));
+    expect(ok.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it.each([
+    ["an unsupported grant", { grant_type: "password" }],
+    ["a missing field", { grant_type: "authorization_code" }],
+    ["an unknown refresh token", { grant_type: "refresh_token", refresh_token: "x", client_id: "cid" }],
+  ])("an error answer (%s) carries no-store too", async (_n, fields) => {
+    findAccessTokenForRefreshToken.mockResolvedValue(null);
+    const res = await POST(formRequest(fields));
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("a body over the limit is refused with 413 before it is parsed, and nothing runs", async () => {
+    const big = new Request("https://ulm.example.com/api/mcp/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token&refresh_token=" + "x".repeat(20_000) });
+    const res = await POST(big);
+    expect(res.status).toBe(413);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(runRefreshGrant).not.toHaveBeenCalled();
+    expect(consumeAuthorizationCode).not.toHaveBeenCalled();
+  });
+
+  it("a JSON body over the limit is refused too", async () => {
+    const big = new Request("https://ulm.example.com/api/mcp/oauth/token", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ grant_type: "refresh_token", refresh_token: "x".repeat(20_000) }) });
+    expect((await POST(big)).status).toBe(413);
   });
 });

@@ -83,20 +83,20 @@ describe("GET /api/mcp/oauth/authorize", () => {
     expect(response.status).toBe(200);
   });
 
-  it.each([{ code_challenge_method: "plain" }, { code_challenge_method: "s256" }, { code_challenge_method: "" }])("PKCE with S256 is required: %j is sent back as an error, no consent page", async (override) => {
+  it.each([{ code_challenge_method: "plain" }, { code_challenge_method: "s256" }, { code_challenge_method: "" }])("PKCE with S256 is required: %j is an error page, no consent page, no redirect", async (override) => {
     getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
     const response = await GET(new Request(authorizeUrl(override)));
-    expect(response.status).toBe(302);
-    expect(new URL(response.headers.get("location")!).searchParams.get("error")).toBe("invalid_request");
+    expect(response.status).toBe(400);
+    expect(response.headers.get("location")).toBeNull();
   });
 
-  it("PKCE is required: a request with no code_challenge is sent back as an error", async () => {
+  it("PKCE is required: a request with no code_challenge is an error page, not a redirect", async () => {
     getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
     const url = new URL(authorizeUrl());
     url.searchParams.delete("code_challenge");
     const response = await GET(new Request(url.toString()));
-    expect(response.status).toBe(302);
-    expect(new URL(response.headers.get("location")!).searchParams.get("error")).toBe("invalid_request");
+    expect(response.status).toBe(400);
+    expect(response.headers.get("location")).toBeNull();
   });
 
   it("the consent page shows the REAL redirect host from the registration, not the name the app gave itself", async () => {
@@ -124,13 +124,20 @@ describe("GET /api/mcp/oauth/authorize", () => {
     expect(body).not.toContain("evil.example.com");
   });
 
-  it("redirects with an error once redirect_uri IS validated safe, for a downstream protocol violation", async () => {
-    const response = await GET(new Request(authorizeUrl({ code_challenge_method: "plain" })));
-    expect(response.status).toBe(302);
-    const location = new URL(response.headers.get("location")!);
-    expect(location.origin + location.pathname).toBe("https://claude.ai/api/mcp/auth_callback");
-    expect(location.searchParams.get("error")).toBe("invalid_request");
-    expect(location.searchParams.get("state")).toBe("xyz");
+  it.each([
+    ["PKCE method plain", { code_challenge_method: "plain" }],
+    ["response_type token", { response_type: "token" }],
+    ["an unknown scope", { scope: "read admin" }],
+    ["a foreign resource", { resource: "https://evil.example.com/api/mcp" }],
+  ])("%s: the error is an error PAGE, never a redirect to the registered address (no open redirect, signed in or not)", async (_n, override) => {
+    for (const user of [null, { id: "user-1", email: "a@b.com" }]) {
+      getAuthedUser.mockResolvedValue(user);
+      const response = await GET(new Request(authorizeUrl(override)));
+      expect(response.status).toBe(400);
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("content-type")).toContain("text/html");
+      expect(await response.text()).not.toContain("claude.ai");
+    }
   });
 
   it("shows a login-required page when there is no session, never auto-approving", async () => {
@@ -284,12 +291,12 @@ describe("P4-13 authorize hardening", () => {
     expect(mintAuthorizationCode).toHaveBeenCalledWith("user-client-marker", expect.objectContaining({ scopes: ["read", "write"] }));
   });
 
-  it("a resource that is not this server's /api/mcp is refused with invalid_target (redirect)", async () => {
+  it("a resource that is not this server's /api/mcp is refused with an error page", async () => {
     getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
     for (const bad of ["https://evil.example.com/api/mcp", "https://ulm.example.com/api/other", "https://ulm.example.com/api/mcp?x=1", "not a url"]) {
       const response = await GET(new Request(authorizeUrl({ resource: bad })));
-      expect(response.status, bad).toBe(302);
-      expect(new URL(response.headers.get("location")!).searchParams.get("error"), bad).toBe("invalid_target");
+      expect(response.status, bad).toBe(400);
+      expect(response.headers.get("location"), bad).toBeNull();
     }
     expect(mintAuthorizationCode).not.toHaveBeenCalled();
   });
@@ -347,5 +354,58 @@ describe("P4-13 authorize hardening", () => {
     const response = await post(fields, { referer: "https://ulm.example.com/api/mcp/oauth/authorize?client_id=x" });
     expect(response.status).toBe(302);
     expect(mintAuthorizationCode).toHaveBeenCalled();
+  });
+});
+
+describe("authorize: never cached, limited, and honest about who and what", () => {
+  const fieldsFor = (decision: string) => ({ client_id: "ulm_client_abc", redirect_uri: "https://claude.ai/api/mcp/auth_callback", response_type: "code", code_challenge: "a-real-challenge-value", code_challenge_method: "S256", scope: "read", state: "xyz", decision });
+  const postForm = (fields: Record<string, string>, extra: Record<string, string> = {}) =>
+    new Request("https://ulm.example.com/api/mcp/oauth/authorize", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://ulm.example.com", ...extra }, body: new URLSearchParams(fields).toString() });
+
+  it("every page and redirect carries Cache-Control: no-store: the consent page, the login page, error pages, the code redirect, the deny redirect", async () => {
+    getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
+    mintAuthorizationCode.mockResolvedValue({ ok: true, code: "the-code" });
+    const responses = [
+      await GET(new Request(authorizeUrl())),
+      await GET(new Request(authorizeUrl({ client_id: "" }))),
+      await GET(new Request(authorizeUrl({ code_challenge_method: "plain" }))),
+      await POST(postForm(fieldsFor("allow"))),
+      await POST(postForm(fieldsFor("deny"))),
+      await POST(postForm(fieldsFor("allow"), { origin: "https://evil.example.com" })),
+    ];
+    getAuthedUser.mockResolvedValue(null);
+    responses.push(await GET(new Request(authorizeUrl())));
+    for (const r of responses) {
+      expect(r.headers.get("cache-control")).toBe("no-store");
+      expect(r.headers.get("pragma")).toBe("no-cache");
+    }
+    expect(responses[3].headers.get("location")).toContain("code=the-code");
+  });
+
+  it("the consent page names the signed-in account and each permission in plain words", async () => {
+    getAuthedUser.mockResolvedValue({ id: "user-1", email: "me@example.com" });
+    const page = await (await GET(new Request(authorizeUrl({ scope: "read write jobs" })))).text();
+    expect(page).toContain("<strong>me@example.com</strong>");
+    expect(page).toContain("See your books, lessons, cards and reviews");
+    expect(page).toContain("Change them");
+    expect(page).toContain("Do AI work on your books");
+    expect(page).toContain('name="viewport"');
+  });
+
+  it("a consent POST over the size limit is refused (413) before it is parsed", async () => {
+    getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
+    const big = new Request("https://ulm.example.com/api/mcp/oauth/authorize", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://ulm.example.com" }, body: "decision=allow&state=" + "x".repeat(40_000) });
+    const res = await POST(big);
+    expect(res.status).toBe(413);
+    expect(mintAuthorizationCode).not.toHaveBeenCalled();
+  });
+
+  it("a consent POST is only an Allow when it is exactly Allow, and Deny redirects to the registered address only after a click", async () => {
+    getAuthedUser.mockResolvedValue({ id: "user-1", email: "a@b.com" });
+    const deny = await POST(postForm(fieldsFor("deny")));
+    expect(deny.status).toBe(302);
+    expect(new URL(deny.headers.get("location")!).searchParams.get("error")).toBe("access_denied");
+    expect((await POST(postForm(fieldsFor("ALLOW")))).status).toBe(400);
+    expect(mintAuthorizationCode).not.toHaveBeenCalled();
   });
 });

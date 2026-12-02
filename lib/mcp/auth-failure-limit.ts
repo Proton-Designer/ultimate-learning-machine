@@ -68,7 +68,7 @@ export function tooManyAuthFailuresResponse(retryAfterSeconds: number): Response
       error: "rate_limited",
       error_description: `Too many failed authentication attempts from this network. Retry after ${retryAfterSeconds}s.`,
     }),
-    { status: 429, headers: { "content-type": "application/json", "retry-after": String(retryAfterSeconds) } },
+    { status: 429, headers: { "content-type": "application/json", "cache-control": "no-store", pragma: "no-cache", "retry-after": String(retryAfterSeconds) } },
   );
 }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
+import { BODY_LIMIT_REGISTER, NO_STORE, readLimitedText } from "@/lib/mcp/http-safety";
 import { connectorEnabled, connectorOffResponse } from "@/lib/mcp/enabled";
 import { clientIpFromHeaders, hashRegistrationIp, registerOAuthClient } from "@/lib/mcp/oauth";
 
@@ -20,23 +21,27 @@ import { clientIpFromHeaders, hashRegistrationIp, registerOAuthClient } from "@/
 export async function POST(request: Request) {
   if (!connectorEnabled()) return connectorOffResponse();
   let body: unknown;
+  const text = await readLimitedText(request, BODY_LIMIT_REGISTER);
+  if (text === null) {
+    return NextResponse.json({ error: "invalid_client_metadata", error_description: "Request body is too large." }, { status: 413, headers: NO_STORE });
+  }
   try {
-    body = await request.json();
+    body = JSON.parse(text);
   } catch {
-    return NextResponse.json({ error: "invalid_client_metadata", error_description: "Request body must be JSON." }, { status: 400 });
+    return NextResponse.json({ error: "invalid_client_metadata", error_description: "Request body must be JSON." }, { status: 400 , headers: NO_STORE });
   }
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return NextResponse.json({ error: "invalid_client_metadata", error_description: "Request body must be a JSON object." }, { status: 400 });
+    return NextResponse.json({ error: "invalid_client_metadata", error_description: "Request body must be a JSON object." }, { status: 400 , headers: NO_STORE });
   }
 
   const supabase = createServiceRoleClient();
   // P4-13: limited per client IP per hour (keyed hash only; see hashRegistrationIp).
   const result = await registerOAuthClient(supabase, body as Record<string, unknown>, {
-    ipHash: hashRegistrationIp(clientIpFromHeaders(request.headers)),
+    ipHash: hashRegistrationIp(clientIpFromHeaders(request.headers) ?? "unknown"),
   });
 
   if (!result.ok) {
-    return NextResponse.json({ error: result.error, error_description: result.message }, { status: result.status });
+    return NextResponse.json({ error: result.error, error_description: result.message }, { status: result.status , headers: NO_STORE });
   }
-  return NextResponse.json(result.client, { status: 201 });
+  return NextResponse.json(result.client, { status: 201 , headers: NO_STORE });
 }

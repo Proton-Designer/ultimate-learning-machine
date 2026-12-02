@@ -51,7 +51,7 @@ const PAGE_STYLE = `
 `;
 
 function page(title: string, body: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${PAGE_STYLE}</style></head><body><div class="card">${body}</div></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><style>${PAGE_STYLE}</style></head><body><div class="card">${body}</div></body></html>`;
 }
 
 export function renderLoginRequiredPage(loginUrl: string): string {
@@ -67,8 +67,17 @@ export function renderErrorPage(message: string): string {
   return page("Can't authorize — ULM", `<h1>Can't complete this request</h1><p class="sub">${escapeHtml(message)}</p>`);
 }
 
+/** What each permission lets the app do, in plain words. Shown on the consent screen next to the permission name. */
+export const SCOPE_PLAIN_WORDS: Record<string, string> = {
+  read: "See your books, lessons, cards and reviews",
+  write: "Change them: add and edit what you have, and answer cards",
+  jobs: "Do AI work on your books: pick up the work ULM queues for an agent and send the result back. Nothing else",
+};
+
 export interface ConsentPageParams {
   clientName: string | null;
+  /** The signed-in account that is giving access (its email), shown so the person knows WHOSE books these are. */
+  accountEmail?: string | null;
   clientId: string;
   redirectUri: string;
   scopes: string[];
@@ -98,7 +107,8 @@ export function renderConsentPage(params: ConsentPageParams): string {
        <div class="client-detail">Will send you to: <strong>${escapeHtml(redirectHost)}</strong></div>
        <div class="client-detail">Client ID: ${escapeHtml(params.clientId)}</div>
      </div>
-     <div class="scopes">Requesting: ${params.scopes.map(escapeHtml).join(", ")}</div>
+     <div class="client-detail">Signing in as: <strong>${escapeHtml(params.accountEmail ?? "your account")}</strong></div>
+     <div class="scopes">This app will be able to:<ul>${params.scopes.map((sc) => `<li><strong>${escapeHtml(sc)}</strong>: ${escapeHtml(SCOPE_PLAIN_WORDS[sc] ?? "An unknown permission")}</li>`).join("")}</ul></div>
      <form method="POST">
        ${hidden}
        <div class="actions">
