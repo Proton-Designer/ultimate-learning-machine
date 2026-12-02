@@ -8,7 +8,7 @@
 agent-job test -- scripts/test-schema.sh
 ```
 
-To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 63 mutations):
+To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 66 mutations):
 
 ```
 agent-job test -- scripts/test-schema-mutations.sh
@@ -64,6 +64,8 @@ School (classes, class_assessments, questions, `submit_question_review`, questio
 - Every policy is limited to `authenticated`. Signed-in users cannot TRUNCATE. Future tables and functions in `public` start closed.
 - `book_is_deleted` answers a signed-in caller only about their own books (it used to answer for any book id); the server, with no caller, can still ask about any.
 - Every function that runs with extra rights pins its search path (`public, pg_temp`, or empty).
+- `purge_user_data` is SERVER-ONLY (granted to `service_role`, not to signed-in people): the app deletes an account only after it has checked the current password and a typed confirmation, and a signed-in session (a stolen cookie, an unlocked laptop) must not be able to skip that by calling the function itself. The function still refuses, as a second wall, any id other than the caller's own when a caller is on the request.
+- `match_source_chunks` leaves out the chunks of a hidden (deleted) book (it is SECURITY DEFINER, so the row rule on `books` does not reach it); restoring the book brings them back.
 - `purge_user_data` also lifts the verdict log's lock while it deletes an account (it only lifted the review log's before, so deleting an account with a verdict failed).
 - `pending_storage_deletions` has NO foreign key to `auth.users` on purpose: the clean-up list must outlive the account it came from (a cascade deleted the rows `purge_user_data` had just written, leaving the files in storage). The column stays NOT NULL and the table keeps row-level security.
 - Three tables have row-level security and no policy on purpose (server only): `ingestion_driver_heartbeats`, `mcp_oauth_clients`, `mcp_rate_limit_buckets`.
