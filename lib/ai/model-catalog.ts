@@ -1,6 +1,6 @@
 /**
  * Multi-provider AI catalog. Every model ID and price below was fetched from that
- * provider's own official docs, never carried over from
+ * provider's own official docs on 2026-09-14, never carried over from
  * training-time memory (a model string from memory goes stale within months, and a wrong one is a 400
  * for every user who picks it). Source URL and fetch date are recorded
  * next to every entry so staleness is auditable later, same discipline

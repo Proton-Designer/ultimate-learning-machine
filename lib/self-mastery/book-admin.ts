@@ -36,12 +36,20 @@ function parseAuthor(value: unknown): string | null {
   return author ? author.slice(0, MAX_AUTHOR_CHARS) : null;
 }
 
+/** The text of any thrown value: an Error's message, a database error's message, or its JSON. Used only for the server log. */
+function describeError(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === "object" && typeof (err as { message?: unknown }).message === "string") return (err as { message: string }).message;
+  try { return JSON.stringify(err) ?? String(err); } catch { return String(err); }
+}
+
 async function guard<T>(fn: () => Promise<T | BookAdminFailure>): Promise<T | BookAdminFailure> {
   try {
     return await fn();
   } catch (err) {
     if (err instanceof InputError) return { ok: false, message: err.message };
-    console.error("[book-admin]", err instanceof Error ? err.message : err);
+    // A database error from the client is a plain object ({ message, code, ... }), not an Error: log its message, never an empty {}.
+    console.error("[book-admin]", describeError(err));
     return { ok: false, message: GENERIC };
   }
 }

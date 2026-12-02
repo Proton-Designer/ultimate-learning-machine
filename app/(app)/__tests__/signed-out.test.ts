@@ -1,0 +1,168 @@
+// A signed-out visitor: every private page and every server action refuses, and touches nothing.
+//
+// The app's own pages, actions and readers run for real. Only the cookie-bound client factory is replaced by a fake
+// client for a visitor with no session: it reports "no session" and RECORDS every database or storage call (and throws
+// on it), so a function that reads or writes anything before checking who is asking fails here. No Docker needed.
+// (Written from Engineer 2's independent check of card 8a, which first found four guard gaps; this keeps them closed.)
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const calls: string[] = [];
+
+function signedOutClient() {
+  const touch = (what: string) => () => {
+    calls.push(what);
+    throw new Error(`signed-out visitor touched the database: ${what}`);
+  };
+  return {
+    auth: {
+      // what the real session read returns when there is no verified token
+      getClaims: async () => ({ data: null, error: { message: "no session" } }),
+      getUser: async () => ({ data: { user: null }, error: { message: "no session" } }),
+      getSession: async () => ({ data: { session: null }, error: null }),
+    },
+    from: (table: string) => touch(`from:${table}`)(),
+    rpc: (fn: string) => touch(`rpc:${fn}`)(),
+    storage: { from: (bucket: string) => touch(`storage:${bucket}`)() },
+  };
+}
+
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => signedOutClient() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`NEXT_REDIRECT ${to}`);
+  },
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+}));
+vi.mock("next/headers", () => ({ cookies: async () => ({ getAll: () => [], set: () => {} }), headers: async () => new Headers() }));
+
+beforeEach(() => {
+  calls.length = 0;
+});
+
+const ID = "a1000000-0000-0000-0000-000000000001";
+const OTHER_ID = "aaaaaaaa-0000-0000-0000-00000000000a";
+
+/** Sign-in, sign-up, password-reset request and sign-out are meant to work for a visitor without a session. */
+const OPEN_ACTIONS = new Set(["signIn", "signUp", "requestPasswordReset", "signOut"]);
+
+/** Plausible arguments for each action; the function must refuse before looking at them. */
+function argsFor(name: string): unknown[] {
+  switch (name) {
+    case "renameBook":
+      return [ID, { title: "x" }];
+    case "deleteBook":
+    case "cancelBookUpload":
+    case "retryBookIngestion":
+    case "cancelAgentBookWork":
+    case "fetchSourceChunkText":
+    case "revealCardAnswer":
+    case "revealLessonContext":
+    case "fetchCurrentCardState":
+    case "finishSession":
+      return [ID];
+    case "prepareBookUpload":
+      return ["t", "", "standard", 100, "a.pdf"];
+    case "finalizeBookUpload":
+      return [ID, `${OTHER_ID}/${ID}.pdf`];
+    case "gradeCard":
+      return [{ cardId: ID, sessionId: ID, rating: 3, elapsedMs: 1, answeredText: "", confidence: null }];
+    case "logSelfExplanation":
+      return [{ lessonId: ID, sessionId: ID, prompt: "p", response: "r" }];
+    case "updatePassword": {
+      const form = new FormData();
+      form.set("password", "longenoughpassword");
+      form.set("confirmPassword", "longenoughpassword");
+      return [{}, form];
+    }
+    default:
+      return [];
+  }
+}
+
+/** Every file under app/ whose first statement is the "use server" directive. */
+function findServerActionFiles(dir = path.join(process.cwd(), "app")): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) {
+      if (entry !== "__tests__" && entry !== "node_modules") found.push(...findServerActionFiles(full));
+    } else if (/\.(ts|tsx)$/.test(entry)) {
+      const text = readFileSync(full, "utf8").replace(/^(\s*(\/\/[^\n]*\n|\/\*[\s\S]*?\*\/))*\s*/, "");
+      if (/^["']use server["']/.test(text)) found.push(path.relative(process.cwd(), full).split(path.sep).join("/"));
+    }
+  }
+  return found.sort();
+}
+
+describe("signed out: every private page and server action refuses and touches nothing", () => {
+  it("every exported server action throws or redirects, and makes no database call", async () => {
+    const mods: Record<string, () => Promise<Record<string, unknown>>> = {
+      "app/(app)/actions.ts": () => import("@/app/(app)/actions"),
+      "app/(app)/library/book-actions.ts": () => import("@/app/(app)/library/book-actions"),
+      "app/(app)/personal/self-mastery-actions.ts": () => import("@/app/(app)/personal/self-mastery-actions"),
+      "app/(app)/personal/self-mastery-session-actions.ts": () => import("@/app/(app)/personal/self-mastery-session-actions"),
+    };
+
+    // A new "use server" file must be added to this test, so it cannot ship without being checked here.
+    const covered = Object.keys(mods);
+    // (app/(auth)/actions.ts is the sign-in / sign-up / password-reset file: open to a visitor by design.)
+    const authFiles = findServerActionFiles().filter((f) => f !== "app/(auth)/actions.ts");
+    const missing = authFiles.filter((f) => !covered.includes(f));
+    expect(missing, "server action files this signed-out test does not cover (add them to `mods`)").toEqual([]);
+
+    const seen: string[] = [];
+    for (const [file, load] of Object.entries(mods)) {
+      const mod = await load();
+      for (const [name, fn] of Object.entries(mod)) {
+        if (typeof fn !== "function" || OPEN_ACTIONS.has(name)) continue;
+        seen.push(`${file}:${name}`);
+        calls.length = 0;
+        let outcome = "returned";
+        let value: unknown;
+        try {
+          value = await (fn as (...a: unknown[]) => Promise<unknown>)(...argsFor(name));
+        } catch (e) {
+          outcome = (e as Error).message;
+        }
+        // getDueSummary is a read for a render path: it may return null instead of throwing, but must show nothing and read nothing
+        if (name === "getDueSummary") {
+          expect(value, `${name} must return null`).toBeNull();
+        } else {
+          expect(outcome, `${file}:${name} must refuse a signed-out caller`).toMatch(/Not authenticated|NEXT_REDIRECT \/login|no authenticated user/);
+        }
+        expect(calls, `${file}:${name} must not touch the database`).toEqual([]);
+      }
+    }
+    expect(seen.length).toBeGreaterThanOrEqual(18);
+  });
+
+  it("every private page and the (app) layout redirect to /login and read nothing", async () => {
+    const pages: Record<string, () => Promise<unknown>> = {
+      "/home": async () => (await import("@/app/(app)/home/page")).default(),
+      "/library": async () => (await import("@/app/(app)/library/page")).default(),
+      "/library/[bookId]": async () => (await import("@/app/(app)/library/[bookId]/page")).default({ params: Promise.resolve({ bookId: ID }) }),
+      "/review": async () => (await import("@/app/(app)/review/page")).default(),
+      "/settings": async () => (await import("@/app/(app)/settings/page")).default(),
+      "/reset-password": async () => (await import("@/app/(app)/reset-password/page")).default(),
+      "(app) layout": async () => (await import("@/app/(app)/layout")).default({ children: null }),
+    };
+    for (const [url, run] of Object.entries(pages)) {
+      calls.length = 0;
+      await expect(run(), `${url} must redirect a signed-out visitor`).rejects.toThrow("NEXT_REDIRECT /login");
+      expect(calls, `${url} must not touch the database`).toEqual([]);
+    }
+  });
+
+  it("the data readers behind the pages also refuse", async () => {
+    const lib = await import("@/lib/self-mastery/get-library");
+    const detail = await import("@/lib/self-mastery/get-book-detail");
+    await expect(lib.getSelfMasteryLibrary()).rejects.toThrow("Not authenticated");
+    await expect(detail.getBookDetail(ID)).rejects.toThrow("Not authenticated");
+    expect(calls).toEqual([]);
+  });
+});

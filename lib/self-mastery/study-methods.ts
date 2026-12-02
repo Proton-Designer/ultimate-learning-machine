@@ -7,7 +7,7 @@
 // reflection cards, flagged off) so it has a stable id to build against.
 //
 // Every label here is the ONLY vocabulary the UI is allowed to use for
-// these ideas (Opus Lead ruling) — a chip, a settings row, or any future
+// these ideas — a chip, a settings row, or any future
 // surface must read `label` from this file, never invent its own wording.
 
 export type StudyMethodId = "retrieval" | "interleave" | "draft" | "recite" | "compose" | "cards";
