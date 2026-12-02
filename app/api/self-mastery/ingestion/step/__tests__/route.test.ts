@@ -739,7 +739,7 @@ describe("POST /api/self-mastery/ingestion/step", () => {
     const call = async () => {
       const { POST } = await import("../route");
       const res = await POST(new Request("http://x", { method: "POST", headers: { authorization: `Bearer ${SECRET}` } }));
-      return { res, body: (await res.json()) as Record<string, any> };
+      return { res, body: (await res.json()) as Record<string, unknown> };
     };
 
     it("runs several stages in ONE call, each with its own advance, and reports the last step plus how the loop ended", async () => {
@@ -881,7 +881,7 @@ describe("POST /api/self-mastery/ingestion/step", () => {
           vi.mocked(createServiceRoleClient).mockReturnValue(mock as never);
           const { POST } = await import("../route");
           const res = await POST(new Request("http://x", { method: "POST", headers: { authorization: `Bearer ${SECRET}`, ...(opts.hopHeader ? { "x-ingestion-hop": opts.hopHeader } : {}) } }));
-          return { mock, res, body: (await res.json()) as Record<string, any> };
+          return { mock, res, body: (await res.json()) as Record<string, unknown> };
         } finally {
           vi.useRealTimers();
         }

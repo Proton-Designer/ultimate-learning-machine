@@ -161,6 +161,12 @@ function makeChunkingSupabase(filePath: string) {
             if (!bytes) return { data: null, error: new Error(`object not found: ${path}`) };
             return { data: { arrayBuffer: async () => bytes }, error: null };
           },
+          list: async (folder: string, opts: { search?: string }) => {
+            const rows = [...bucket.entries()]
+              .filter(([p]) => p.startsWith(`${folder}/`) && p.slice(folder.length + 1).includes(opts.search ?? ""))
+              .map(([p, bytes]) => ({ name: p.slice(folder.length + 1), metadata: { size: bytes.byteLength, mimetype: "application/pdf" } }));
+            return { data: rows, error: null };
+          },
           remove: async (paths: string[]) => {
             removeCalls.push(paths);
             for (const p of paths) bucket.delete(p);

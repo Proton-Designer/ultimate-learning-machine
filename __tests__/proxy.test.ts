@@ -45,7 +45,7 @@ describe("signed out", () => {
     expect(new URL(res.headers.get("location")!).searchParams.get("next")).toBe("/home?tab=2");
   });
 
-  it.each(["/api/books", "/api/self-mastery/ingestion/step", "/api"])("answers private API %s with 401 JSON, not a redirect", async (path) => {
+  it.each(["/api/books", "/api/self-mastery/ingestion", "/api/self-mastery/ingestion/step/extra", "/api"])("answers private API %s with 401 JSON, not a redirect", async (path) => {
     const res = await proxy(req(path));
     expect(res.status).toBe(401);
     expect(res.headers.get("location")).toBeNull();

@@ -22,7 +22,7 @@ vi.mock("@/app/(app)/personal/self-mastery-actions", () => ({
   cancelBookUpload: (...args: unknown[]) => cancelBookUploadMock(...args),
 }));
 
-const uploadToSignedUrlMock = vi.fn(async (..._args: unknown[]) => ({ data: {} as {} | null, error: null as { message: string } | null }));
+const uploadToSignedUrlMock = vi.fn(async (..._args: unknown[]) => ({ data: {} as object | null, error: null as { message: string } | null }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({ storage: { from: () => ({ uploadToSignedUrl: uploadToSignedUrlMock }) } }),
 }));

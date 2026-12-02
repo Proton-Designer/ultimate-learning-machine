@@ -13,7 +13,7 @@ const ROOT = path.resolve(__dirname, "../../../..");
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
-    if (name === "node_modules" || name === ".next" || name === "__tests__" || name === "e2e") return [];
+    if (name === "node_modules" || name === ".next" || name === "__tests__" || name === "e2e" || name === "integration") return [];
     const full = path.join(dir, name);
     return statSync(full).isDirectory() ? sourceFiles(full) : /\.(?:tsx?|mjs|cjs|jsx?)$/.test(name) ? [full] : [];
   });
