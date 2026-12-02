@@ -95,8 +95,9 @@ M = {
  # the owner filter of the API keys table is gone (delete and read policies open): a delete by provider only would take the other person's key too
  'api_keys_delete_any': [("CREATE POLICY user_api_keys_delete_own ON public.user_api_keys FOR DELETE TO authenticated USING ((auth.uid() = user_id));", "CREATE POLICY user_api_keys_delete_own ON public.user_api_keys FOR DELETE TO authenticated USING (true);"),
                          ("CREATE POLICY user_api_keys_select_own ON public.user_api_keys FOR SELECT TO authenticated USING ((auth.uid() = user_id));", "CREATE POLICY user_api_keys_select_own ON public.user_api_keys FOR SELECT TO authenticated USING (true);")],
- # the lock per person is replaced by a pause (which makes the race certain): 20 simultaneous calls must then all be allowed, which scripts/key-check-parallel.sh refuses
- 'kc_no_lock': ("  perform pg_advisory_xact_lock(hashtextextended('key_check:' || v_uid::text, 0));", "  perform pg_sleep(0.3);"),
+ # the lock per person is removed and a pause sits between the count and the insert (which makes the race certain): 20 simultaneous calls must then all be allowed, which scripts/key-check-parallel.sh refuses
+ 'kc_no_lock': [("  perform pg_advisory_xact_lock(hashtextextended('key_check:' || v_uid::text, 0));\n", ""),
+                ("  insert into public.key_check_attempts (user_id) values (v_uid);\n  return jsonb_build_object('allowed', true);", "  perform pg_sleep(0.3);\n  insert into public.key_check_attempts (user_id) values (v_uid);\n  return jsonb_build_object('allowed', true);")],
  'kc_rls_off': ("alter table public.key_check_attempts enable row level security;", "alter table public.key_check_attempts disable row level security;"),
 }
 # The ONLY mutations allowed to be refused while the file is being applied (setup), with the exact error each must give.
