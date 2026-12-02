@@ -188,4 +188,65 @@ describe("TeachBackPanel", () => {
     expect(await screen.findByText(/reached your AI spending limit for this month/)).toBeInTheDocument();
     expect(screen.getByLabelText("Your explanation")).toHaveValue("Spacing reviews out beats cramming because forgetting is gradual.");
   });
+
+  describe("answers that arrive late belong to what was picked then, not to what is picked now", () => {
+    function deferred<T>() {
+      let resolve!: (v: T) => void;
+      const promise = new Promise<T>((r) => { resolve = r; });
+      return { promise, resolve };
+    }
+    const TWO_BOOKS = [{ id: "b1", title: "Atomic Habits" }, { id: "b2", title: "Deep Work" }];
+
+    it("book A's lessons arriving after book B was picked are not shown", async () => {
+      const user = userEvent.setup();
+      const a = deferred<TeachableLesson[]>();
+      getTeachableLessonsMock.mockImplementation(async (id: unknown) => (id === "b1" ? a.promise : [{ id: "lB", title: "Lesson of B", coreClaim: null }]));
+      render(<TeachBackPanel books={TWO_BOOKS} />);
+      await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+      await user.click(screen.getByRole("button", { name: "Deep Work" }));
+      expect(await screen.findByRole("button", { name: "Lesson of B" })).toBeInTheDocument();
+      a.resolve([{ id: "lA", title: "Lesson of A", coreClaim: null }]);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByRole("button", { name: "Lesson of A" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Lesson of B" })).toBeInTheDocument();
+    });
+
+    it("lesson A's feedback notes arriving after lesson B was picked are not shown and are NOT marked as seen", async () => {
+      const user = userEvent.setup();
+      const a = deferred<import("@/lib/self-mastery/feedback-notes").FeedbackState>();
+      getTeachableLessonsMock.mockResolvedValue([{ id: "lA", title: "Lesson of A", coreClaim: null }, { id: "lB", title: "Lesson of B", coreClaim: null }]);
+      getLessonFeedbackStateMock.mockImplementation(async (id: unknown) => (id === "lA" ? a.promise : { notes: [], pending: false }));
+      render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+      await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+      await user.click(await screen.findByRole("button", { name: "Lesson of A" }));
+      await user.click(screen.getByRole("button", { name: "Lesson of B" }));
+      a.resolve({ pending: false, notes: [{ id: "nA", attempt: "my try at A", feedback: "Feedback about A only.", suggestedRating: null, followUpQuestions: [], sourceLabel: null, createdAt: "2026-10-24T14:00:00Z", isNew: true }] });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByTestId("agent-feedback-notes")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Feedback about A only/)).not.toBeInTheDocument();
+      expect(markLessonFeedbackSeenMock).not.toHaveBeenCalled();
+    });
+
+    it("lesson A's result arriving after lesson B was picked is not shown under lesson B", async () => {
+      const user = userEvent.setup();
+      const a = deferred<SubmitTeachBackResult>();
+      getTeachableLessonsMock.mockResolvedValue([{ id: "lA", title: "Lesson of A", coreClaim: null }, { id: "lB", title: "Lesson of B", coreClaim: null }]);
+      submitTeachBackMock.mockImplementation(async () => a.promise);
+      render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+      await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+      await user.click(await screen.findByRole("button", { name: "Lesson of A" }));
+      await user.type(screen.getByLabelText("Your explanation"), "Spacing reviews out beats cramming because forgetting is gradual.");
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+      await user.click(screen.getByRole("button", { name: "Lesson of B" }));
+      a.resolve({ outcome: "evaluated", gapFeedback: "Gap feedback about A only.", followUpQuestions: ["A question about A?"] });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByText(/Gap feedback about A only/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/A question about A/)).not.toBeInTheDocument();
+      // and a result for the lesson that IS picked still shows
+      submitTeachBackMock.mockResolvedValue({ outcome: "evaluated", gapFeedback: "Gap feedback about B.", followUpQuestions: [] });
+      await user.type(screen.getByLabelText("Your explanation"), "My own words about the second lesson, in two sentences. Here is the second one.");
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+      expect(await screen.findByText(/Gap feedback about B/)).toBeInTheDocument();
+    });
+  });
 });
