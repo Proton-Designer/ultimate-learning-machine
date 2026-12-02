@@ -1,0 +1,5 @@
+.env*
+!.env.example
+.agent-team/
+node_modules/
+.next/
