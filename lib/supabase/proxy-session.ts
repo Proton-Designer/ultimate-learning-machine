@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabasePublicEnv } from "./env";
+import type { Database } from "./database.types";
 
 export interface SessionResult {
   /** The signed-in person's id (the verified `sub` claim), or null when signed out. */
@@ -19,7 +20,7 @@ export async function readSession(request: NextRequest): Promise<SessionResult> 
   const { url, anonKey } = supabasePublicEnv();
   let response = NextResponse.next({ request });
 
-  const supabase = createServerClient(url, anonKey, {
+  const supabase = createServerClient<Database>(url, anonKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (cookiesToSet) => {
