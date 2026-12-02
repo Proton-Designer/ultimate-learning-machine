@@ -36,6 +36,31 @@ PY
   else echo "PLANT $name: caught -> $(echo "$out" | grep -m1 -E '^ *(FAIL|AssertionError|Error)|×' | cut -c1-150)"; fi
 }
 
+MIG=supabase/migrations/20261202000300_connector_session_guard.sql
+# A planted mistake in a DATABASE file: patch a temp copy with a regex, apply it to the running local database (the file drops and re-creates its
+# policies, so applying it again replaces them), run the stack tests, then apply the real file again. Stack mode only.
+sqlplant() { # name regex replacement
+  local name="$1" pattern="$2" repl="$3" tmp
+  n=$((n + 1))
+  tmp=$(mktemp)
+  if ! python3 - "$MIG" "$tmp" "$pattern" "$repl" <<'PY'
+import re, sys
+src, dst, pattern, repl = sys.argv[1:5]
+s = open(src).read()
+new, k = re.subn(pattern, repl, s)
+if k < 1:
+    sys.exit(1)
+open(dst, "w").write(new)
+PY
+  then echo "PLANT $name: PATTERN NOT FOUND"; bad=$((bad + 1)); rm -f "$tmp"; return; fi
+  docker exec -i "$ULM_CN_DB_CONTAINER" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$tmp" >/dev/null 2>&1 || { echo "PLANT $name: the planted file did not apply"; bad=$((bad + 1)); rm -f "$tmp"; docker exec -i "$ULM_CN_DB_CONTAINER" psql -U postgres -X -q < "$MIG" >/dev/null 2>&1; return; }
+  out=$(run_tests); rc=$?
+  docker exec -i "$ULM_CN_DB_CONTAINER" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$MIG" >/dev/null 2>&1 || { echo "PLANT $name: could not put the real file back"; exit 2; }
+  rm -f "$tmp"
+  if [ $rc -eq 0 ]; then echo "PLANT $name: NOT CAUGHT (the tests still pass)"; bad=$((bad + 1))
+  else echo "PLANT $name: caught -> $(echo "$out" | grep -m1 -E '^ *(FAIL|AssertionError|Error)|×' | cut -c1-150)"; fi
+}
+
 O=lib/mcp/oauth.ts; T=lib/mcp/tokens.ts; AU=lib/mcp/active-user.ts; AA=lib/mcp/act-as.ts; S=lib/mcp/session.ts
 PO=lib/mcp/public-origin.ts; EN=lib/mcp/enabled.ts; AP=lib/mcp/authorize-page.ts; AF=lib/mcp/auth-failure-limit.ts
 RA=app/api/mcp/oauth/authorize/route.ts; RT=app/api/mcp/oauth/token/route.ts; RR=app/api/mcp/oauth/register/route.ts
@@ -71,6 +96,19 @@ if [ "$MODE" = stack ]; then
   plant st_refresh_hash_not_sent "$O" 'p_refresh_token_hash: sha256Hex(rawRefreshToken),' 'p_refresh_token_hash: rawRefreshToken,'
   plant st_failures_not_counted "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${ipHash}:${Math.random()}`,'
   plant st_failure_key_not_hashed "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${request.headers.get("x-forwarded-for")}`,'
+  # 14c0: connector sessions cannot make, change or delete tokens and codes (the claim in the session and the restrictive policies)
+  plant st_guard_claim_not_in_session "$S" ', [CONNECTOR_SESSION_CLAIM]: true' ''
+  plant st_guard_claim_false_in_session "$S" '[CONNECTOR_SESSION_CLAIM]: true' '[CONNECTOR_SESSION_CLAIM]: false'
+  sqlplant st_guard_tokens_insert_permissive '(mcp_access_tokens_no_connector_insert on public\.mcp_access_tokens as) restrictive' '\1 permissive'
+  sqlplant st_guard_codes_all_permissive '(on public\.mcp_oauth_codes as) restrictive' '\1 permissive'
+  sqlplant st_guard_tokens_only_insert_guarded '(create policy mcp_access_tokens_no_connector_(?:update|delete) on public\.mcp_access_tokens as restrictive for (?:update|delete)) to authenticated' '\1 to anon'
+  sqlplant st_guard_codes_update_unguarded '(create policy mcp_oauth_codes_no_connector_update on public\.mcp_oauth_codes as restrictive for update) to authenticated' '\1 to anon'
+  sqlplant st_guard_tokens_delete_unguarded '(create policy mcp_access_tokens_no_connector_delete on public\.mcp_access_tokens as restrictive for delete) to authenticated' '\1 to anon'
+  sqlplant st_guard_codes_table_forgotten '(create policy mcp_oauth_codes_no_connector_\w+ on public\.mcp_oauth_codes as restrictive for \w+) to authenticated' '\1 to anon'
+  sqlplant st_guard_tokens_table_forgotten '(create policy mcp_access_tokens_no_connector_\w+ on public\.mcp_access_tokens as restrictive for \w+) to authenticated' '\1 to anon'
+  sqlplant st_guard_claim_name_differs "'ulm_connector'" "'ulm_connect'"
+  sqlplant st_guard_claim_value_differs "<> 'true'" "<> 'yes'"
+  sqlplant st_guard_everyone_refused "<> 'true'\)" "<> 'true' and false)"
   echo "stack plants: $n planted, $bad not caught"
   [ $bad -eq 0 ]; exit $?
 fi
@@ -204,6 +242,10 @@ plant log_refresh_token "$O" '  const rawRefreshToken = randomToken(REFRESH_PREF
   console.warn(rawRefreshToken);'
 plant log_caller_address "$AF" '  const ipHash = requestIpHash(request.headers);' '  const ipHash = requestIpHash(request.headers);
   console.log(request.headers.get("x-forwarded-for"));'
+# ---- 14c0: the claim that marks a connector session -------------------------------------------------------------------------------
+plant claim_not_in_session "$S" ', [CONNECTOR_SESSION_CLAIM]: true' ''
+plant claim_value_false "$S" '[CONNECTOR_SESSION_CLAIM]: true' '[CONNECTOR_SESSION_CLAIM]: false'
+plant claim_name_changed "$S" 'export const CONNECTOR_SESSION_CLAIM = "ulm_connector";' 'export const CONNECTOR_SESSION_CLAIM = "ulm_connect";'
 # ---- 10. off unless switched on, with a fixed public address -------------------------------------------------------------------
 plant switch_not_required "$EN" '  if ((env.ULM_CONNECTOR_ENABLED ?? "").trim() !== "true") return false;' ''
 plant switch_any_value "$EN" '.trim() !== "true") return false;' '.trim() === "") return false;'

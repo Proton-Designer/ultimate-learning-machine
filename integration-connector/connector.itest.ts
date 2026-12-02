@@ -43,6 +43,9 @@ const rest = (jwt: string) => new PostgrestClient(`http://127.0.0.1:${PORT}`, { 
 let service: SupabaseClient;
 let dbA: SupabaseClient;
 let dbB: SupabaseClient;
+/** The same two people's OWN browser sessions (no connector claim): what the sign-in page and the settings screen use. dbA/dbB are the connector's sessions (minted by the app, with the claim). */
+let pA: SupabaseClient;
+let pB: SupabaseClient;
 
 let oauth: typeof import("@/lib/mcp/oauth");
 let tokens: typeof import("@/lib/mcp/tokens");
@@ -87,6 +90,8 @@ beforeAll(async () => {
   service = rest(signJwt(SECRET, { role: "service_role" }));
   dbA = rest(await mintSessionJwt(A));
   dbB = rest(await mintSessionJwt(B));
+  pA = rest(signJwt(SECRET, { sub: A, role: "authenticated" }));
+  pB = rest(signJwt(SECRET, { sub: B, role: "authenticated" }));
   clientId = await newClient();
 });
 beforeEach(() => {
@@ -111,7 +116,7 @@ describe("the minted session is accepted by the real database, as one person", (
 
   it("a person cannot revoke or change another person's token (their update reaches no row)", async () => {
     const a = await issuePair(A);
-    const { data } = await dbB.from("mcp_access_tokens").update({ revoked_at: new Date().toISOString() }).eq("id", a.accessId).select("id");
+    const { data } = await pB.from("mcp_access_tokens").update({ revoked_at: new Date().toISOString() }).eq("id", a.accessId).select("id");
     expect(data ?? []).toHaveLength(0);
     expect(await tokens.verifyAccessToken(service, a.access)).not.toBeNull();
   });
@@ -147,13 +152,13 @@ describe("registering a client", () => {
 
 describe("authorization codes", () => {
   it("a code is stored only as a hash", async () => {
-    const code = await mintCodeFor(dbA, A);
+    const code = await mintCodeFor(pA, A);
     expect(count(`select count(*) from public.mcp_oauth_codes where code_hash = '${sha(code)}'`)).toBe(1);
     expect(count(`select count(*) from public.mcp_oauth_codes where code_hash = '${code}'`)).toBe(0);
   });
 
   it("a code works once: the second use is refused", async () => {
-    const code = await mintCodeFor(dbA, A);
+    const code = await mintCodeFor(pA, A);
     const params = { rawCode: code, clientId, redirectUri: REDIRECT, codeVerifier: CHALLENGE_VERIFIER };
     const first = await oauth.consumeAuthorizationCode(service, params);
     expect(first).toMatchObject({ ok: true, userId: A });
@@ -162,20 +167,20 @@ describe("authorization codes", () => {
   });
 
   it("five parallel uses of one code: exactly one succeeds (the update itself is the lock)", async () => {
-    const code = await mintCodeFor(dbA, A);
+    const code = await mintCodeFor(pA, A);
     const params = { rawCode: code, clientId, redirectUri: REDIRECT, codeVerifier: CHALLENGE_VERIFIER };
     const results = await Promise.all(Array.from({ length: 5 }, () => oauth.consumeAuthorizationCode(service, params)));
     expect(results.filter((r) => r.ok)).toHaveLength(1);
   });
 
   it("an expired code is refused", async () => {
-    const code = await mintCodeFor(dbA, A);
+    const code = await mintCodeFor(pA, A);
     psql(`update public.mcp_oauth_codes set expires_at = now() - interval '1 minute' where code_hash = '${sha(code)}'`);
     expect(await oauth.consumeAuthorizationCode(service, { rawCode: code, clientId, redirectUri: REDIRECT, codeVerifier: CHALLENGE_VERIFIER })).toMatchObject({ ok: false, error: "invalid_grant" });
   });
 
   it("the lifetime of a new code is the short one", async () => {
-    const code = await mintCodeFor(dbA, A);
+    const code = await mintCodeFor(pA, A);
     const seconds = Number(psql(`select extract(epoch from (expires_at - created_at)) from public.mcp_oauth_codes where code_hash = '${sha(code)}'`));
     expect(seconds).toBeGreaterThan(0);
     expect(seconds).toBeLessThanOrEqual(oauth.AUTH_CODE_TTL_SECONDS + 1);
@@ -186,7 +191,7 @@ describe("authorization codes", () => {
     ["another redirect address", { redirectUri: "https://app.example.com/cb2" }],
     ["another client", { clientId: "ulm_client_other" }],
   ])("%s is refused, and the code is spent either way", async (_n, override) => {
-    const code = await mintCodeFor(dbA, A);
+    const code = await mintCodeFor(pA, A);
     const base = { rawCode: code, clientId, redirectUri: REDIRECT, codeVerifier: CHALLENGE_VERIFIER };
     expect(await oauth.consumeAuthorizationCode(service, { ...base, ...override })).toMatchObject({ ok: false });
     expect(await oauth.consumeAuthorizationCode(service, base)).toMatchObject({ ok: false });
@@ -197,7 +202,7 @@ describe("authorization codes", () => {
   });
 
   it("a person cannot mint a code for someone else (the row rule refuses it)", async () => {
-    const r = await oauth.mintAuthorizationCode(dbB, { clientId, userId: A, redirectUri: REDIRECT, codeChallenge: CHALLENGE, codeChallengeMethod: "S256", scopes: ["read"] });
+    const r = await oauth.mintAuthorizationCode(pB, { clientId, userId: A, redirectUri: REDIRECT, codeChallenge: CHALLENGE, codeChallengeMethod: "S256", scopes: ["read"] });
     expect(r.ok).toBe(false);
   });
 });

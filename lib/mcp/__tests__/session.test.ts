@@ -31,6 +31,14 @@ describe("mintSessionJwt (the real signer)", () => {
     expect(protectedHeader.kid).toBeUndefined();
   });
 
+  it("marks the session as the connector's with the claim the database reads (ulm_connector: true), and a person's own session never has it", async () => {
+    const { mintSessionJwt, CONNECTOR_SESSION_CLAIM } = await import("../session");
+    expect(CONNECTOR_SESSION_CLAIM).toBe("ulm_connector");
+    const jwt = await mintSessionJwt("user-abc-123");
+    const { payload } = await jwtVerify(jwt, new TextEncoder().encode(TEST_SECRET), { issuer: "https://project.example.test/auth/v1", audience: "authenticated" });
+    expect(payload[CONNECTOR_SESSION_CLAIM]).toBe(true);
+  });
+
   it("a token signed with it is refused by a different secret", async () => {
     const { mintSessionJwt } = await import("../session");
     const jwt = await mintSessionJwt("user-1");
