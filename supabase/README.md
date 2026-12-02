@@ -1,0 +1,73 @@
+# ULM database
+
+`migrations/20261202000000_ulm_schema.sql` is the whole starting schema, for an EMPTY Supabase project (run once, as the `postgres` role). It was written from the final state of the database objects ULM uses in the app it is being extracted from, not by replaying that app's 200+ migrations.
+
+## Test it (local, empty, throwaway; never touches a real project)
+
+```
+agent-job test -- scripts/test-schema.sh
+```
+
+To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 46 mutations):
+
+```
+agent-job test -- scripts/test-schema-mutations.sh
+```
+
+Needs Docker. It runs four times, each in a new `supabase/postgres` container that is removed afterwards:
+
+- **A. empty database:** applies the migration, runs `tests/ulm_schema.test.sql`, then (in a new session) `tests/function_coverage.test.sql`, which fails if any function in the schema was never executed.
+- **B. what a new Supabase project already has:** first creates, as another role, pgvector in the `extensions` schema, the platform's `rls_auto_enable()` and `ensure_rls`, a private `books` bucket with its own limits, a public `public-assets` bucket and two foreign functions in `public` (`tests/preexisting-objects.sql`). The migration must apply cleanly, leave every one of them exactly as it was (`tests/preexisting-objects.check.sql`), and still pass all tests.
+- **C. a migration that fails part-way:** an error is injected before the storage section and the file is run WITHOUT stopping at the first error (like pasting it into an SQL editor); nothing may be left behind (`tests/rollback.check.sql`).
+- **D. a public `books` bucket already exists:** the migration refuses and applies nothing.
+- **E. a storage rule with one of our names already exists but differs from ours** (five cases: USING, WITH CHECK, roles, command, permissive/restrictive): the migration stops with an error naming the rule and applies nothing (`scripts/storage-rule-variants.sh`).
+
+`agent-job test -- scripts/test-mutation-harness.sh` shows each guard of the planted-mistake run failing once (not caught, pattern not found, unexpected or failed setup, missing/doubled/extra result); only the four mistakes named in `SETUP_REFUSED` in `schema-mutations.py` may be refused while the file is applied, each with its exact error. The test covers: row-level security on every table, nothing for the anonymous role, foreign-key shape, the full study loop (queue, review, completion), append-only review and verdict logs, card pausing after a lesson is adopted, the book-processing and agent-job functions, the private `books` bucket, the timer, account purge, and a two-user check that neither user can read or change the other's rows (tables, functions, search, storage).
+
+## What is in it
+
+38 tables: books, book_sections, source_chunks, lessons, cards, sources, card_states, reviews, self_explanations, study_sessions, user_settings, user_stats, fsrs_user_parameters, ingestion_jobs, ingestion_job_stage_attempts, ingestion_driver_heartbeats, pending_storage_deletions, lesson_promotions, lesson_verdicts, reader_positions, reader_highlights, reader_sessions, ulm_weekly_recaps, ai_feedback_notes, agent_jobs, user_api_keys, user_ai_preferences, ai_usage_log, push_subscriptions, book_ready_notification_log, due_card_notification_log, profiles, and the connector tables mcp_access_tokens, mcp_audit_log, mcp_oauth_clients, mcp_oauth_codes, mcp_oauth_refresh_tokens, mcp_rate_limit_buckets.
+
+Also: the private `books` storage bucket and its per-user folder rules, the `ensure_rls` safety net, and the every-minute book-processing timer.
+
+## Applying it to a project that already has things in it
+
+The migration is meant for an empty project, and also copes with what a new Supabase project ships with:
+
+- Extensions use `create extension if not exists`; pgvector is found wherever it already lives (`public` or `extensions`): the vector type is written without a schema and `match_source_chunks` has `public, extensions, pg_temp` as its search path.
+- `rls_auto_enable()` and the `ensure_rls` event trigger are created only if missing; existing ones (whoever owns them) are not replaced, dropped or changed.
+- The `books` bucket is created only if missing; an existing one keeps its size limit and file types. If it is PUBLIC the migration stops and applies nothing. The four `books_own_folder_*` storage rules are created only if no rule of that name exists. An existing rule of that name is left alone ONLY if it is exactly ours (command, permissive/restrictive, roles, USING and WITH CHECK all equal); otherwise the file stops with an error and applies nothing. The `public-assets` bucket is never touched.
+- The privilege step only touches functions this file created and owns, by name. Functions already in `public` (another app's, extension functions) are left as they are. A name this file is meant to open that does not exist is an error.
+- The whole file is one transaction: if anything fails, nothing is applied (tested, including when the failure is not the first error).
+
+## Left out on purpose
+
+School (classes, class_assessments, questions, `submit_question_review`, question rows in `card_states` and the queue), `lesson_promotions.area_id`, reflection cards, end-of-hour reflections, card-to-day links, `work_sessions` (replaced by `study_sessions`), morning briefs, weekly narratives, the `kill_list` connector scope, `seed_meditations_deck` (no longer used at sign-up).
+
+## Differences from the old schema the app code must follow
+
+- `work_sessions` -> `study_sessions` (no `kind`; `local_date` is required). `start_session` / `complete_session` / `submit_review` keep their names and arguments. Code that reads or writes the table directly (`build-session.ts`, `app/api/test/end-work-session`) must use the new table name.
+- `get_session_queue` returns `(card_id, book_id, queue_position, reason)`: the `question_id` column is gone.
+- `card_states` and `reviews`: `question_id` (and `reviews.correct`, which only the question path used) are gone; `card_id` and `book_id` are never null.
+- `agent_jobs.kind` allows only the three `self_mastery.*` kinds; `subject_type` is `card`, `lesson` or `book`.
+- `profiles` keeps only `user_id, display_name, timezone, onboarding_completed, ai_monthly_spend_cap_usd`. The due-card notification code read `profiles.checkin_window_start`; it should use `user_settings.notification_time` instead.
+- `user_settings` drops the sleep, focus-target, Qur'an-reminder, weekday-baseline and home-visibility columns.
+- `submit_review` error wording is unchanged (the offline queue matches it).
+
+## Security differences (deliberate)
+
+- Nothing is executable or readable by `anon`. Every function is closed by default and opened explicitly at the end of the migration; the user-callable ones go to `authenticated` + `service_role`, the worker/connector ones to `service_role` only. `get_vault_secrets` is service-role only.
+- Every policy is limited to `authenticated`. Signed-in users cannot TRUNCATE. Future tables and functions in `public` start closed.
+- `book_is_deleted` answers a signed-in caller only about their own books (it used to answer for any book id); the server, with no caller, can still ask about any.
+- Every function that runs with extra rights pins its search path (`public, pg_temp`, or empty).
+- `purge_user_data` also lifts the verdict log's lock while it deletes an account (it only lifted the review log's before, so deleting an account with a verdict failed).
+- `pending_storage_deletions` has NO foreign key to `auth.users` on purpose: the clean-up list must outlive the account it came from (a cascade deleted the rows `purge_user_data` had just written, leaving the files in storage). The column stays NOT NULL and the table keeps row-level security.
+- Three tables have row-level security and no policy on purpose (server only): `ingestion_driver_heartbeats`, `mcp_oauth_clients`, `mcp_rate_limit_buckets`.
+
+## Still to do after applying it (not part of the SQL)
+
+- Set the timer's two vault secrets; until both exist the timer does nothing: `select vault.create_secret('<app address>', 'app_url');` and `select vault.create_secret('<long random secret>', 'self_mastery_ingestion_secret');` (same value as the app's `SELF_MASTERY_INGESTION_SECRET`).
+- The second timer (notifications, weekly recap, cleanup jobs such as `sweep_agent_jobs`, `mcp_rate_limit_prune`, `mcp_oauth_prune_stale_clients`) is not created here: it depends on the app's heartbeat endpoint, which does not exist yet.
+- Nothing creates a `profiles` row at sign-up (the app did it during onboarding). Decide whether to add a sign-up trigger.
+- Regenerate `lib/supabase/database.types.ts` from the new database.
+- The connector signs sessions with `SUPABASE_LEGACY_JWT_SECRET`; whether a new project offers that key is untested here.

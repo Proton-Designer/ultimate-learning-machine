@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Shows the schema tests have teeth: for each planted mistake, break ONE rule in a throwaway COPY of the
+# migration and confirm the tests FAIL. The real migration is never changed. Local Docker only.
+#   agent-job test -- scripts/test-schema-mutations.sh
+# Only the mistakes listed in schema-mutations.py (SETUP_REFUSED) may be refused while the file is applied, each with
+# its exact error; any other setup error, a setup that fails, a missing or doubled result all FAIL the run.
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+IMAGE="${ULM_PG_IMAGE:-supabase/postgres:17.6.1.066}"
+MIG=$(ls supabase/migrations/*.sql | head -1)
+WORK=$(mktemp -d)
+RUNID=$$
+trap 'rm -rf "$WORK"; for c in $(docker ps -aq --filter "name=ulm-mut-$RUNID-"); do docker rm -f "$c" >/dev/null 2>&1; done' EXIT
+
+run_one() {
+  local m="$1" name="ulm-mut-$RUNID-$1" out="$WORK/$1.log" mode=A exp err
+  case "$m" in pre_*) mode=B;; rb_*) mode=C;; pub_*) mode=D;; rule_*) mode=E;; esac
+  python3 scripts/schema-mutations.py "$MIG" "$m" "$WORK/$m.sql" || { echo "MUTATION $m: PATTERN NOT FOUND"; return 2; }
+  docker run -d --name "$name" -e POSTGRES_PASSWORD=test-only "$IMAGE" >/dev/null
+  for _ in $(seq 1 90); do docker exec "$name" pg_isready -U postgres -q 2>/dev/null && break; sleep 2; done
+  sleep 8
+  admin() { docker exec -i -e PGPASSWORD=test-only "$name" psql -h localhost -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1 "$@"; }
+  pgsql() { docker exec -i "$name" psql -U postgres -X -v ON_ERROR_STOP=1 "$@"; }
+  if ! admin < supabase/tests/local-stubs.sql >"$out" 2>&1; then echo "MUTATION $m: SETUP FAILED (stand-in storage schema): $(grep -m1 ERROR "$out" | cut -c1-120)"; docker rm -f "$name" >/dev/null; return 2; fi
+  case "$mode" in
+    B) admin < supabase/tests/preexisting-objects.sql >"$out" 2>&1 || { echo "MUTATION $m: SETUP FAILED (pre-existing objects): $(grep -m1 ERROR "$out" | cut -c1-120)"; docker rm -f "$name" >/dev/null; return 2; } ;;
+    D) echo "insert into storage.buckets (id, name, public) values ('books', 'books', true);" | admin >"$out" 2>&1 || { echo "MUTATION $m: SETUP FAILED (public bucket)"; docker rm -f "$name" >/dev/null; return 2; } ;;
+    C) snap="create schema pre_check; create table pre_check.snap (k text primary key, v text);
+insert into pre_check.snap select 'extensions', string_agg(extname || ':' || extnamespace::regnamespace::text, ',' order by extname) from pg_extension;
+grant usage on schema pre_check to postgres; grant select on pre_check.snap to postgres;"
+       echo "$snap" | admin >"$out" 2>&1 || { echo "MUTATION $m: SETUP FAILED (snapshot)"; docker rm -f "$name" >/dev/null; return 2; }
+       python3 - "$WORK/$m.sql" <<'PY'
+import sys
+p = sys.argv[1]; src = open(p).read(); mk = "-- 11. Storage"
+assert src.count(mk) == 1
+open(p, "w").write(src.replace(mk, "select 1 / 0; -- injected failure\n" + mk))
+PY
+       ;;
+  esac
+  exp=$(python3 scripts/schema-mutations.py setup-error "$m")
+  case "$mode" in
+    C) # not stopping at the first error, like pasting into an SQL editor; then nothing may be left behind
+       docker exec -i "$name" psql -U postgres -X -q < "$WORK/$m.sql" >"$out" 2>&1
+       if pgsql < supabase/tests/rollback.check.sql >"$out" 2>&1; then
+         echo "MUTATION $m: NOT CAUGHT (nothing left behind even without the transaction)"; docker rm -f "$name" >/dev/null; return 1
+       fi ;;
+    D) docker exec -i "$name" psql -U postgres -X -q < "$WORK/$m.sql" >"$out" 2>&1
+       if ! grep -q 'storage bucket "books" already exists and is PUBLIC' "$out"; then
+         echo "MUTATION $m: caught -> the public bucket was not refused"; docker rm -f "$name" >/dev/null; return 0
+       fi
+       echo "MUTATION $m: NOT CAUGHT (public bucket still refused)"; docker rm -f "$name" >/dev/null; return 1 ;;
+    E) if scripts/storage-rule-variants.sh "$name" "$WORK/$m.sql" >"$out" 2>&1; then
+         echo "MUTATION $m: NOT CAUGHT (every differing storage rule was still refused)"; docker rm -f "$name" >/dev/null; return 1
+       fi
+       echo "MUTATION $m: caught -> $(grep -m1 'NOT REFUSED' "$out" | cut -c1-170)"; docker rm -f "$name" >/dev/null; return 0 ;;
+    *) if ! docker exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$WORK/$m.sql" >"$out" 2>&1; then
+         err=$(grep -m1 '^ERROR' "$out" | sed 's/^ERROR:  //')
+         if [ -n "$exp" ] && [ "$err" = "$exp" ]; then
+           echo "MUTATION $m: refused at setup (expected) -> $err"
+         else
+           echo "MUTATION $m: UNEXPECTED SETUP ERROR: ${err:-no error text} (expected: ${exp:-it to apply})"
+         fi
+         docker rm -f "$name" >/dev/null; return 0
+       fi
+       if [ -n "$exp" ]; then echo "MUTATION $m: EXPECTED SETUP REFUSAL MISSING (the file applied; wanted: $exp)"; docker rm -f "$name" >/dev/null; return 1; fi
+       if [ "$mode" = B ] && ! pgsql < supabase/tests/preexisting-objects.check.sql >"$out" 2>&1; then
+         echo "MUTATION $m: caught -> $(grep -m1 -E '^ERROR' "$out" | cut -c1-170)"; docker rm -f "$name" >/dev/null; return 0
+       fi
+       if pgsql < supabase/tests/ulm_schema.test.sql >"$out" 2>&1; then
+         echo "MUTATION $m: NOT CAUGHT (tests still pass)"; docker rm -f "$name" >/dev/null; return 1
+       fi ;;
+  esac
+  echo "MUTATION $m: caught -> $(grep -m1 -E '^ERROR' "$out" | cut -c1-170)"
+  docker rm -f "$name" >/dev/null; return 0
+}
+export -f run_one; export MIG WORK IMAGE RUNID
+# (ULM_ONLY="name1 name2" runs just those, for a quick local try)
+{ if [ -n "${ULM_ONLY:-}" ]; then printf '%s\n' $ULM_ONLY; else python3 scripts/schema-mutations.py list; fi; } > "$WORK/names.txt"
+xargs -P4 -I{} bash -c 'run_one {}' < "$WORK/names.txt" | sort | tee "$WORK/summary.txt"
+if scripts/check-mutation-summary.sh "$WORK/names.txt" "$WORK/summary.txt"; then
+  echo "ALL MUTATIONS CAUGHT ($(grep -c 'refused at setup (expected)' "$WORK/summary.txt") of them refused while applying, as listed in SETUP_REFUSED)"
+else
+  echo "MUTATION RUN FAILED"; exit 1
+fi
