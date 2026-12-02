@@ -6,6 +6,8 @@
 #      and ensure_rls owned by another role, a `books` and a `public-assets` bucket): the migration must leave
 #      those alone, apply cleanly, and every test must still pass
 #   C. a migration that FAILS part-way (an error is injected): nothing may be left behind
+#   D. a PUBLIC bucket named books already exists: the migration refuses
+#   E. storage rules named like ours that already exist but differ in ONE way: the migration refuses
 # Never connects to a real project. Needs Docker. Run it through agent-job:
 #   agent-job test -- scripts/test-schema.sh
 set -euo pipefail
@@ -104,5 +106,9 @@ do $$ begin
 end $$;
 SQL
 echo "PUBLIC BUCKET REFUSED, NOTHING APPLIED"
+
+echo "######## E. an existing storage rule with one of our names that differs from ours: the migration refuses"
+start_db E
+scripts/storage-rule-variants.sh "$NAME" "$MIG"
 
 echo "SCHEMA TESTS PASSED"

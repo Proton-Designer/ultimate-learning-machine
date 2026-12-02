@@ -8,7 +8,7 @@
 agent-job test -- scripts/test-schema.sh
 ```
 
-To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 32 mutations):
+To also prove the tests have teeth (breaks one rule at a time in a throwaway copy and checks the tests fail; 46 mutations):
 
 ```
 agent-job test -- scripts/test-schema-mutations.sh
@@ -19,7 +19,10 @@ Needs Docker. It runs four times, each in a new `supabase/postgres` container th
 - **A. empty database:** applies the migration, runs `tests/ulm_schema.test.sql`, then (in a new session) `tests/function_coverage.test.sql`, which fails if any function in the schema was never executed.
 - **B. what a new Supabase project already has:** first creates, as another role, pgvector in the `extensions` schema, the platform's `rls_auto_enable()` and `ensure_rls`, a private `books` bucket with its own limits, a public `public-assets` bucket and two foreign functions in `public` (`tests/preexisting-objects.sql`). The migration must apply cleanly, leave every one of them exactly as it was (`tests/preexisting-objects.check.sql`), and still pass all tests.
 - **C. a migration that fails part-way:** an error is injected before the storage section and the file is run WITHOUT stopping at the first error (like pasting it into an SQL editor); nothing may be left behind (`tests/rollback.check.sql`).
-- **D. a public `books` bucket already exists:** the migration refuses and applies nothing. The test covers: row-level security on every table, nothing for the anonymous role, foreign-key shape, the full study loop (queue, review, completion), append-only review and verdict logs, card pausing after a lesson is adopted, the book-processing and agent-job functions, the private `books` bucket, the timer, account purge, and a two-user check that neither user can read or change the other's rows (tables, functions, search, storage).
+- **D. a public `books` bucket already exists:** the migration refuses and applies nothing.
+- **E. a storage rule with one of our names already exists but differs from ours** (five cases: USING, WITH CHECK, roles, command, permissive/restrictive): the migration stops with an error naming the rule and applies nothing (`scripts/storage-rule-variants.sh`).
+
+`agent-job test -- scripts/test-mutation-harness.sh` shows each guard of the planted-mistake run failing once (not caught, pattern not found, unexpected or failed setup, missing/doubled/extra result); only the four mistakes named in `SETUP_REFUSED` in `schema-mutations.py` may be refused while the file is applied, each with its exact error. The test covers: row-level security on every table, nothing for the anonymous role, foreign-key shape, the full study loop (queue, review, completion), append-only review and verdict logs, card pausing after a lesson is adopted, the book-processing and agent-job functions, the private `books` bucket, the timer, account purge, and a two-user check that neither user can read or change the other's rows (tables, functions, search, storage).
 
 ## What is in it
 
@@ -33,7 +36,7 @@ The migration is meant for an empty project, and also copes with what a new Supa
 
 - Extensions use `create extension if not exists`; pgvector is found wherever it already lives (`public` or `extensions`): the vector type is written without a schema and `match_source_chunks` has `public, extensions, pg_temp` as its search path.
 - `rls_auto_enable()` and the `ensure_rls` event trigger are created only if missing; existing ones (whoever owns them) are not replaced, dropped or changed.
-- The `books` bucket is created only if missing; an existing one keeps its size limit and file types. If it is PUBLIC the migration stops and applies nothing. The four `books_own_folder_*` storage rules are created only if no rule of that name exists (a warning is printed if an existing one is not limited to signed-in users). The `public-assets` bucket is never touched.
+- The `books` bucket is created only if missing; an existing one keeps its size limit and file types. If it is PUBLIC the migration stops and applies nothing. The four `books_own_folder_*` storage rules are created only if no rule of that name exists. An existing rule of that name is left alone ONLY if it is exactly ours (command, permissive/restrictive, roles, USING and WITH CHECK all equal); otherwise the file stops with an error and applies nothing. The `public-assets` bucket is never touched.
 - The privilege step only touches functions this file created and owns, by name. Functions already in `public` (another app's, extension functions) are left as they are. A name this file is meant to open that does not exist is an error.
 - The whole file is one transaction: if anything fails, nothing is applied (tested, including when the failure is not the first error).
 

@@ -14,6 +14,7 @@ begin
       when 'fn_oid'   then (select oid::text from pg_proc where proname = 'rls_auto_enable' and pronamespace = 'public'::regnamespace)
       when 'other_admin_acl' then (select proacl::text from pg_proc where proname = 'other_app_fn_admin')
       when 'other_pg_acl'    then (select proacl::text from pg_proc where proname = 'other_app_fn_pg')
+      when 'rule_delete_oid' then (select oid::text from pg_policy where polname = 'books_own_folder_delete')
       when 'evt_oid'  then (select oid::text from pg_event_trigger where evtname = 'ensure_rls')
       when 'evt_owner' then (select pg_get_userbyid(evtowner) from pg_event_trigger where evtname = 'ensure_rls')
       when 'bucket_books'  then (select row(id, public, file_size_limit, allowed_mime_types)::text from storage.buckets where id = 'books')

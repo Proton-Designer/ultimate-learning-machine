@@ -3229,8 +3229,10 @@ begin
   end if;
 end $$;
 
--- The four folder rules are created only when a rule of that name is not already there
--- (an existing one is left alone; a warning says so if it is not limited to signed-in users).
+-- The four folder rules are created only when a rule of that name is not already there. An existing rule is left
+-- alone ONLY if it is exactly ours (same command, permissive/restrictive, roles, USING and WITH CHECK): ours is
+-- created under a probe name, read back from the catalog, dropped, and compared. Any difference stops the file
+-- (nothing is applied), so a rule that says `true` can never be mistaken for ours.
 do $$
 declare
   v_name text;
@@ -3245,18 +3247,29 @@ declare
        with check (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],
     ['books_own_folder_delete', $p$create policy "books_own_folder_delete" on storage.objects for delete to authenticated
        using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$]];
+  v_probe text;
+  e record;
+  o record;
   i int;
 begin
   for i in 1 .. array_length(v_defs, 1) loop
     v_name := v_defs[i][1];
     v_def := v_defs[i][2];
-    if exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = v_name) then
-      if exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = v_name
-                   and roles <> array['authenticated']::name[]) then
-        raise warning 'storage policy % already exists and is not limited to signed-in users: left as it is, please review it', v_name;
-      end if;
-    else
+    select * into e from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = v_name;
+    if e.policyname is null then
       execute v_def;
+    else
+      v_probe := v_name || '_ulm_probe';
+      execute replace(v_def, '"' || v_name || '"', '"' || v_probe || '"');
+      select * into o from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = v_probe;
+      execute format('drop policy %I on storage.objects', v_probe);
+      if e.cmd is distinct from o.cmd
+         or e.permissive is distinct from o.permissive
+         or e.roles::text is distinct from o.roles::text
+         or e.qual is distinct from o.qual
+         or e.with_check is distinct from o.with_check then
+        raise exception 'storage rule "%" already exists and differs from the ULM one (command, permissive/restrictive, roles, USING or WITH CHECK): nothing was applied; review or drop it, then run this file again', v_name;
+      end if;
     end if;
   end loop;
 end $$;

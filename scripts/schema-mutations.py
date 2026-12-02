@@ -39,11 +39,40 @@ M = {
  'pre_vector_in_public_only': ("embedding vector(384)", "embedding public.vector(384)"),
  'rb_no_transaction': ("begin;\n\n-- pgvector may already", "\n-- pgvector may already"),
  'pub_public_bucket_accepted': ("  if (select public from storage.buckets where id = 'books') then", "  if false then"),
+ # --- items: feedback notes, input limits, existing storage rules (names starting rule_ run test-schema.sh's phase E check)
+ 'feedback_apply_not_idempotent': ("  on conflict (user_id, agent_job_id) where agent_job_id is not null do nothing;\n  return 1;", "  ;\n  return 1;"),
+ 'enqueue_limit_one_byte_too_many': ("if p_input is null or octet_length(p_input::text) > 131072 then", "if p_input is null or octet_length(p_input::text) > 131073 then"),
+ 'enqueue_limit_one_byte_too_few': ("if p_input is null or octet_length(p_input::text) > 131072 then", "if p_input is null or octet_length(p_input::text) > 131071 then"),
+ 'bulk_limit_one_byte_too_many': ("if octet_length((v_unit->'input')::text) > 131072 then", "if octet_length((v_unit->'input')::text) > 131073 then"),
+ 'bulk_limit_one_byte_too_few': ("if octet_length((v_unit->'input')::text) > 131072 then", "if octet_length((v_unit->'input')::text) > 131071 then"),
+ 'note_card_not_same_user': ("ADD CONSTRAINT ai_feedback_notes_card_same_user FOREIGN KEY (user_id, card_id) REFERENCES public.cards(user_id, id) ON DELETE CASCADE;", "ADD CONSTRAINT ai_feedback_notes_card_same_user FOREIGN KEY (card_id) REFERENCES public.cards(id) ON DELETE CASCADE;"),
+ 'note_lesson_not_same_user': ("ADD CONSTRAINT ai_feedback_notes_lesson_same_user FOREIGN KEY (user_id, lesson_id) REFERENCES public.lessons(user_id, id) ON DELETE CASCADE;", "ADD CONSTRAINT ai_feedback_notes_lesson_same_user FOREIGN KEY (lesson_id) REFERENCES public.lessons(id) ON DELETE CASCADE;"),
+ 'note_job_not_same_user': ("ADD CONSTRAINT ai_feedback_notes_job_same_user FOREIGN KEY (user_id, agent_job_id) REFERENCES public.agent_jobs(user_id, id) ON DELETE SET NULL (agent_job_id);", "ADD CONSTRAINT ai_feedback_notes_job_same_user FOREIGN KEY (agent_job_id) REFERENCES public.agent_jobs(id) ON DELETE SET NULL (agent_job_id);"),
+ 'notes_readable_by_all': ("CREATE POLICY ai_feedback_notes_select_own ON public.ai_feedback_notes FOR SELECT TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid)));", "CREATE POLICY ai_feedback_notes_select_own ON public.ai_feedback_notes FOR SELECT TO authenticated USING (true);"),
+ 'rule_command_not_compared': ("      if e.cmd is distinct from o.cmd\n         or e.permissive is distinct from o.permissive\n", "      if e.permissive is distinct from o.permissive\n"),
+ 'rule_permissive_not_compared': ("         or e.permissive is distinct from o.permissive\n", ""),
+ 'rule_roles_not_compared': ("         or e.roles::text is distinct from o.roles::text\n", ""),
+ 'rule_using_not_compared': ("         or e.qual is distinct from o.qual\n", ""),
+ 'rule_with_check_not_compared': ("         or e.with_check is distinct from o.with_check then", "         or false then"),
  'purge_skips_verdicts': ("  alter table public.lesson_verdicts disable trigger lesson_verdicts_no_update;\n", ""),
  'reviews_not_append_only': ("CREATE TRIGGER reviews_no_update BEFORE UPDATE ON public.reviews FOR EACH ROW EXECUTE FUNCTION public.reject_review_mutation();", "-- (trigger removed)"),
  'storage_policy_any_folder': ("using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],\n    ['books_own_folder_insert'", "using (bucket_id = 'books')$p$],\n    ['books_own_folder_insert'"),
 }
+# The ONLY mutations allowed to be refused while the file is being applied (setup), with the exact error each must give.
+# Any other setup error is a problem with the test run, not a caught mistake.
+SETUP_REFUSED = {
+ 'grant_list_typo': 'privileges: function public.start_sesion is not defined by this file (or not owned by postgres)',
+ 'pre_event_trigger_guard_removed': 'Non-superuser owned event trigger must execute a non-superuser owned function',
+ 'pre_rls_auto_enable_replaced': 'function "rls_auto_enable" already exists with same argument types',
+ 'pre_vector_in_public_only': 'type "public.vector" does not exist',
+}
 import sys
+if sys.argv[1] == 'setup-error':
+    import os
+    ov = os.environ.get('ULM_TEST_SETUP_ERROR_OVERRIDE', '')   # test-harness self-test only: "name|text"
+    if ov.split('|', 1)[0] == sys.argv[2]:
+        print(ov.split('|', 1)[1]); sys.exit(0)
+    print(SETUP_REFUSED.get(sys.argv[2], '')); sys.exit(0)
 if sys.argv[1] == 'list':
     print('\n'.join(M)); sys.exit(0)
 src = open(sys.argv[1]).read()

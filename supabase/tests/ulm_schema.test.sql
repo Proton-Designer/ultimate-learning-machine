@@ -646,6 +646,98 @@ do $$ begin
 end $$;
 drop table public.ulm_test_rls_probe;
 
+\echo == 5e. agent-job input limit, feedback notes (applied once, only about your own things, only readable by you)
+-- C: feedback applied twice for one job leaves ONE note (the first stays); input exactly at the limit passes, one byte more is refused
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"cccccccc-0000-0000-0000-00000000000c","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'cccccccc-0000-0000-0000-00000000000c', true);
+do $$
+declare j uuid; j2 uuid; n int; v_n int; v_in jsonb;
+begin
+  j := public.enqueue_agent_job('self_mastery.teach_back_grade', 'lesson', 'c4000000-0000-0000-0000-000000000001', '{"explanation":"twice"}'::jsonb, 5);
+  perform public.claim_agent_jobs('self_mastery.teach_back_grade', 1, j, null);
+  perform public.begin_agent_job_submit(j, null);
+  if public.apply_agent_feedback_note(j, 'first note', 3, null) <> 1 then raise exception 'first apply'; end if;
+  perform public.apply_agent_feedback_note(j, 'second try', 1, null);   -- must not fail and must not add a note
+  select count(*) into n from public.ai_feedback_notes where agent_job_id = j;
+  if n <> 1 then raise exception 'feedback applied twice for one job left % notes', n; end if;
+  if (select feedback_text from public.ai_feedback_notes where agent_job_id = j) <> 'first note' then raise exception 'the second apply replaced the first note'; end if;
+
+  -- the limit is on the text form of the input: build one of EXACTLY 131072 bytes
+  v_n := 131072 - octet_length(jsonb_build_object('x', '')::text);
+  v_in := jsonb_build_object('x', repeat('a', v_n));
+  if octet_length(v_in::text) <> 131072 then raise exception 'test setup: input is % bytes, not 131072', octet_length(v_in::text); end if;
+  j2 := public.enqueue_agent_job('self_mastery.teach_back_grade', 'lesson', 'c4000000-0000-0000-0000-000000000001', v_in, 5);
+  if j2 is null then raise exception 'input exactly at the limit was refused'; end if;
+  v_in := jsonb_build_object('x', repeat('a', v_n + 1));
+  perform ulm_test.expect_msg(format('select public.enqueue_agent_job(%L, %L, %L, %L::jsonb, 5)',
+            'self_mastery.teach_back_grade', 'lesson', 'c4000000-0000-0000-0000-000000000001', v_in::text), 'job input too large');
+  perform set_config('ulm.job_c2', j2::text, false);
+end $$;
+commit;
+
+-- the worker's bulk queueing has the same limit (service role)
+begin;
+set local role service_role;
+do $$
+declare v_n int; v_in jsonb;
+begin
+  v_n := 131072 - octet_length(jsonb_build_object('x', '')::text);
+  v_in := jsonb_build_object('x', repeat('a', v_n));
+  if octet_length(v_in::text) <> 131072 then raise exception 'test setup: input is % bytes, not 131072', octet_length(v_in::text); end if;
+  if public.enqueue_book_stage_jobs('cccccccc-0000-0000-0000-00000000000c', 'c1000000-0000-0000-0000-000000000001', 'extracting_lessons',
+       jsonb_build_array(jsonb_build_object('unit_id', 'limit_ok', 'input', v_in))) <> 1 then
+    raise exception 'bulk input exactly at the limit was not queued';
+  end if;
+  v_in := jsonb_build_object('x', repeat('a', v_n + 1));
+  perform ulm_test.expect_msg(format('select public.enqueue_book_stage_jobs(%L, %L, %L, %L::jsonb)',
+            'cccccccc-0000-0000-0000-00000000000c', 'c1000000-0000-0000-0000-000000000001', 'extracting_lessons',
+            jsonb_build_array(jsonb_build_object('unit_id', 'limit_over', 'input', v_in))::text), 'job input too large');
+end $$;
+commit;
+
+-- a note cannot point at another user's card, lesson or job, even when it is written by the table owner (RLS does not apply to the owner)
+do $$
+declare a_job uuid; c_job uuid := current_setting('ulm.job_c2')::uuid; n int;
+begin
+  select id into a_job from public.agent_jobs where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' limit 1;
+  if a_job is null then raise exception 'test setup: A has no job'; end if;
+  perform ulm_test.expect_err($q$insert into public.ai_feedback_notes (user_id, kind, card_id, attempt_text, feedback_text)
+            values ('cccccccc-0000-0000-0000-00000000000c', 'answer_feedback', 'a5000000-0000-0000-0000-000000000001', 'x', 'y')$q$, '%"ai_feedback_notes_card_same_user"%');
+  perform ulm_test.expect_err($q$insert into public.ai_feedback_notes (user_id, kind, lesson_id, attempt_text, feedback_text)
+            values ('cccccccc-0000-0000-0000-00000000000c', 'teach_back', 'a4000000-0000-0000-0000-000000000001', 'x', 'y')$q$, '%"ai_feedback_notes_lesson_same_user"%');
+  perform ulm_test.expect_err(format($q$insert into public.ai_feedback_notes (user_id, kind, lesson_id, attempt_text, feedback_text, agent_job_id)
+            values ('cccccccc-0000-0000-0000-00000000000c', 'teach_back', 'c4000000-0000-0000-0000-000000000001', 'x', 'y', %L)$q$, a_job), '%"ai_feedback_notes_job_same_user"%');
+  -- the same inserts with C's OWN card, lesson and job work (so the refusals above are about whose they are, nothing else)
+  insert into public.ai_feedback_notes (user_id, kind, lesson_id, attempt_text, feedback_text, agent_job_id)
+    values ('cccccccc-0000-0000-0000-00000000000c', 'teach_back', 'c4000000-0000-0000-0000-000000000001', 'x', 'y', c_job);
+  delete from public.ai_feedback_notes where agent_job_id = c_job;
+  select count(*) into n from public.ai_feedback_notes where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+  if n < 1 then raise exception 'test setup: A has no feedback note'; end if;
+end $$;
+
+-- B cannot read, change or delete A's notes
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-00000000000b","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-00000000000b', true);
+do $$
+declare n bigint;
+begin
+  select count(*) into n from public.ai_feedback_notes where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' or card_id = 'a5000000-0000-0000-0000-000000000001';
+  if n <> 0 then raise exception 'B can read % notes of A', n; end if;
+  update public.ai_feedback_notes set feedback_text = 'hijacked' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'B changed % notes of A', n; end if;
+  delete from public.ai_feedback_notes where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'B deleted % notes of A', n; end if;
+end $$;
+commit;
+do $$
+begin
+  if not exists (select 1 from public.ai_feedback_notes where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' and feedback_text <> 'hijacked') then raise exception 'A note is gone or changed'; end if;
+end $$;
+
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$
 declare r record; n bigint;
