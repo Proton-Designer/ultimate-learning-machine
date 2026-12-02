@@ -25,6 +25,7 @@ export const SIGNED_OUT_ONLY_PAGES: readonly string[] = ["/login", "/signup", "/
 export const SESSION_CREATING_ROUTES: readonly string[] = ["/auth/confirm"];
 export const SECRET_GUARDED_ROUTES: Readonly<Record<string, RegExp>> = {
   "/api/self-mastery/ingestion/step": /\brequireIngestionSecret\s*\(/,
+  "/api/notifications/due": /\brequireCronSecret\s*\(/,
 };
 export const PUBLIC_ROUTE_HANDLERS: readonly string[] = [...SESSION_CREATING_ROUTES, ...Object.keys(SECRET_GUARDED_ROUTES)];
 

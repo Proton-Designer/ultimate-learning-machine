@@ -280,7 +280,7 @@ export default function H() { return null; }
 
 describe("the files allowed to use the RLS-bypassing client come from the secret-guarded route list", () => {
   it("is exactly the route file of each secret-guarded path, and nothing else", () => {
-    expect(SERVICE_ROLE_ROUTE_FILES).toEqual(["app/api/self-mastery/ingestion/step/route.ts"]);
+    expect(SERVICE_ROLE_ROUTE_FILES).toEqual(["app/api/self-mastery/ingestion/step/route.ts", "app/api/notifications/due/route.ts"]);
     expect(SERVICE_ROLE_ROUTE_FILES).toEqual(Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`));
   });
 });
