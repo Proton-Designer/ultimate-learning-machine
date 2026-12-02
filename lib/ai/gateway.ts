@@ -28,7 +28,7 @@ import { HEADROOM_FULL_REASONING_TOKENS, planReasoning, type ReasoningEffort } f
 
 export interface GatewayChatOptions {
   /**
-   * MULTI-PROVIDER, REVERSED 2026-09-15 (the Lead's fix): earlier same-day
+   * MULTI-PROVIDER, REVERSED: earlier same-day
    * versions of this file left "which provider did this user pick" to the
    * caller, on the theory that it kept the gateway free of a preferences-
    * table dependency. That theory failed 3 for 3 against real callers
@@ -50,7 +50,7 @@ export interface GatewayChatOptions {
    * lookup when omitted (one query serves both, not two). 'cheap' = the
    * resolved provider's own budget model; 'capable' = its flagship.
    * Ingestion (gateway-provider.ts) passes this explicitly as "cheap" —
-   * Addition A, the Lead: bulk book processing must NEVER ride a user's
+   * Bulk book processing must NEVER ride a user's
    * chosen flagship tier, which would spend real money per book. That
    * explicit override wins regardless of what the user's own tier
    * preference says.
@@ -64,7 +64,7 @@ export interface GatewayChatOptions {
   effort?: ReasoningEffort;
   /**
    * Overrides client.ts's TIMEOUT_MS default (20s) for this call. Found
-   * necessary live, 2026-09-14: self-mastery's ingestion extraction calls
+   * necessary in live use: self-mastery's ingestion extraction calls
    * (larger chunks, up to 1000 output tokens) timed out at 20s in
    * production — see gateway-provider.ts's own call sites for the values
    * chosen and why. Every OTHER caller (answer feedback, verifyKey, etc.)
@@ -151,7 +151,7 @@ export async function gatewayChat(
 
   // This user's OWN monthly budget (their own key still spends their own
   // money). The shared-key global cap that used to sit before this check was
-  // removed with the shared key (2026-10-25). See lib/ai/monthly-spend-cap.ts.
+  // removed with the shared key. See lib/ai/monthly-spend-cap.ts.
   const monthlyCheck = await checkMonthlySpendCap(supabase, userId, provider, model, promptChars, maxTokens, {
     store: opts.usageStore,
     at: opts.now,
@@ -221,8 +221,8 @@ export interface IngestionKeyCheck {
 }
 
 /**
- * Book ingestion's own upload-gate check (2026-09-15, the Lead's fix,
- * Addition A's sibling): `gateway-provider.ts`'s `chatJson` omits
+ * Book ingestion's own upload-gate check
+ * (a sibling of the cheap-tier rule above): `gateway-provider.ts`'s `chatJson` omits
  * `provider` on every call, so it now resolves to the book OWNER's saved
  * preference (this file's own reversal, above) -- which means the upload
  * gate must check THAT SAME resolution, not assume DeepSeek. Before this,

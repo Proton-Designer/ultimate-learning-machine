@@ -45,7 +45,7 @@ const createSignedUploadUrlMock = vi.fn(async (_path: string) => ({
   error: null as { message: string } | null,
 }));
 const listMock = vi.fn(
-  async (_dir: string, _opts: { search: string }) =>
+  async (_dir: string, _opts: { search: string; limit?: number }) =>
     ({ data: [] as { name: string; metadata: Record<string, unknown> | null }[], error: null as { message: string } | null })
 );
 const removeMock = vi.fn(async (_paths: string[]) => ({ error: null as { message: string } | null }));
@@ -87,7 +87,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
     it("mints a signed upload url under <user_id>/<book_id>.pdf after inserting the books row", async () => {
       const { prepareBookUpload } = await import("../self-mastery-actions");
 
-      const result = await prepareBookUpload("A Book", "", "standard", 5_000_000);
+      const result = await prepareBookUpload("A Book", "", "standard", 5_000_000, "book.pdf");
 
       expect(fromMock).toHaveBeenCalledWith("books");
       expect(createSignedUploadUrlMock).toHaveBeenCalledTimes(1);
@@ -135,7 +135,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
     it("succeeds for a file far larger than Next's old 1MB server-action body cap", async () => {
       const { prepareBookUpload } = await import("../self-mastery-actions");
 
-      const result = await prepareBookUpload("A Big Book", "", "standard", 40 * 1024 * 1024);
+      const result = await prepareBookUpload("A Big Book", "", "standard", 40 * 1024 * 1024, "book.pdf");
 
       expect(result.ok).toBe(true);
     });
@@ -144,7 +144,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
       hasUsableIngestionKeyMock.mockResolvedValue({ usable: false, providerLabel: "Claude" });
       const { prepareBookUpload } = await import("../self-mastery-actions");
 
-      const result = await prepareBookUpload("A Book", "", "standard", 5_000_000);
+      const result = await prepareBookUpload("A Book", "", "standard", 5_000_000, "book.pdf");
 
       expect(result).toMatchObject({ ok: true });
       expect(createSignedUploadUrlMock).toHaveBeenCalled();
@@ -154,7 +154,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
       isIngestionAvailableMock.mockResolvedValue(false);
       const { prepareBookUpload } = await import("../self-mastery-actions");
 
-      const result = await prepareBookUpload("A Book", "", "standard", 5_000_000);
+      const result = await prepareBookUpload("A Book", "", "standard", 5_000_000, "book.pdf");
 
       expect(result).toEqual({ ok: false, message: "driver down message" });
       expect(hasUsableIngestionKeyMock).not.toHaveBeenCalled();
@@ -164,7 +164,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
     it("refuses a blank title before touching `books`", async () => {
       const { prepareBookUpload } = await import("../self-mastery-actions");
 
-      const result = await prepareBookUpload("   ", "", "standard", 5_000_000);
+      const result = await prepareBookUpload("   ", "", "standard", 5_000_000, "book.pdf");
 
       expect(result).toEqual({ ok: false, message: "Give this book a title." });
       expect(fromMock).not.toHaveBeenCalled();
@@ -173,7 +173,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
     it("refuses a zero-byte file before touching `books`", async () => {
       const { prepareBookUpload } = await import("../self-mastery-actions");
 
-      const result = await prepareBookUpload("A Book", "", "standard", 0);
+      const result = await prepareBookUpload("A Book", "", "standard", 0, "book.pdf");
 
       expect(result).toEqual({ ok: false, message: "That file is empty." });
       expect(fromMock).not.toHaveBeenCalled();
@@ -185,7 +185,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
       const { prepareBookUpload } = await import("../self-mastery-actions");
       const { BOOK_MAX_SIZE_MESSAGE } = await import("@/lib/self-mastery/book-upload-limits");
 
-      const result = await prepareBookUpload("A Book", "", "standard", 51 * 1024 * 1024);
+      const result = await prepareBookUpload("A Book", "", "standard", 51 * 1024 * 1024, "book.pdf");
 
       expect(result).toEqual({ ok: false, message: BOOK_MAX_SIZE_MESSAGE });
       expect(fromMock).not.toHaveBeenCalled();
@@ -194,7 +194,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
     it("accepts a 49MB file", async () => {
       const { prepareBookUpload } = await import("../self-mastery-actions");
 
-      const result = await prepareBookUpload("A Book", "", "standard", 49 * 1024 * 1024);
+      const result = await prepareBookUpload("A Book", "", "standard", 49 * 1024 * 1024, "book.pdf");
 
       expect(result.ok).toBe(true);
     });
@@ -203,7 +203,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
       createSignedUploadUrlMock.mockResolvedValue({ data: null, error: { message: "storage down" } });
       const { prepareBookUpload } = await import("../self-mastery-actions");
 
-      const result = await prepareBookUpload("A Book", "", "standard", 5_000_000);
+      const result = await prepareBookUpload("A Book", "", "standard", 5_000_000, "book.pdf");
 
       expect(result.ok).toBe(false);
       expect(fromMock).toHaveBeenCalledWith("books");
@@ -231,7 +231,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
         const { getPayload } = captureInsertPayload();
         const { prepareBookUpload } = await import("../self-mastery-actions");
 
-        await prepareBookUpload("A Book", "", "standard", 5_000_000);
+        await prepareBookUpload("A Book", "", "standard", 5_000_000, "book.pdf");
 
         expect(getPayload()?.ingestion_mode).toBe("standard");
       });
@@ -240,7 +240,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
         const { getPayload } = captureInsertPayload();
         const { prepareBookUpload } = await import("../self-mastery-actions");
 
-        await prepareBookUpload("A Book", "", "batch", 5_000_000);
+        await prepareBookUpload("A Book", "", "batch", 5_000_000, "book.pdf");
 
         expect(getPayload()?.ingestion_mode).toBe("batch");
       });
@@ -250,7 +250,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
         const { prepareBookUpload } = await import("../self-mastery-actions");
 
         // @ts-expect-error -- exercising the defensive narrowing against a bad value
-        await prepareBookUpload("A Book", "", "something-else", 5_000_000);
+        await prepareBookUpload("A Book", "", "something-else", 5_000_000, "book.pdf");
 
         expect(getPayload()?.ingestion_mode).toBe("standard");
       });
@@ -287,7 +287,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
 
       const result = await finalizeBookUpload("book-1", "user-1/book-1.pdf");
 
-      expect(result).toEqual({ ok: false, message: "Upload not found -- it may have failed or expired" });
+      expect(result).toEqual({ ok: false, message: "We couldn't find your upload. It may have been cut off. Please try again." });
     });
 
     it("re-reads the real object metadata from Storage (not client input), flips to processing, and enqueues an ingestion job", async () => {
@@ -311,7 +311,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
       const result = await finalizeBookUpload("book-1", "user-1/book-1.pdf");
 
       expect(result.ok).toBe(false);
-      expect(removeMock).toHaveBeenCalledWith(["user-1/book-1.pdf"]);
+      expect(removeMock).toHaveBeenCalledWith(["user-1/book-1.pdf", "user-1/book-1.epub", "user-1/book-1.txt", "user-1/book-1.md"]);
       const deletedBooks = fromMock.mock.calls.some(([table], i) => {
         const chain = fromMock.mock.results[i]!.value as { delete: { mock: { calls: unknown[] } } };
         return table === "books" && chain.delete.mock.calls.length > 0;
@@ -369,7 +369,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
         const result = await finalizeBookUpload("book-1", path);
 
         expect(result).toEqual({ ok: true, bookId: "book-1" });
-        expect(listMock).toHaveBeenCalledWith("user-1", { search: name });
+        expect(listMock).toHaveBeenCalledWith("user-1", { search: name, limit: 100 });
         expect(fromMock).toHaveBeenCalledWith("ingestion_jobs");
         expect(removeMock).not.toHaveBeenCalled();
       });
@@ -381,7 +381,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
         const result = await finalizeBookUpload("book-1", "user-1/book-1.epub");
 
         expect(result.ok).toBe(false);
-        expect(removeMock).toHaveBeenCalledWith(["user-1/book-1.epub"]);
+        expect(removeMock).toHaveBeenCalledWith(["user-1/book-1.pdf", "user-1/book-1.epub", "user-1/book-1.txt", "user-1/book-1.md"]);
       });
 
       it("refuses a path with an extension lesson ingestion does not accept, without touching Storage", async () => {
@@ -410,7 +410,8 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
           const result = await finalizeBookUpload("book-1", path);
 
           expect(result.ok, path).toBe(false);
-          expect(removeMock, path).toHaveBeenCalledWith([path]);
+          const base = path.slice(0, path.lastIndexOf("."));
+          expect(removeMock, path).toHaveBeenCalledWith([`${base}.pdf`, `${base}.epub`, `${base}.txt`, `${base}.md`]);
         }
       });
 
@@ -430,7 +431,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
       const result = await finalizeBookUpload("book-1", "user-1/book-1.pdf");
 
       expect(result.ok).toBe(false);
-      expect(removeMock).toHaveBeenCalledWith(["user-1/book-1.pdf"]);
+      expect(removeMock).toHaveBeenCalledWith(["user-1/book-1.pdf", "user-1/book-1.epub", "user-1/book-1.txt", "user-1/book-1.md"]);
     });
 
     it("removes the object and deletes the row when the real object exceeds the size ceiling", async () => {
@@ -440,7 +441,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
       const result = await finalizeBookUpload("book-1", "user-1/book-1.pdf");
 
       expect(result.ok).toBe(false);
-      expect(removeMock).toHaveBeenCalledWith(["user-1/book-1.pdf"]);
+      expect(removeMock).toHaveBeenCalledWith(["user-1/book-1.pdf", "user-1/book-1.epub", "user-1/book-1.txt", "user-1/book-1.md"]);
     });
   });
 

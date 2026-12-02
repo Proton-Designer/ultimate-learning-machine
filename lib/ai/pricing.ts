@@ -127,7 +127,7 @@ export function estimateWorstCaseCostUsd(model: string, promptChars: number, max
 }
 
 /**
- * MULTI-PROVIDER (Phase 1, 2026-09-14) — added as a layer ON TOP of the
+ * MULTI-PROVIDER — added as a layer ON TOP of the
  * DeepSeek-only functions above, which stay completely untouched: same
  * signature, same arithmetic, same tests, unmodified. `gatewayChat` (the
  * only real caller of either) now calls this instead, so DeepSeek's own

@@ -38,7 +38,7 @@ export interface AgentJobRow {
 export interface AgentJobKindDef {
   kind: AgentJobKind;
   label: string;
-  /** What the job is about (migration 280): the card or lesson a note attaches to, or the book a step belongs to. */
+  /** What the job is about: the card or lesson a note attaches to, or the book a step belongs to. */
   subjectType: "card" | "lesson" | "book";
   /** The input field holding the person's text, whose length `maxInputChars` bounds. */
   textField: string;

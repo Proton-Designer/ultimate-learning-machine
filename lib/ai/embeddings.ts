@@ -6,7 +6,7 @@ import { computeActualEmbeddingCostUsd, estimateWorstCaseEmbeddingCostUsd, estim
 import { recordUsage, getDefaultUsageStore, type UsageStore } from "./usage-log";
 
 /**
- * Real embeddings via the user's OWN provider keys (P2-13). BYOK ONLY --
+ * Real embeddings via the user's OWN provider keys. BYOK ONLY --
  * same posture as lib/ai/transcription.ts's header states for exactly the
  * same reason: this spends the USER's own money on THEIR own key, never
  * the shared/allowlisted server key `resolveApiKey`/`resolveApiKeyWithSource`
@@ -21,9 +21,9 @@ import { recordUsage, getDefaultUsageStore, type UsageStore } from "./usage-log"
  *
  * 384 DIMENSIONS, DELIBERATELY, TO MATCH EXISTING STORAGE: both
  * `source_chunks.embedding` and `lessons.embedding` are `vector(384)`
- * (migrations 063/064) -- already applied, already there, chosen for a
- * local sentence-transformer model this repo never shipped (security
- * reasons, ADR-003/R43). OpenAI's `text-embedding-3-small` and Google's
+ *  -- already applied, already there, chosen for a
+ * local sentence-transformer model this app never shipped (a security
+ * decision). OpenAI's `text-embedding-3-small` and Google's
  * `gemini-embedding-001` BOTH support requesting a smaller output size
  * (Matryoshka Representation Learning -- the model is trained so the most
  * important information sits toward the front of the vector, so
@@ -37,7 +37,7 @@ import { recordUsage, getDefaultUsageStore, type UsageStore } from "./usage-log"
  * genuinely atypical value for that provider, flagged here rather than
  * silently assumed risk-free.
  *
- * FIXED PROVIDER PREFERENCE ORDER (the Lead's explicit ruling): OpenAI
+ * FIXED PROVIDER PREFERENCE ORDER: OpenAI
  * first, then Google, whichever key the user actually has stored. DeepSeek
  * (the app's default chat provider) has no public embeddings API and is
  * never attempted.
@@ -49,7 +49,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const PROVIDER_PREFERENCE: EmbeddingProvider[] = ["openai", "google"];
 
 /**
- * The one place the provider->model-name mapping lives (P2-13D). Previously
+ * The one place the provider->model-name mapping lives. Previously
  * duplicated inline at this file's own recordUsage call AND at
  * worker-stages.ts's embeddingStage -- a third call site (semantic-search.ts)
  * made the duplication risk of the two independently drifting real enough

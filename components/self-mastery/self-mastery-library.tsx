@@ -11,7 +11,9 @@ import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
 import { SessionEntryCard } from "./session/session-entry-card";
 import { TeachBackPanel } from "./teach-back-panel";
 import { SemanticSearchPanel } from "./semantic-search-panel";
+import { UploadBookDialog } from "@/components/upload/upload-book-dialog";
 import { getSelfMasteryLibrary } from "@/lib/self-mastery/get-library";
+import { INGESTION_UNAVAILABLE_MESSAGE, isIngestionAvailable } from "@/lib/self-mastery/ingestion-availability";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
 import { getDueSummary } from "@/app/(app)/personal/self-mastery-session-actions";
 import { contentTypeLabel, percentReadSuffix, type LibraryBook } from "@/lib/self-mastery/types";
@@ -32,19 +34,30 @@ function statusLine(book: LibraryBook, now: Date): string {
 
 /**
  * The library: every book with its state, the review entry card, and rename / delete / retry on each book.
- * Slots left for later cards, in this order: upload button in the header and empty state (upload card), read button on a book
- * (reader card), weekly recap above the grid (notifications card).
+ * "Add a book" sits next to the title and in the empty library; while book processing is not running it is replaced by a plain
+ * message (a button that fails is worse than none). Search and "Explain it back" sit above the grid. Slots left for later cards, in this
+ * order: read button on a book (reader card), weekly recap above the grid (notifications card).
  */
 export async function SelfMasteryLibrary() {
   const books = await getSelfMasteryLibrary();
   const dueSummary = await getDueSummary();
   const now = new Date();
+  const canAddBooks = await isIngestionAvailable();
 
   return (
     <PageContainer>
       {/* A book finishes in minutes now, so a processing card moves on its own (5 s, paused in a hidden tab). */}
       <AutoRefreshWhileProcessing active={books.some((b) => b.status === "processing" || b.status === "uploading")} />
-      <PageHeader title="Library" description="Your books and what you remember from them." />
+      <PageHeader
+        title="Library"
+        description="Your books and what you remember from them."
+        actions={canAddBooks ? <UploadBookDialog /> : undefined}
+      />
+      {canAddBooks ? null : (
+        <p className="text-sm text-muted-foreground" role="status" data-testid="adding-unavailable">
+          {INGESTION_UNAVAILABLE_MESSAGE}
+        </p>
+      )}
 
       <SessionEntryCard dueSummary={dueSummary} />
 
@@ -57,6 +70,7 @@ export async function SelfMasteryLibrary() {
           <p className="max-w-sm text-sm text-muted-foreground">
             Books you add show up here with their lessons and how well you remember them. Once a book is added you can review it from this page.
           </p>
+          {canAddBooks ? <UploadBookDialog /> : null}
         </div>
       ) : (
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Books">

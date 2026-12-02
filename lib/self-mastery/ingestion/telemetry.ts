@@ -1,6 +1,6 @@
 /**
- * Per-stage-attempt telemetry (R9 item 5, A5 gate 2). Writes to
- * `ingestion_job_stage_attempts` (migration 107) — one row per attempt,
+ * Per-stage-attempt telemetry. Writes to
+ * `ingestion_job_stage_attempts` — one row per attempt,
  * `started_at` set the moment work begins, `finished_at`/`succeeded`/
  * `tokens_in`/`tokens_out`/`error` set the moment it ends.
  *
@@ -41,7 +41,7 @@ export interface StageAttemptHandle {
 }
 
 /**
- * BUG FOUND LIVE, running item 7, alongside the uuid one above: a thrown
+ * BUG FOUND LIVE, running the real-book run, alongside the uuid one above: a thrown
  * Supabase client error (`PostgrestError` -- what every `if (error) throw
  * error` in worker-stages.ts throws) is a plain object with a `.message`
  * string, never `instanceof Error`. `e instanceof Error ? e.message :
@@ -88,7 +88,7 @@ export async function beginStageAttempt(
       // client-supplied. Whatever is passed here is unconditionally
       // overwritten by that trigger before the row is stored.
       //
-      // BUG FOUND LIVE, running item 7: an empty string ("") here fails
+      // BUG FOUND LIVE, running the real-book run: an empty string ("") here fails
       // BEFORE the trigger ever runs -- Postgres has to type-check an
       // INSERT's literal values against the column's declared type
       // (`uuid`) as part of parsing the statement, and that check happens

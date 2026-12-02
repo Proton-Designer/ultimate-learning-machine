@@ -4,7 +4,7 @@ import { untypedRpc } from "@/lib/self-mastery/untyped-from";
 /**
  * Self-chaining for the ingestion step route. One poll's loop (step-loop.ts) stops after ~240 s of work. When it stopped
  * because the TIME BUDGET ran out (so work remains), the route asks the DATABASE to poke it again right away
- * (`kick_ingestion_driver`, migration 273: a pg_net POST, the same origin and request shape as the 1-minute cron) instead
+ * (`kick_ingestion_driver`: a pg_net POST, the same origin and request shape as the 1-minute cron) instead
  * of waiting up to a minute. pg_net is asynchronous, so this function never waits on the next run.
  *
  * Rails: chain ONLY after a 'budget' stop (the caller checks); a hop counter carried in the `x-ingestion-hop` header and
