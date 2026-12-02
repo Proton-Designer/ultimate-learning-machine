@@ -9,7 +9,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { classifyPath } from "./route-access";
+import { classifyPath, SECRET_GUARDED_ROUTES, SESSION_CREATING_ROUTES } from "./route-access";
 
 export const SESSION_CHECK = /\b(?:requireUser|getAuthedUser|requirePageUser)\s*\(/;
 export const HANDLER_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
@@ -209,6 +209,33 @@ export function findAccessProblems(appDir: string): string[] {
       else if (!checks(page.body)) problems.push(`${where}: the page itself must call requirePageUser() (a layout alone is not re-run on every navigation)`);
     }
 
+    // A route handler that is open to callers without a session: it must be one of the named kinds, and a secret-guarded one must run its
+    // check FIRST in every method and return the refusal. (A handler that only calls the check and drops the answer is not guarded.)
+    if (isRouteFile(file) && classifyPath(url) === "public") {
+      if (hasIndirectExports(src)) problems.push(`${where}: re-exports hide the handlers; export each method directly`);
+      const handlers = exportedFunctions(src).filter((f) => (HANDLER_METHODS as readonly string[]).includes(f.name));
+      if (handlers.length === 0) problems.push(`${where}: no GET/POST/... handler found`);
+      const secretCheck = SECRET_GUARDED_ROUTES[url];
+      if (secretCheck) {
+        for (const h of handlers) {
+          const at = h.body.search(secretCheck);
+          if (at < 0) {
+            problems.push(`${where}: ${h.name} on ${url} must call its secret check itself (${secretCheck.source})`);
+            continue;
+          }
+          if (/\bawait\b|createServiceRoleClient|createClient|\bfetch\s*\(|\bsupabase\b/.test(h.body.slice(0, at))) {
+            problems.push(`${where}: ${h.name} on ${url} must run its secret check FIRST, before it awaits or opens a database client`);
+          }
+          const after = h.body.slice(at).replace(/^[^;]*;/, "");
+          if (!/^\s*if\s*\([^)]*\)\s*(?:\{\s*)?return\b/.test(after)) {
+            problems.push(`${where}: ${h.name} on ${url} must return the refusal of its secret check (\`if (denied) return denied;\`)`);
+          }
+        }
+      } else if (!SESSION_CREATING_ROUTES.includes(url)) {
+        problems.push(`${where}: ${url} is open without a session but is not one of the named kinds in route-access.ts`);
+      }
+    }
+
     if (isRouteFile(file) && classifyPath(url) !== "public") {
       if (hasIndirectExports(src)) problems.push(`${where}: re-exports hide the handlers; export each method directly`);
       const handlers = exportedFunctions(src).filter((f) => (HANDLER_METHODS as readonly string[]).includes(f.name));
@@ -237,11 +264,19 @@ export function findAccessProblems(appDir: string): string[] {
   return problems;
 }
 
-/** Files that import the RLS-bypassing client from user-facing code (app/ or components/). */
-export function findServiceRoleImports(dirs: string[]): string[] {
+/**
+ * Route handlers that may use the RLS-bypassing client, by path: only machine routes that are guarded by their own secret
+ * (see SECRET_GUARDED_ROUTES in route-access.ts). The processing route reads and advances every person's jobs, which no
+ * signed-in client could.
+ */
+export const SERVICE_ROLE_ROUTE_FILES: readonly string[] = ["app/api/self-mastery/ingestion/step/route.ts"];
+
+/** Files that import the RLS-bypassing client from user-facing code (app/ or components/), except the named secret-guarded route files. */
+export function findServiceRoleImports(dirs: string[], allowedFiles: readonly string[] = []): string[] {
+  const posix = (f: string) => f.split(path.sep).join("/");
   return dirs
     .flatMap(walk)
     .filter((f) => SOURCE_FILE.test(f))
     .filter((f) => /supabase\/service-role/.test(readFileSync(f, "utf8")))
-    .map((f) => f);
+    .filter((f) => !allowedFiles.some((a) => posix(f).endsWith("/" + a)));
 }

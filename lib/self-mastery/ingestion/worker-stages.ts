@@ -118,7 +118,7 @@ export type StageHandler = (ctx: StageContext) => Promise<StageWorkResult>;
  * `tokensIn`/`tokensOut`, which only typechecks against the union of the
  * two concrete classes, not the shared interface.
  */
-function resolveIngestionProvider(ctx: StageContext): DevShimProvider | GatewayLlmProvider {
+export function resolveIngestionProvider(ctx: StageContext): DevShimProvider | GatewayLlmProvider {
   return DevShimProvider.fromEnv() ?? new GatewayLlmProvider(ctx.supabase, ctx.job.user_id);
 }
 
