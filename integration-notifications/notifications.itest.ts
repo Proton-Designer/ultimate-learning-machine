@@ -10,7 +10,7 @@
  */
 import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signJwt } from "../integration/fake-services";
 import type { PushSender } from "@/lib/notifications/send-push";
@@ -194,6 +194,34 @@ describe("at most 10 devices per person, also when two saves arrive at the same 
     expect(await core.removeSubscriptionCore(db[B], B, device("b-after-f"))).toEqual({ ok: true });
   });
 
+  it("two DIFFERENT people saving at the same moment: neither is refused", async () => {
+    for (let round = 1; round <= 3; round++) {
+      const results = await Promise.all([core.saveSubscriptionCore(db[B], B, sub(`pair-${round}-b`)), core.saveSubscriptionCore(db[C], C, sub(`pair-${round}-c`))]);
+      expect(results, `round ${round}`).toEqual([{ ok: true }, { ok: true }]);
+    }
+    psql(`delete from public.push_subscriptions where endpoint like '%/pair-%'`);
+  });
+
+  it("the lock is per person: while one person's lock is held, that person's save waits and another person's save does not", async () => {
+    // a second database session holds B's device lock (the same key the trigger takes) for about 4 seconds
+    const holder = new Promise<void>((resolve) => {
+      execFile("docker", ["exec", CONTAINER, "psql", "-U", "postgres", "-X", "-At", "-c", `begin; select pg_advisory_xact_lock(hashtextextended('push_devices:${B}', 0)); select pg_sleep(4); commit;`], () => resolve());
+    });
+    await new Promise((r) => setTimeout(r, 1200)); // the holder has the lock by now
+    const t0 = performance.now();
+    const other = await core.saveSubscriptionCore(db[C], C, sub("lock-c"));
+    const otherMs = performance.now() - t0;
+    expect(other).toEqual({ ok: true });
+    expect(otherMs, "another person's save must not wait for B's lock (a lock shared by everyone would)").toBeLessThan(1500);
+    const t1 = performance.now();
+    const same = await core.saveSubscriptionCore(db[B], B, sub("lock-b"));
+    const sameMs = performance.now() - t1;
+    expect(same).toEqual({ ok: true });
+    expect(sameMs, "B's own save waits for B's lock (the trigger really takes this person's lock)").toBeGreaterThan(1200);
+    await holder;
+    psql(`delete from public.push_subscriptions where endpoint like '%/lock-%'`);
+  });
+
   it("two saves at the same moment with nine devices stored: exactly one is accepted, the person ends with exactly 10", async () => {
     psql(`delete from public.push_subscriptions where user_id = '${F}' and endpoint = '${device("f-10")}'`); // nine left
     for (let round = 1; round <= 5; round++) {
@@ -292,6 +320,34 @@ describe("the daily 'cards are due' send: each person's own time zone, once a da
 
   it("nothing was ever recorded for the person with nothing due or the one who switched reminders off", () => {
     expect(num(`select count(*) from public.due_card_notification_log where user_id in ('${C}', '${D}')`)).toBe(0);
+  });
+});
+
+describe("a reminder window that runs past midnight is ONE reminder (UTC and a person's own local time)", () => {
+  const claims = (user: string) => psql(`select sent_date from public.due_card_notification_log where user_id = '${user}' order by sent_date`).split("\n").filter(Boolean);
+  const run = async (iso: string) => {
+    sent = [];
+    await due.dispatchDueCardNotifications(service, new Date(iso), deps(recordingSender));
+    return names();
+  };
+
+  it("UTC: a 22:00 reminder sends at 22:00, not again at 23:59, 00:00 or 00:30, and again the next evening", async () => {
+    psql(`update public.user_settings set notification_enabled = true, notification_time = '22:00' where user_id = '${D}'`);
+    expect(await run("2026-12-05T22:00:00Z")).toEqual(["d-phone"]);
+    for (const iso of ["2026-12-05T23:59:00Z", "2026-12-06T00:00:00Z", "2026-12-06T00:30:00Z", "2026-12-06T00:59:00Z"]) expect(await run(iso), iso).toEqual([]);
+    expect(claims(D)).toEqual(["2026-12-05"]); // the day the window STARTED, not the day of the last run
+    expect(await run("2026-12-06T22:00:00Z")).toEqual(["d-phone"]);
+    expect(claims(D)).toEqual(["2026-12-05", "2026-12-06"]);
+  });
+
+  it("local time: a 22:00 reminder in Chicago sends at 22:00 there (04:00 UTC), not again after local midnight (06:00 UTC), and the claim is the local day it started", async () => {
+    psql(`update public.user_settings set notification_time = '22:00' where user_id = '${A}'`);
+    expect(await run("2026-12-10T04:00:00Z")).toEqual(["a-laptop", "a-phone"]); // 22:00 on 9 December in Chicago
+    for (const iso of ["2026-12-10T05:59:00Z", "2026-12-10T06:00:00Z", "2026-12-10T06:30:00Z"]) expect(await run(iso), iso).toEqual([]); // 23:59, 00:00, 00:30 there
+    expect(claims(A).filter((d) => d >= "2026-12-09")).toEqual(["2026-12-09"]);
+    expect(await run("2026-12-11T04:00:00Z")).toEqual(["a-laptop", "a-phone"]); // the next local evening
+    expect(claims(A).filter((d) => d >= "2026-12-09")).toEqual(["2026-12-09", "2026-12-10"]);
+    psql(`update public.user_settings set notification_time = '19:00' where user_id = '${A}'`);
   });
 });
 

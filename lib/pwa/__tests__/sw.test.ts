@@ -49,6 +49,7 @@ describe("public/sw.js", () => {
     ["/a/b/../c", true],
     ["/.//still-inside", true], // resolves to a path on the same origin
     ["//evil.example", false],
+    ["//app.example.test/x", false], // the app's OWN host after two slashes: harmless, but both rules must agree it is not an app path
     ["/\\evil.example", false], // a browser reads the backslash as a slash: //evil.example
     ["/\\/evil.example", false],
     ["/a\\b", false],

@@ -5,7 +5,7 @@ import { FakeDb } from "@/lib/reader/server/__tests__/fake-db";
 const { countDueCards } = vi.hoisted(() => ({ countDueCards: vi.fn() }));
 vi.mock("@/lib/self-mastery/session/build-session", () => ({ countDueCards }));
 
-import { DUE_WINDOW_MINUTES, GROUP_SIZE, dispatchDueCardNotifications, isInReminderWindow, notifyDueCards, reminderWindowDate } from "../due-card-notification";
+import { DEFAULT_CONCURRENCY, DUE_WINDOW_MINUTES, GROUP_SIZE, dispatchDueCardNotifications, isInReminderWindow, notifyDueCards, reminderWindowDate } from "../due-card-notification";
 import type { PushSender } from "../send-push";
 import { enforceUnique, postgrestLike } from "./unique-fake";
 
@@ -328,6 +328,36 @@ describe("dispatchDueCardNotifications with many people", () => {
     expect(r).toEqual({ checked: GROUP_SIZE, sent: GROUP_SIZE, failed: 0, deferred: 150 });
     expect(db.tables.due_card_notification_log).toHaveLength(GROUP_SIZE);
     expect(seen.longestIn).toBeLessThanOrEqual(GROUP_SIZE);
+  });
+  it("two window dates in ONE group: a person told yesterday is still told today (the 'already told' list is per person AND date)", async () => {
+    const X = person(1); // UTC, 22:00 reminder: at 00:30 UTC its window began on 5 December
+    const Y = person(2); // Tokyo, 09:00 reminder: at 00:30 UTC (09:30 there) its window began on 6 December; told on 5 December already
+    const db = new FakeDb();
+    db.seed("push_subscriptions", [dev(X, "x.push.example.net"), dev(Y, "y.push.example.net")]);
+    db.seed("profiles", [{ user_id: X, timezone: "UTC" }, { user_id: Y, timezone: "Asia/Tokyo" }]);
+    db.seed("user_settings", [{ user_id: X, notification_enabled: true, notification_time: "22:00:00" }, { user_id: Y, notification_enabled: true, notification_time: "09:00:00" }]);
+    db.seed("due_card_notification_log", [{ user_id: Y, sent_date: "2026-12-05" }]);
+    enforceUnique(db, "due_card_notification_log", ["user_id", "sent_date"]);
+    const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
+    const r = await dispatchDueCardNotifications(db as unknown as SupabaseClient, new Date("2026-12-06T00:30:00Z"), { sender, vapid: VAPID });
+    expect(r).toEqual({ checked: 2, sent: 2, failed: 0, deferred: 0 });
+    expect(sender.mock.calls.map((c) => c[0].endpoint).sort()).toEqual(["https://x.push.example.net/send/1", "https://y.push.example.net/send/1"]);
+    expect(db.tables.due_card_notification_log.map((row) => `${row.user_id === X ? "X" : "Y"} ${row.sent_date}`).sort()).toEqual(["X 2026-12-05", "Y 2026-12-05", "Y 2026-12-06"]);
+  });
+  it("the default is five people at a time: 20 slow people never have more than five sends open (and do use five)", async () => {
+    const db = crowd(20);
+    let running = 0;
+    let most = 0;
+    const sender: PushSender = async () => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 15));
+      running--;
+    };
+    const r = await dispatchDueCardNotifications(db as unknown as SupabaseClient, NOW, { sender, vapid: VAPID }); // no options: the defaults
+    expect(r.sent).toBe(20);
+    expect(most).toBe(5);
+    expect(DEFAULT_CONCURRENCY).toBe(5);
   });
   it("tells a few people at the same time, never more than the limit", async () => {
     const db = crowd(40);
