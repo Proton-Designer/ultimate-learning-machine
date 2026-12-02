@@ -53,7 +53,7 @@ export async function checkEmbeddingSpendCap(
       reason:
         `You've reached your AI budget this month ($${spentUsd.toFixed(2)} of $${context.capUsd.toFixed(2)} spent; ` +
         `this embedding call could cost up to ~$${estimatedCostUsd.toFixed(4)} more). It resets at the start of ` +
-        `next month, or you can raise the ceiling in Settings.`,
+        `next month.`,
       capUsd: context.capUsd,
       spentUsd,
       estimatedCostUsd,

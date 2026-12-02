@@ -14,6 +14,12 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  {
+    // A promise that is neither awaited nor handled fails silently. `void` marks a deliberate fire-and-forget.
+    files: ["**/*.ts", "**/*.tsx"],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    rules: { "@typescript-eslint/no-floating-promises": "error" },
+  },
   globalIgnores([".next/**", "out/**", "build/**", "coverage/**", "next-env.d.ts"]),
 ]);
 

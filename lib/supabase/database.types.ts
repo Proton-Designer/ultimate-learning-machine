@@ -824,6 +824,9 @@ isOneToOne: false
 "confirm_storage_deleted":
 { Args: { "p_storage_path": string }; Returns: undefined
                            },
+"consume_key_check":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "consume_agent_job":
 { Args: { "p_id": string }; Returns: number
                            },
@@ -900,7 +903,7 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "purge_user_data":
-{ Args: { "p_user_id": string }; Returns: undefined
+{ Args: { "p_paths"?: string[],"p_user_id": string }; Returns: undefined
                            },
 "reader_save_position":
 { Args: { "p_book_id": string,"p_client_updated_at": string,"p_word_index": number,"p_wpm": number }; Returns: number

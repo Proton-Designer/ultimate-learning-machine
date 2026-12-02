@@ -63,7 +63,10 @@ describe("provider registry", () => {
     expect(PROVIDERS.deepseek.reasoningModel).toBe(true);
     expect(PROVIDERS.deepseek.consoleUrl).toBe("https://platform.deepseek.com/api_keys");
     expect(PROVIDERS.deepseek.keyPrefix).toBe("sk-");
-    expect(PROVIDERS.deepseek.unlocks).toBe("Written feedback on your typed answers during a retrieval session.");
+    expect(PROVIDERS.deepseek.unlocks).toBe("Written feedback on your typed answers in a review session, and on explanations you write back.");
+    // only the two providers that also make embeddings can offer search by meaning
+    for (const id of ["openai", "google"] as const) expect(PROVIDERS[id].unlocks).toMatch(/search by meaning/);
+    for (const id of ["deepseek", "anthropic", "moonshot", "xai"] as const) expect(PROVIDERS[id].unlocks).not.toMatch(/search/);
     // wireProtocol is the ONE new field -- confirming it's additive, not a replacement.
     expect(PROVIDERS.deepseek.wireProtocol).toBe("openai-compatible");
   });

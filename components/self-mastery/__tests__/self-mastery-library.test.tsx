@@ -16,6 +16,8 @@ vi.mock("@/lib/self-mastery/get-library", () => ({ getSelfMasteryLibrary: () => 
 vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({ getDueSummary: () => getDueSummary() }));
 vi.mock("@/app/(app)/library/book-actions", () => ({ renameBook: vi.fn(), deleteBook: vi.fn() }));
 vi.mock("@/app/(app)/personal/self-mastery-actions", () => ({ retryBookIngestion: vi.fn() }));
+vi.mock("@/app/(app)/library/search-actions", () => ({ searchMyLibrary: vi.fn() }));
+vi.mock("@/app/(app)/personal/teach-back-actions", () => ({ getTeachableLessons: vi.fn(), submitTeachBack: vi.fn(), getLessonFeedbackState: vi.fn(), markLessonFeedbackSeen: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), usePathname: () => "/library" }));
 vi.mock("../session/retrieval-session-overlay", () => ({ RetrievalSessionOverlay: () => null }));
 vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing: ({ active }: { active: boolean }) => <span data-testid="auto-refresh" data-active={String(active)} /> }));
@@ -84,6 +86,34 @@ describe("SelfMasteryLibrary", () => {
     getDueSummary.mockResolvedValue(null);
     render(await SelfMasteryLibrary());
     expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
+  });
+
+  it("offers Explain it back only for books that are ready", async () => {
+    getLibrary.mockResolvedValue([book({ title: "Ready One" }), book({ id: "33333333-3333-4333-8333-333333333333", title: "Still Processing", status: "processing", stage: "chunking", progressPct: 30 })]);
+    getDueSummary.mockResolvedValue(summary);
+    render(await SelfMasteryLibrary());
+    const panel = screen.getByRole("heading", { name: "Explain it back" }).parentElement as HTMLElement;
+    expect(within(panel).getByRole("button", { name: "Ready One" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Still Processing" })).not.toBeInTheDocument();
+  });
+
+  it("shows no Explain it back panel when no book is ready", async () => {
+    getLibrary.mockResolvedValue([book({ status: "failed", stage: "failed", errorMessage: "x" })]);
+    getDueSummary.mockResolvedValue(summary);
+    render(await SelfMasteryLibrary());
+    expect(screen.queryByRole("heading", { name: "Explain it back" })).not.toBeInTheDocument();
+  });
+
+  it("offers search once there is a book, and not on an empty library", async () => {
+    getLibrary.mockResolvedValue([book({})]);
+    getDueSummary.mockResolvedValue(summary);
+    const { unmount } = render(await SelfMasteryLibrary());
+    expect(screen.getByRole("textbox", { name: "Search your library" })).toBeInTheDocument();
+    unmount();
+    getLibrary.mockResolvedValue([]);
+    getDueSummary.mockResolvedValue({ ...summary, hasBooks: false });
+    render(await SelfMasteryLibrary());
+    expect(screen.queryByRole("textbox", { name: "Search your library" })).not.toBeInTheDocument();
   });
 
   describe("the Add a book button", () => {

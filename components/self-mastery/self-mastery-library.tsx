@@ -9,6 +9,8 @@ import { DeleteBookButton } from "./delete-book-button";
 import { RetryBookButton } from "./retry-book-button";
 import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
 import { SessionEntryCard } from "./session/session-entry-card";
+import { TeachBackPanel } from "./teach-back-panel";
+import { SemanticSearchPanel } from "./semantic-search-panel";
 import { UploadBookDialog } from "@/components/upload/upload-book-dialog";
 import { getSelfMasteryLibrary } from "@/lib/self-mastery/get-library";
 import { INGESTION_UNAVAILABLE_MESSAGE, isIngestionAvailable } from "@/lib/self-mastery/ingestion-availability";
@@ -33,7 +35,8 @@ function statusLine(book: LibraryBook, now: Date): string {
 /**
  * The library: every book with its state, the review entry card, and rename / delete / retry on each book.
  * "Add a book" sits next to the title and in the empty library; while book processing is not running it is replaced by a plain
- * message (a button that fails is worse than none). Slots left for later cards, in this order: read button on a book (reader card), weekly recap and search above the grid (settings / notifications cards).
+ * message (a button that fails is worse than none). Search and "Explain it back" sit above the grid. Slots left for later cards, in this
+ * order: read button on a book (reader card), weekly recap above the grid (notifications card).
  */
 export async function SelfMasteryLibrary() {
   const books = await getSelfMasteryLibrary();
@@ -57,6 +60,8 @@ export async function SelfMasteryLibrary() {
       )}
 
       <SessionEntryCard dueSummary={dueSummary} />
+
+      {books.length > 0 ? <SemanticSearchPanel /> : null}
 
       {books.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="library-empty">
@@ -110,6 +115,8 @@ export async function SelfMasteryLibrary() {
           ))}
         </ul>
       )}
+
+      <TeachBackPanel books={books.filter((b) => b.status === "ready").map((b) => ({ id: b.id, title: b.title }))} />
     </PageContainer>
   );
 }

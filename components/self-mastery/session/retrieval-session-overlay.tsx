@@ -26,6 +26,9 @@ import {
   revalidateAfterReview,
   type FinishSessionResult,
 } from "@/app/(app)/personal/self-mastery-session-actions";
+import { getAnswerFeedback, getCardFeedbackState, markCardFeedbackSeen } from "@/app/(app)/personal/answer-feedback-actions";
+import type { AnswerFeedback } from "@/lib/self-mastery/answer-feedback-parse";
+import type { FeedbackState } from "@/lib/self-mastery/feedback-notes";
 import type { LessonContext } from "@/lib/self-mastery/session/build-session";
 import type { BuiltSession, SessionCard } from "@/lib/self-mastery/session/types";
 import { studyMethodLabel } from "@/lib/self-mastery/study-methods";
@@ -82,6 +85,14 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   // a "why"/"application" prompt can be testing exactly this content. Its
   // own failure never blocks reveal -- see handleReveal's .catch(() => null).
   const [lessonContext, setLessonContext] = useState<LessonContext | null>(null);
+  // Written feedback on the typed answer. null is the normal, permanent state for most people (no key, provider down,
+  // spend limit reached, malformed reply) and renders as nothing at all: no empty state, no prompt to add a key.
+  // Fired and forgotten after reveal, never awaited before the grade buttons: a second opinion, never a gate.
+  const [aiFeedback, setAiFeedback] = useState<AnswerFeedback | null>(null);
+  // No key but a connected agent ("feedback later"): this answer is queued for the agent, and feedback the agent already
+  // attached to EARLIER answers on this card shows here. Neither ever gates, delays or pre-selects a grade.
+  const [feedbackQueued, setFeedbackQueued] = useState(false);
+  const [agentFeedback, setAgentFeedback] = useState<FeedbackState | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [explanationText, setExplanationText] = useState("");
   const [completion, setCompletion] = useState<FinishSessionResult | null>(null);
@@ -93,6 +104,13 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   const cardsSinceInterstitialRef = useRef(0);
 
   const currentCard = sequence[cardIndex] ?? null;
+  // The card on screen, kept current by an effect: a feedback request the person abandoned (graded first, moved on or
+  // closed the overlay) is dropped when it arrives, so it can never paint onto a different card's screen.
+  const activeCardIdRef = useRef<string | null>(null);
+  const currentCardId = currentCard?.id ?? null;
+  useEffect(() => {
+    activeCardIdRef.current = currentCardId;
+  }, [currentCardId]);
   // Load today's session when the overlay opens — start_session itself resumes an
   // incomplete same-local-date session rather than creating a duplicate, so this is
   // safe (and correct) to do on every open, including "mid-session resume after a cold start."
@@ -165,6 +183,9 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
     setConfidence(null);
     setRevealedAnswer(null);
     setLessonContext(null);
+    setAiFeedback(null);
+    setFeedbackQueued(false);
+    setAgentFeedback(null);
   }
 
   async function handleReveal() {
@@ -185,9 +206,33 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
       setPhase("revealed");
     } catch {
       setError("Couldn't load the answer. Try again.");
-    } finally {
       setIsSubmitting(false);
+      return;
     }
+    setIsSubmitting(false);
+
+    // Fired AFTER reveal only: it sends the correct answer to a third party, so any earlier call would leak the answer
+    // before the person commits. Never awaited: the grade buttons are live whether or not this ever resolves.
+    const requestedCardId = currentCard.id;
+    const requestedAnswer = answeredText;
+    getAnswerFeedback(requestedCardId, requestedAnswer)
+      .then((feedback) => {
+        if (activeCardIdRef.current !== requestedCardId) return; // abandoned: the person already moved on
+        if (feedback && "queued" in feedback) setFeedbackQueued(true);
+        else setAiFeedback(feedback);
+      })
+      .catch(() => {
+        // A rejected request is the same as null: render nothing.
+      });
+    // Feedback an agent attached to earlier answers on this card, and whether one is still on its way. Display-only.
+    getCardFeedbackState(requestedCardId)
+      .then((state) => {
+        if (activeCardIdRef.current !== requestedCardId) return;
+        setAgentFeedback(state);
+        const fresh = state.notes.filter((n) => n.isNew).map((n) => n.id);
+        if (fresh.length > 0) void markCardFeedbackSeen(fresh).catch(() => {});
+      })
+      .catch(() => {});
   }
 
   function advanceToNextCardOrInterstitial() {
@@ -248,15 +293,17 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
         const now = new Date();
         const { card: nextCard } = computeNextState(scheduler, toFsrsCard(currentState, now), rating, now);
 
-        // AI feedback is not wired into the session yet (a later card adds it); the review is stored without any.
+        // Whatever is in aiFeedback right now: set if it arrived before this tap, null if the person graded first. The
+        // suggested rating is a HINT beside the buttons, never a preselection or a stand-in for `rating`: an invented
+        // number would feed a real review grade and corrupt the schedule in an append-only table.
         await enqueuePendingReview(localStorageAdapter, {
           id: crypto.randomUUID(),
           cardId: currentCard.id,
           rating,
           elapsedMs: thinkingMs(timerRef.current),
           answeredText,
-          aiFeedback: null,
-          aiSuggestedRating: null,
+          aiFeedback: aiFeedback?.feedback ?? null,
+          aiSuggestedRating: aiFeedback?.suggestedRating ?? null,
           confidence,
           nextState: toRpcNextState(nextCard),
         });
@@ -481,6 +528,32 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
                           <p className="text-xs font-medium text-muted-foreground">Try this</p>
                           <p className="text-sm text-foreground">{lessonContext.actionTemplate}</p>
                         </div>
+                      </div>
+                    )}
+                    {/* Only what actually landed before this paint: no key, a provider error, a reached limit or an
+                        abandoned request render nothing here. A hint, never a preselection. */}
+                    {aiFeedback && (
+                      <div className="rounded-lg border border-border/40 bg-muted/30 p-3 text-sm">
+                        <p>{aiFeedback.feedback}</p>
+                        {aiFeedback.suggestedRating && <p className="mt-1 text-xs text-muted-foreground">AI suggests: {RATING_LABEL[aiFeedback.suggestedRating]}</p>}
+                      </div>
+                    )}
+                    {(feedbackQueued || agentFeedback?.pending) && (
+                      <p data-testid="agent-feedback-pending" className="text-xs text-muted-foreground">
+                        Your agent will add feedback on its next run. It will show here the next time you open this card.
+                      </p>
+                    )}
+                    {agentFeedback && agentFeedback.notes.length > 0 && (
+                      <div data-testid="agent-feedback-notes" className="flex flex-col gap-2 rounded-lg border border-border/40 bg-muted/30 p-3 text-sm">
+                        <p className="text-xs font-medium text-muted-foreground">Feedback from your agent on an earlier answer</p>
+                        {agentFeedback.notes.map((n) => (
+                          <div key={n.id} className="flex flex-col gap-0.5">
+                            <p className="text-xs text-muted-foreground">You wrote: &ldquo;{n.attempt.length > 120 ? `${n.attempt.slice(0, 119)}…` : n.attempt}&rdquo;</p>
+                            <p>{n.feedback}</p>
+                            {n.suggestedRating ? <p className="text-xs text-muted-foreground">Suggested then: {RATING_LABEL[n.suggestedRating as Rating]} (your call)</p> : null}
+                            {n.sourceLabel ? <p className="text-xs text-muted-foreground/80">{n.sourceLabel}</p> : null}
+                          </div>
+                        ))}
                       </div>
                     )}
                     <div className="grid grid-cols-4 gap-2">

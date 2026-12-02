@@ -22,6 +22,15 @@ vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({
   revalidateAfterReview: () => revalidateAfterReviewMock(),
 }));
 
+const getAnswerFeedbackMock = vi.fn(async (_cardId: string, _userAnswer: string): Promise<{ feedback: string; suggestedRating: 1 | 2 | 3 | 4 | null } | { queued: true } | null> => null);
+const getCardFeedbackStateMock = vi.fn(async (_cardId: string): Promise<import("@/lib/self-mastery/feedback-notes").FeedbackState> => ({ notes: [], pending: false }));
+const markCardFeedbackSeenMock = vi.fn(async (_ids: string[]) => {});
+vi.mock("@/app/(app)/personal/answer-feedback-actions", () => ({
+  getAnswerFeedback: (cardId: string, userAnswer: string) => getAnswerFeedbackMock(cardId, userAnswer),
+  getCardFeedbackState: (cardId: string) => getCardFeedbackStateMock(cardId),
+  markCardFeedbackSeen: (ids: string[]) => markCardFeedbackSeenMock(ids),
+}));
+
 const enqueuePendingReviewMock = vi.fn(async (_storage: unknown, _review: unknown) => undefined);
 const replayPendingReviewsMock = vi.fn(async (_client: unknown, _storage: unknown, _sessionId: string) => ({
   succeeded: ["queued-1"],
@@ -64,6 +73,11 @@ describe("RetrievalSessionOverlay", () => {
     revalidateAfterReviewMock.mockReset();
     enqueuePendingReviewMock.mockClear();
     replayPendingReviewsMock.mockReset();
+    getAnswerFeedbackMock.mockReset();
+    getAnswerFeedbackMock.mockResolvedValue(null); // the default for most people: no key
+    getCardFeedbackStateMock.mockReset();
+    getCardFeedbackStateMock.mockResolvedValue({ notes: [], pending: false });
+    markCardFeedbackSeenMock.mockReset();
     fetchCurrentCardStateMock.mockResolvedValue(null);
     replayPendingReviewsMock.mockResolvedValue({ succeeded: ["queued-1"], failures: [] });
   });
@@ -280,6 +294,211 @@ describe("RetrievalSessionOverlay", () => {
     // ("Retrieval session") -- Interleave/Draft have no such collision and
     // are enough to prove no chip line rendered.
     expect(screen.queryByText(/Interleave|Draft/)).not.toBeInTheDocument();
+  });
+
+
+  async function openRevealedCard() {
+    loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "What is the generation effect?")]));
+    revealCardAnswerMock.mockResolvedValue("Retrieval beats re-reading");
+    const user = userEvent.setup();
+    render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText("What is the generation effect?")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+    await waitFor(() => expect(screen.getByText("Retrieval beats re-reading")).toBeInTheDocument());
+    return user;
+  }
+
+  it("feedback later: a queued answer says the agent will add feedback on its next run, and the grade buttons stay live", async () => {
+    getAnswerFeedbackMock.mockResolvedValue({ queued: true });
+    await openRevealedCard();
+    await waitFor(() => expect(screen.getByTestId("agent-feedback-pending")).toHaveTextContent("Your agent will add feedback on its next run"));
+    for (const name of ["Again", "Hard", "Good", "Easy"]) expect(screen.getByRole("button", { name })).toBeEnabled();
+  });
+
+
+  it("feedback an agent attached to an earlier answer shows on the card, marks itself seen, and is only a suggestion", async () => {
+    getCardFeedbackStateMock.mockResolvedValue({
+      pending: false,
+      notes: [{ id: "n1", attempt: "it helps memory", feedback: "You missed that recall itself is what strengthens it.", suggestedRating: 2, followUpQuestions: [], sourceLabel: "Written by Claude via your connector", createdAt: "2026-10-24T14:00:00Z", isNew: true }],
+    });
+    await openRevealedCard();
+    await waitFor(() => expect(screen.getByTestId("agent-feedback-notes")).toHaveTextContent("You missed that recall itself is what strengthens it."));
+    expect(screen.getByTestId("agent-feedback-notes")).toHaveTextContent("Suggested then: Hard (your call)");
+    expect(screen.getByTestId("agent-feedback-notes")).toHaveTextContent("Written by Claude via your connector");
+    await waitFor(() => expect(markCardFeedbackSeenMock).toHaveBeenCalledWith(["n1"]));
+    // never a gate or a preselection
+    for (const name of ["Again", "Hard", "Good", "Easy"]) expect(screen.getByRole("button", { name })).toBeEnabled();
+  });
+
+
+  it("with nothing queued and no notes (every key holder, every no-agent user) the card shows nothing extra", async () => {
+    await openRevealedCard();
+    await waitFor(() => expect(getCardFeedbackStateMock).toHaveBeenCalled());
+    expect(screen.queryByTestId("agent-feedback-pending")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("agent-feedback-notes")).not.toBeInTheDocument();
+  });
+
+
+
+  describe("AI answer feedback (opt-in, user's own key)", () => {
+    it("is called ONLY after reveal, never before -- with the card id and the exact answer the user typed", async () => {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+      revealCardAnswerMock.mockResolvedValue("Answer text");
+      const user = userEvent.setup();
+      render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+
+      await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+      await user.type(screen.getByPlaceholderText(/Type what you remember/), "my recall");
+      expect(getAnswerFeedbackMock).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+
+      await waitFor(() => expect(getAnswerFeedbackMock).toHaveBeenCalledWith("c1", "my recall"));
+    });
+
+    it("null (no key / provider down / rate-limited / malformed) renders NOTHING -- no empty state, no prompt to add a key, screen indistinguishable from before this feature existed", async () => {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+      revealCardAnswerMock.mockResolvedValue("Answer text");
+      getAnswerFeedbackMock.mockResolvedValue(null);
+      const user = userEvent.setup();
+      render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+
+      await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+      await waitFor(() => expect(getAnswerFeedbackMock).toHaveBeenCalled());
+
+      // Give the resolved (null) promise a tick to apply, then assert
+      // absence of every trace this feature could leave.
+      await waitFor(() => expect(screen.getByRole("button", { name: "Good" })).toBeInTheDocument());
+      expect(screen.queryByText(/AI suggests/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/unavailable/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/add.*key/i)).not.toBeInTheDocument();
+    });
+
+    it("a rejected request (network failure) also renders nothing -- same as any other null path, never surfaced as an error", async () => {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+      revealCardAnswerMock.mockResolvedValue("Answer text");
+      getAnswerFeedbackMock.mockRejectedValue(new Error("network"));
+      const user = userEvent.setup();
+      render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+
+      await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+      await waitFor(() => expect(getAnswerFeedbackMock).toHaveBeenCalled());
+      await waitFor(() => expect(screen.getByRole("button", { name: "Good" })).toBeInTheDocument());
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByText(/AI suggests/)).not.toBeInTheDocument();
+    });
+
+    it("renders the feedback text and the suggested rating as a hint once it arrives", async () => {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+      revealCardAnswerMock.mockResolvedValue("Answer text");
+      getAnswerFeedbackMock.mockResolvedValue({ feedback: "You had the core idea but missed the mechanism.", suggestedRating: 3 });
+      const user = userEvent.setup();
+      render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+
+      await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+
+      await waitFor(() => expect(screen.getByText("You had the core idea but missed the mechanism.")).toBeInTheDocument());
+      expect(screen.getByText("AI suggests: Good")).toBeInTheDocument();
+    });
+
+    it("a suggestedRating hint never preselects or auto-submits a grade -- every grade button stays independently clickable", async () => {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+      revealCardAnswerMock.mockResolvedValue("Answer text");
+      getAnswerFeedbackMock.mockResolvedValue({ feedback: "Close.", suggestedRating: 4 });
+      const user = userEvent.setup();
+      render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+      await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+      await waitFor(() => expect(screen.getByText("AI suggests: Easy")).toBeInTheDocument());
+      expect(enqueuePendingReviewMock).not.toHaveBeenCalled();
+      // The user's own tap, not the suggestion, is what grades it.
+      await user.click(screen.getByRole("button", { name: "Hard" }));
+      expect(enqueuePendingReviewMock).toHaveBeenCalledWith({}, expect.objectContaining({ rating: 2 }));
+    });
+
+    it("is fired-and-forgotten, never delayed or blocked: grading proceeds immediately even while the request is still pending", async () => {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+      revealCardAnswerMock.mockResolvedValue("Answer text");
+      let resolveFeedback: (v: null) => void = () => {};
+      getAnswerFeedbackMock.mockReturnValue(new Promise((resolve) => { resolveFeedback = resolve; }));
+      const user = userEvent.setup();
+      render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+
+      await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Good" })).toBeInTheDocument());
+
+      // Grade WITHOUT ever resolving the feedback request.
+      await user.click(screen.getByRole("button", { name: "Good" }));
+      await waitFor(() => expect(enqueuePendingReviewMock).toHaveBeenCalled());
+      expect(enqueuePendingReviewMock).toHaveBeenCalledWith({}, expect.objectContaining({ aiFeedback: null, aiSuggestedRating: null }));
+
+      // Late arrival, after the user already moved past this card, must
+      // not throw or paint onto the session-complete screen.
+      resolveFeedback(null);
+    });
+
+    it("persists the feedback into the enqueued review when it arrives before grading", async () => {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+      revealCardAnswerMock.mockResolvedValue("Answer text");
+      getAnswerFeedbackMock.mockResolvedValue({ feedback: "Solid recall.", suggestedRating: 3 });
+      const user = userEvent.setup();
+      render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+
+      await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+      await waitFor(() => expect(screen.getByText("AI suggests: Good")).toBeInTheDocument());
+
+      await user.click(screen.getByRole("button", { name: "Easy" }));
+
+      expect(enqueuePendingReviewMock).toHaveBeenCalledWith(
+        {},
+        expect.objectContaining({ aiFeedback: "Solid recall.", aiSuggestedRating: 3, rating: 4 })
+      );
+    });
+  });
+
+  describe("feedback never loses the person's answer", () => {
+    it("a failed feedback request keeps what was typed, and the review is still saved with it", async () => {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+      revealCardAnswerMock.mockResolvedValue("Answer text");
+      getAnswerFeedbackMock.mockRejectedValue(new Error("cut off"));
+      getCardFeedbackStateMock.mockRejectedValue(new Error("cut off"));
+      const user = userEvent.setup();
+      render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+      await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+      await user.type(screen.getByPlaceholderText(/Type what you remember/), "my careful recall");
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+      await waitFor(() => expect(getAnswerFeedbackMock).toHaveBeenCalledWith("c1", "my careful recall"));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Good" })).toBeEnabled());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Good" }));
+      expect(enqueuePendingReviewMock).toHaveBeenCalledWith({}, expect.objectContaining({ answeredText: "my careful recall", rating: 3, aiFeedback: null }));
+    });
+
+    it("feedback that arrives after the person moved to the next card is dropped, not painted onto it", async () => {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "First prompt"), card("c2", "Second prompt")]));
+      revealCardAnswerMock.mockResolvedValue("Answer text");
+      let late: (v: { feedback: string; suggestedRating: null }) => void = () => {};
+      getAnswerFeedbackMock.mockReturnValueOnce(new Promise((resolve) => { late = resolve; }));
+      // The second card's own request stays pending, so nothing else can overwrite what the first one might wrongly paint.
+      getAnswerFeedbackMock.mockReturnValueOnce(new Promise(() => {}));
+      const user = userEvent.setup();
+      render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+      await waitFor(() => expect(screen.getByText("First prompt")).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Good" })).toBeEnabled());
+      await user.click(screen.getByRole("button", { name: "Good" }));
+      await waitFor(() => expect(screen.getByText("Second prompt")).toBeInTheDocument());
+      late({ feedback: "Late words about the first card.", suggestedRating: null });
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Good" })).toBeEnabled());
+      expect(screen.queryByText("Late words about the first card.")).not.toBeInTheDocument();
+    });
   });
 
   describe("offline queue integration", () => {

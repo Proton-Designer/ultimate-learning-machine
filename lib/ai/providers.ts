@@ -89,7 +89,7 @@ export const PROVIDERS = {
     consoleUrl: "https://platform.deepseek.com/api_keys",
     keyPrefix: "sk-",
     /** What enabling this actually unlocks, in the user's words, not ours. */
-    unlocks: "Written feedback on your typed answers during a retrieval session.",
+    unlocks: "Written feedback on your typed answers in a review session, and on explanations you write back.",
   },
   anthropic: {
     id: "anthropic",
@@ -110,7 +110,7 @@ export const PROVIDERS = {
     reasoningModel: true,
     consoleUrl: "https://console.anthropic.com/settings/keys",
     keyPrefix: "sk-ant-",
-    unlocks: "Written feedback on your typed answers during a retrieval session.",
+    unlocks: "Written feedback on your typed answers in a review session, and on explanations you write back.",
   },
   openai: {
     id: "openai",
@@ -125,7 +125,7 @@ export const PROVIDERS = {
     reasoningModel: true,
     consoleUrl: "https://platform.openai.com/api-keys",
     keyPrefix: "sk-",
-    unlocks: "Written feedback on your typed answers during a retrieval session.",
+    unlocks: "Written feedback on your typed answers in a review session, and on explanations you write back, and ranked search by meaning across your library.",
   },
   google: {
     id: "google",
@@ -146,7 +146,7 @@ export const PROVIDERS = {
     // guessed, per validateKeyShape's own rule: a wrongly-rejected valid
     // key is worse than skipping the prefix check.
     keyPrefix: undefined as string | undefined,
-    unlocks: "Written feedback on your typed answers during a retrieval session.",
+    unlocks: "Written feedback on your typed answers in a review session, and on explanations you write back, and ranked search by meaning across your library.",
   },
   moonshot: {
     id: "moonshot",
@@ -162,7 +162,7 @@ export const PROVIDERS = {
     consoleUrl: "https://platform.kimi.ai/console/api-keys",
     // NOT independently verified 2026-09-14 -- same reasoning as google's.
     keyPrefix: undefined as string | undefined,
-    unlocks: "Written feedback on your typed answers during a retrieval session.",
+    unlocks: "Written feedback on your typed answers in a review session, and on explanations you write back.",
   },
   xai: {
     id: "xai",
@@ -180,7 +180,7 @@ export const PROVIDERS = {
     // wasn't, so this points at the console root rather than a guessed path.
     consoleUrl: "https://console.x.ai",
     keyPrefix: "xai-",
-    unlocks: "Written feedback on your typed answers during a retrieval session.",
+    unlocks: "Written feedback on your typed answers in a review session, and on explanations you write back.",
   },
 } as const;
 

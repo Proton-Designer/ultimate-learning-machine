@@ -52,11 +52,11 @@ do $$
 declare r record; n int;
 begin
   -- every public table has RLS on and at least one policy
-  -- (three server-only tables deliberately have NO policy: RLS then denies every client request)
+  -- (four server-only tables deliberately have NO policy: RLS then denies every client request; key_check_attempts comes from the second migration, 20261202000100_key_check_limit.sql)
   for r in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
            where n.nspname = 'public' and c.relkind = 'r' and (not c.relrowsecurity
               or (not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname)
-                  and c.relname not in ('ingestion_driver_heartbeats', 'mcp_oauth_clients', 'mcp_rate_limit_buckets'))) loop
+                  and c.relname not in ('ingestion_driver_heartbeats', 'mcp_oauth_clients', 'mcp_rate_limit_buckets', 'key_check_attempts'))) loop
     raise exception 'table % lacks RLS or a policy', r.relname;
   end loop;
   -- every policy is limited to signed-in users
@@ -79,6 +79,14 @@ begin
   end if;
   if not has_function_privilege('service_role', 'public.get_vault_secrets(text[])', 'execute') then
     raise exception 'service_role cannot execute get_vault_secrets';
+  end if;
+  -- account purge is server-only: a signed-in person (or a stolen session) cannot delete the account by calling it directly, so the
+  -- password check in front of the app's delete button cannot be bypassed
+  if has_function_privilege('authenticated', 'public.purge_user_data(uuid, text[])', 'execute') then
+    raise exception 'authenticated can execute purge_user_data';
+  end if;
+  if not has_function_privilege('service_role', 'public.purge_user_data(uuid, text[])', 'execute') then
+    raise exception 'service_role cannot execute purge_user_data';
   end if;
   -- every SECURITY DEFINER function pins its search path (empty, pg_catalog, or ending in pg_temp)
   for r in select p.proname from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
@@ -738,6 +746,85 @@ begin
   if not exists (select 1 from public.ai_feedback_notes where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' and feedback_text <> 'hijacked') then raise exception 'A note is gone or changed'; end if;
 end $$;
 
+\echo == 5f. key checks (second migration, 20261202000100_key_check_limit.sql): a signed-in person may start 10 in any 10 minutes
+-- public.consume_key_check() is for SIGNED-IN callers only (authenticated): the limit is per person and the person is taken from auth.uid().
+-- The server key (service_role) is not granted it: it has no caller, and the server never needs it (the app calls it as the signed-in person).
+-- key_check_attempts has row security on and NO policy on purpose (named in section 1): only this function touches it.
+-- (a) ten checks pass, the eleventh is refused with a wait time
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare i int; r jsonb;
+begin
+  for i in 1..10 loop
+    r := public.consume_key_check();
+    if (r->>'allowed')::boolean is not true then raise exception 'check % was refused: %', i, r; end if;
+  end loop;
+  r := public.consume_key_check();
+  if (r->>'allowed')::boolean is not false then raise exception 'the 11th check was allowed'; end if;
+  if (r->>'retry_after_seconds')::int not between 1 and 600 then raise exception 'odd retry_after_seconds: %', r; end if;
+end $$;
+commit;
+-- (b) another person is not affected by A's checks
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-00000000000b","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-0000-0000-00000000000b', true);
+do $$
+begin
+  if (public.consume_key_check()->>'allowed')::boolean is not true then raise exception 'B was refused because of A'; end if;
+end $$;
+commit;
+-- (c) the table cannot be read or written directly (signed in or signed out), and a signed-in person cannot reset their own count
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select count(*) from public.key_check_attempts$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.key_check_attempts (user_id) values (auth.uid())$q$, '42501');
+  perform ulm_test.expect_err($q$update public.key_check_attempts set attempted_at = now() - interval '1 day'$q$, '42501');
+  perform ulm_test.expect_err($q$delete from public.key_check_attempts$q$, '42501');
+  if (public.consume_key_check()->>'allowed')::boolean is not false then raise exception 'A is no longer limited'; end if;
+end $$;
+commit;
+begin;
+set local role anon;
+do $$
+begin
+  perform ulm_test.expect_err($q$select count(*) from public.key_check_attempts$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.key_check_attempts (user_id) values ('aaaaaaaa-0000-0000-0000-00000000000a')$q$, '42501');
+  perform ulm_test.expect_err($q$delete from public.key_check_attempts$q$, '42501');
+end $$;
+commit;
+-- (d) who may call it: signed-in people only. Signed-out: no right to run it. The server key: no right either. No caller at all: refused (28000).
+begin;
+set local role anon;
+do $$ begin perform ulm_test.expect_err($q$select public.consume_key_check()$q$, '42501'); end $$;
+commit;
+begin;
+set local role service_role;
+do $$ begin perform ulm_test.expect_err($q$select public.consume_key_check()$q$, '42501'); end $$;
+commit;
+do $$ begin perform ulm_test.expect_err($q$select public.consume_key_check()$q$, '28000'); end $$;   -- postgres role, no caller
+-- (e) old attempts stop counting (window of 10 minutes) and very old rows are removed
+update public.key_check_attempts set attempted_at = now() - interval '11 minutes' where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+insert into public.key_check_attempts (user_id, attempted_at) values ('aaaaaaaa-0000-0000-0000-00000000000a', now() - interval '2 days');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  if (public.consume_key_check()->>'allowed')::boolean is not true then raise exception 'A still refused after the window passed'; end if;
+end $$;
+commit;
+do $$
+begin
+  if exists (select 1 from public.key_check_attempts where attempted_at < now() - interval '1 day') then raise exception 'rows older than a day were kept'; end if;
+  if (select count(*) from public.key_check_attempts where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' and attempted_at > now() - interval '10 minutes') <> 1 then raise exception 'expected exactly one new row for A inside the window'; end if;
+end $$;
+-- (f) deleting the account removes the attempts: checked for A in section 9 (every table with a user_id)
+
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$
 declare r record; n bigint;
@@ -785,6 +872,12 @@ begin
   insert into public.profiles (user_id, display_name) values (auth.uid(), 'B');
   insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.invalid/b', 'p', 'k');
   insert into public.user_api_keys (user_id, provider, encrypted_key, key_last4) values (auth.uid(), 'openai', 'ciphertext', 'wxyz');
+  -- B deleting API keys BY PROVIDER ONLY (no owner filter in the statement, as a buggy action might send it) touches only B's own key: row
+  -- security adds the owner filter; A's key is checked again in section 8
+  delete from public.user_api_keys where provider = 'openai';
+  get diagnostics m = row_count;
+  if m <> 1 then raise exception 'B deleted % API key rows by provider only (wanted only its own 1)', m; end if;
+  insert into public.user_api_keys (user_id, provider, encrypted_key, key_last4) values (auth.uid(), 'openai', 'ciphertext', 'wxyz');   -- put B's key back for the checks below
   perform ulm_test.expect_err($q$update public.books set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
   perform ulm_test.expect_err($q$update public.profiles set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
   perform ulm_test.expect_err($q$update public.push_subscriptions set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' where user_id = auth.uid()$q$, '42501');
@@ -837,6 +930,7 @@ do $$
 declare r jsonb;
 begin
   if (select count(*) from public.books) <> 1 or (select count(*) from public.reviews) <> 1 then raise exception 'A lost data'; end if;
+  if (select count(*) from public.user_api_keys where provider = 'openai') <> 1 then raise exception 'A lost an API key (B deleted it by provider only?)'; end if;
   -- a book with reviews is soft-deleted (history kept) and then invisible
   if public.book_is_deleted('a1000000-0000-0000-0000-000000000001') is distinct from false then raise exception 'book_is_deleted should be false for a live own book'; end if;
   r := public.delete_book('a1000000-0000-0000-0000-000000000001');
@@ -937,7 +1031,38 @@ begin
 end $$;
 rollback;
 
-\echo == 9. account purge removes everything of A, leaves B
+\echo == 8c. search leaves out a hidden book (match_source_chunks is SECURITY DEFINER: the row rule on books does not reach it)
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare q vector(384) := array_fill(0.1::real, array[384])::vector; r jsonb; n int;
+begin
+  insert into public.books (id, title) values ('a1000000-0000-0000-0000-0000000000d1', 'Searchable');
+  insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-0000000000d1', 'a1000000-0000-0000-0000-0000000000d1', 'S');
+  insert into public.source_chunks (id, book_id, section_id, text, embedding, embedding_model) values ('a3000000-0000-0000-0000-0000000000d1', 'a1000000-0000-0000-0000-0000000000d1', 'a2000000-0000-0000-0000-0000000000d1', 'findable words', q, 'm');
+  -- history (an adopted lesson), so that deleting the book HIDES it instead of removing it
+  insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-0000000000d1', 'a1000000-0000-0000-0000-0000000000d1', 'a2000000-0000-0000-0000-0000000000d1', 'a3000000-0000-0000-0000-0000000000d1', 'L', 'q');
+  insert into public.lesson_promotions (id, lesson_id, accepted_text) values ('a6000000-0000-0000-0000-0000000000d1', 'a4000000-0000-0000-0000-0000000000d1', 'Do it');
+  insert into public.lesson_verdicts (promotion_id, verdict) values ('a6000000-0000-0000-0000-0000000000d1', 'adopted');
+  select count(*) into n from public.match_source_chunks(q, 'm', 10) where id = 'a3000000-0000-0000-0000-0000000000d1';
+  if n <> 1 then raise exception 'search does not find the chunk of a visible book'; end if;
+  r := public.delete_book('a1000000-0000-0000-0000-0000000000d1');
+  if (r->>'hard_deleted')::boolean then raise exception 'test setup: the book was meant to be hidden, not removed'; end if;
+  select count(*) into n from public.match_source_chunks(q, 'm', 10) where book_id = 'a1000000-0000-0000-0000-0000000000d1';
+  if n <> 0 then raise exception 'search still finds the text of a hidden book'; end if;
+  perform public.restore_book('a1000000-0000-0000-0000-0000000000d1');
+  select count(*) into n from public.match_source_chunks(q, 'm', 10) where id = 'a3000000-0000-0000-0000-0000000000d1';
+  if n <> 1 then raise exception 'search does not find the chunk again after the book is restored'; end if;
+  -- the plain text search of the app reads source_chunks directly: the table's own rule does NOT hide a hidden book (the app joins the book)
+  perform public.delete_book('a1000000-0000-0000-0000-0000000000d1');
+  select count(*) into n from public.source_chunks sc join public.books b on b.id = sc.book_id where sc.book_id = 'a1000000-0000-0000-0000-0000000000d1' and b.deleted_at is null;
+  if n <> 0 then raise exception 'a hidden book still looks visible through the join the app search uses'; end if;
+  perform public.restore_book('a1000000-0000-0000-0000-0000000000d1');
+end $$;
+rollback;
+
+\echo == 9. account purge is server-only, then removes everything of A, leaves B
 -- one of A's files is ALREADY on the clean-up list: purge must not list it a second time
 insert into public.pending_storage_deletions (storage_path, user_id) values ('aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a');
 -- ... and one row of B's lists a file that sits in A's folder (the folder rule forbids that, so the rule is lifted for this setup
@@ -952,7 +1077,51 @@ insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000
 update public.books set file_path = 'aaaaaaaa-0000-0000-0000-00000000000a/book.pdf' where id = 'a1000000-0000-0000-0000-000000000001';
 insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-000000000002', 'Second', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf');
 insert into public.books (id, title, file_path) values ('a1000000-0000-0000-0000-000000000003', 'Second copy', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf');
-select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a');
+commit;
+-- who may call it: not a signed-in person (not even for their own account), not a signed-out caller; the server key may
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a')$q$, '42501');
+  perform ulm_test.expect_err($q$select public.purge_user_data('bbbbbbbb-0000-0000-0000-00000000000b')$q$, '42501');
+end $$;
+commit;
+begin;
+set local role anon;
+do $$ begin perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a')$q$, '42501'); end $$;
+commit;
+-- the function's own wall stays as a second wall: with a caller on the request, only that caller's own id is accepted
+begin;
+set local role service_role;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$ begin perform ulm_test.expect_err($q$select public.purge_user_data('bbbbbbbb-0000-0000-0000-00000000000b')$q$, '%caller may only purge their own account%'); end $$;
+commit;
+do $$ begin if not exists (select 1 from auth.users where id = 'bbbbbbbb-0000-0000-0000-00000000000b') then raise exception 'B was purged by a refused call'; end if; end $$;
+-- a path outside the person's own folder (another person's, a ".." climb, an empty one, a non-text one) is refused, and then NOTHING happens:
+-- the account stays and not even the valid path in the same list is queued (the list and the delete are one transaction)
+begin;
+set local role service_role;
+do $$
+declare before bigint;
+begin
+  select count(*) into before from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a';
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['aaaaaaaa-0000-0000-0000-00000000000a/new.pdf', 'bbbbbbbb-0000-0000-0000-00000000000b/stolen.pdf'])$q$, '%not inside the account%');
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['aaaaaaaa-0000-0000-0000-00000000000a/../bbbbbbbb-0000-0000-0000-00000000000b/x.pdf'])$q$, '%not inside the account%');
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['x.pdf'])$q$, '%not inside the account%');
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array[null]::text[])$q$, '%not inside the account%');
+  perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['aaaaaaaa-0000-0000-0000-00000000000a/' || repeat('x', 1100)])$q$, '%not inside the account%');
+  if (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> before then raise exception 'a refused purge changed the clean-up list'; end if;
+  if exists (select 1 from public.pending_storage_deletions where storage_path like '%/stolen.pdf' or storage_path like '%/new.pdf') then raise exception 'a path of a refused purge was queued'; end if;
+  if not exists (select 1 from public.books where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') then raise exception 'a refused purge removed the data'; end if;
+end $$;
+commit;
+do $$ begin if not exists (select 1 from auth.users where id = 'aaaaaaaa-0000-0000-0000-00000000000a') then raise exception 'a refused purge removed the account'; end if; end $$;
+-- the server key purges A (no caller on the request), with the files it found in A's folder (one is already known from a book, one is new)
+begin;
+set local role service_role;
+select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['aaaaaaaa-0000-0000-0000-00000000000a/second.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/extra.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/extra.pdf']);
 commit;
 delete from public.pending_storage_deletions where user_id = 'bbbbbbbb-0000-0000-0000-00000000000b' and storage_path like '%/hidden.pdf';
 alter table public.pending_storage_deletions add constraint pending_storage_deletions_path_own_folder
@@ -969,13 +1138,14 @@ begin
     if n <> 0 and r.relname <> 'pending_storage_deletions' then raise exception '% rows of A left in %', n, r.relname; end if;
   end loop;
   -- the clean-up list outlives the account: exactly one row per stored file (the old.pdf row from section 5, the book.pdf row that was already
-  -- listed, hidden.pdf, which another user's row tried to hide, and second.pdf, which is shared by two books and listed once)
-  if (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 4 then
-    raise exception 'expected 4 clean-up rows for A, found %', (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a');
+  -- listed, hidden.pdf, which another user's row tried to hide, second.pdf, which is shared by two books and also in the list passed in, listed once,
+  -- and extra.pdf, passed in twice by the server and listed once)
+  if (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 5 then
+    raise exception 'expected 5 clean-up rows for A, found %', (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a');
   end if;
   if (select array_agg(storage_path order by storage_path) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a')
-       is distinct from array['aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/hidden.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/old.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf'] then
-    raise exception 'clean-up rows are not exactly the four stored files';
+       is distinct from array['aaaaaaaa-0000-0000-0000-00000000000a/book.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/extra.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/hidden.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/old.pdf', 'aaaaaaaa-0000-0000-0000-00000000000a/second.pdf'] then
+    raise exception 'clean-up rows are not exactly the five stored files';
   end if;
   if exists (select 1 from public.pending_storage_deletions group by storage_path having count(*) > 1) then raise exception 'a file is listed twice'; end if;
   if not exists (select 1 from auth.users where id = 'bbbbbbbb-0000-0000-0000-00000000000b') then raise exception 'B was removed'; end if;

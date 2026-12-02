@@ -1863,26 +1863,42 @@ CREATE FUNCTION public.match_source_chunks(p_query_embedding vector, p_embedding
   from public.source_chunks sc
   join public.books b on b.id = sc.book_id
   where sc.user_id = auth.uid()
+    and b.deleted_at is null   -- a hidden (deleted) book is not searchable: this function is SECURITY DEFINER, so the row rule on books does not apply here
     and sc.embedding is not null
     and sc.embedding_model = p_embedding_model
   order by sc.embedding <=> p_query_embedding
   limit greatest(least(p_match_count, 50), 0);
 $$;
 
-CREATE FUNCTION public.purge_user_data(p_user_id uuid) RETURNS void
+CREATE FUNCTION public.purge_user_data(p_user_id uuid, p_paths text[] DEFAULT '{}') RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'pg_temp'
     AS $$
+declare
+  v_path text;
 begin
   if auth.uid() is not null and auth.uid() <> p_user_id then
     raise exception 'purge_user_data: caller may only purge their own account';
   end if;
 
+  -- p_paths: the stored files the server found in this person's folder. They go on the clean-up list in THIS transaction, the one that
+  -- deletes the account: if anything fails the whole call is rolled back and the list is not touched (a live account never has its files
+  -- queued for deletion). Every path must lie inside the person's own folder.
+  if coalesce(cardinality(p_paths), 0) > 50000 then
+    raise exception 'purge_user_data: too many file paths (limit 50000)';
+  end if;
+  foreach v_path in array coalesce(p_paths, '{}') loop
+    if v_path is null or length(v_path) > 1024 or not starts_with(v_path, p_user_id::text || '/') or position('..' in v_path) > 0 then
+      raise exception 'purge_user_data: a file path is not inside the account''s own folder';
+    end if;
+  end loop;
+
   insert into public.pending_storage_deletions (storage_path, user_id)
-    select distinct b.file_path, p_user_id
-    from public.books b
-    where b.user_id = p_user_id and b.file_path is not null
-      and not exists (select 1 from public.pending_storage_deletions d where d.storage_path = b.file_path and d.user_id = p_user_id);
+    select distinct f.path, p_user_id
+    from (select b.file_path as path from public.books b where b.user_id = p_user_id and b.file_path is not null
+          union
+          select unnest(coalesce(p_paths, '{}'))) f
+    where not exists (select 1 from public.pending_storage_deletions d where d.storage_path = f.path and d.user_id = p_user_id);
 
   alter table public.reviews disable trigger reviews_no_update;
   alter table public.reviews disable trigger reviews_no_delete;
@@ -3181,14 +3197,14 @@ declare
     'apply_agent_feedback_note', 'begin_agent_job_submit', 'book_is_deleted', 'cancel_agent_job',
     'cancel_book_agent_work', 'claim_agent_jobs', 'complete_agent_job', 'complete_session',
     'confirm_storage_deleted', 'consume_agent_job', 'delete_book', 'enqueue_agent_job', 'fail_agent_job',
-    'get_session_queue', 'mark_feedback_note_seen', 'match_source_chunks', 'purge_user_data',
+    'get_session_queue', 'mark_feedback_note_seen', 'match_source_chunks',
     'reader_save_position', 'reject_agent_job_submit', 'restore_book', 'retry_book_ingestion',
     'start_session', 'submit_review', 'unpark_ingestion_for_book'];
   v_server_only constant text[] := array[
     'advance_ingestion_cursor', 'claim_ingestion_job', 'enqueue_book_stage_jobs', 'get_vault_secrets',
     'kick_ingestion_driver', 'mcp_oauth_prune_stale_clients', 'mcp_oauth_refresh_grant',
     'mcp_rate_limit_consume', 'mcp_rate_limit_note_failure', 'mcp_rate_limit_prune',
-    'park_ingestion_job', 'skip_ingestion_cursor_position', 'sweep_agent_jobs'];
+    'park_ingestion_job', 'purge_user_data', 'skip_ingestion_cursor_position', 'sweep_agent_jobs'];
   v_internal constant text[] := array[
     'card_states_derive_and_check', 'check_review_session_owner', 'check_self_explanation_owner',
     'create_book_source', 'mcp_access_tokens_enforce_live_cap', 'reject_lesson_verdict_mutation',

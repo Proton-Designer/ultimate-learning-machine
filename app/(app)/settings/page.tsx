@@ -1,22 +1,44 @@
 import { requirePageUser } from "@/lib/supabase/auth";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
+import { ApiKeySettings } from "@/components/settings/api-key-settings";
+import { ReviewSettings } from "@/components/settings/review-settings";
+import { getApiKeyStatuses } from "@/app/(app)/settings/api-key-actions";
+import { getReviewSettings } from "@/app/(app)/settings/review-settings-actions";
+import { PROVIDERS, PROVIDER_IDS } from "@/lib/ai/providers";
+import { isKeyStorageConfigured } from "@/lib/ai/encryption";
 
 export const metadata = { title: "Settings · ULM" };
 
-/** A plain page for now: the settings sections (AI keys, review options, notifications) arrive in a later card. */
+function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3 rounded-2xl border border-border/40 bg-card p-4">
+      <h2 id={id} className="text-sm font-medium">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/** Account, AI keys and review options. Every section reads only the signed-in person's own data. */
 export default async function SettingsPage() {
   const user = await requirePageUser();
+  const [keyStatuses, reviewSettings] = await Promise.all([getApiKeyStatuses(), getReviewSettings()]);
+  const providers = PROVIDER_IDS.map((id) => ({ id, label: PROVIDERS[id].label, consoleUrl: PROVIDERS[id].consoleUrl, unlocks: PROVIDERS[id].unlocks }));
+
   return (
     <PageContainer className="max-w-2xl">
       <PageHeader title="Settings" description="Your account and how ULM works for you." />
-      <section aria-labelledby="account-heading" className="flex flex-col gap-1 rounded-2xl border border-border/40 bg-card p-4">
-        <h2 id="account-heading" className="text-sm font-medium">
-          Account
-        </h2>
+      <Section id="account-heading" title="Account">
         <p className="text-sm text-muted-foreground">{user.email ?? "Signed in"}</p>
-      </section>
-      <p className="text-sm text-muted-foreground">More settings are coming.</p>
+      </Section>
+      <Section id="review-heading" title="Review">
+        <ReviewSettings initial={reviewSettings} />
+      </Section>
+      <Section id="keys-heading" title="AI keys">
+        <ApiKeySettings providers={providers} initialStatuses={keyStatuses} storageConfigured={isKeyStorageConfigured()} />
+      </Section>
     </PageContainer>
   );
 }
