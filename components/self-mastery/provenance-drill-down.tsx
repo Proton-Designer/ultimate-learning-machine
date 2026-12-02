@@ -26,6 +26,9 @@ function SourceContext({ sourceChunkId, quote }: { sourceChunkId: string; quote:
       .then((text) => {
         if (!cancelled) setSourceText(text);
       })
+      .catch(() => {
+        // A failed load leaves sourceText null: the dialog shows its "couldn't load" state instead of an unhandled error.
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });

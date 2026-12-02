@@ -7,6 +7,7 @@ import {
   exportedFunctions,
   findAccessProblems,
   findServiceRoleImports,
+  findUseServerOutsideApp,
   hasInlineUseServer,
   isPageFile,
   isRouteFile,
@@ -22,6 +23,12 @@ describe("the real app folder", () => {
 
   it("never imports the RLS-bypassing client from a page, layout, route handler or component", () => {
     expect(findServiceRoleImports([APP, path.join(ROOT, "components")]).map((f) => path.relative(ROOT, f))).toEqual([]);
+  });
+});
+
+describe("server actions live only under app/", () => {
+  it("components/ and lib/ hold no \"use server\" file or function: those would be endpoints no check reads", () => {
+    expect(findUseServerOutsideApp([path.join(ROOT, "components"), path.join(ROOT, "lib")]).map((f) => path.relative(ROOT, f))).toEqual([]);
   });
 });
 
@@ -101,7 +108,7 @@ export default async function P() { await requirePageUser(); async function act(
     });
     const text = p.join("\n");
     expect(text).toMatch(/r\/actions\.ts: re-exports hide the actions/);
-    expect(text).toMatch(/i\/page\.tsx: has an inline "use server"/);
+    expect(text).toMatch(/i\/page\.tsx: has an inline use-server function/);
   });
 
   it("lets a deliberately open action pass only when it is named, not a whole folder", () => {
@@ -240,5 +247,33 @@ export default async function () { await requireUser(); }
     expect(hasInlineUseServer(`"use server";\nexport async function a() {}`)).toBe(false);
     expect(hasInlineUseServer(`export default function P() { async function f() { "use server"; } }`)).toBe(true);
     expect(hasInlineUseServer(`// "use server" is documented here\nexport const x = 1;`)).toBe(false);
+  });
+});
+
+describe("the \"use server\" scan outside app/", () => {
+  it("catches a whole actions file and an inline server function planted in components/ or lib/", () => {
+    const dir = plant({
+      "components/evil-actions.ts": `"use server";\nexport async function wipe() { await db.wipe(); }\n`,
+      "components/panel.tsx": `export function Panel() { async function go() { "use server"; await db.x(); } return null; }\n`,
+      "lib/helpers.ts": `// "use server" mentioned only in a comment\nexport const a = 1;\n`,
+      "lib/clean.ts": `export const b = 2;\n`,
+    });
+    const found = findUseServerOutsideApp([path.join(dir, "components"), path.join(dir, "lib")]).map((f) => path.relative(dir, f)).sort();
+    expect(found).toEqual(["components/evil-actions.ts", "components/panel.tsx"]);
+  });
+
+  it("does not read test folders", () => {
+    const dir = plant({ "components/__tests__/x.test.ts": `"use server";\n` });
+    expect(findUseServerOutsideApp([path.join(dir, "components")])).toEqual([]);
+  });
+});
+
+describe("startsWithUseServer", () => {
+  it("reads the directive after leading comments, but not a comment that only mentions it", async () => {
+    const { startsWithUseServer } = await import("../source-guards");
+    expect(startsWithUseServer(`"use server";\nexport async function a() {}`)).toBe(true);
+    expect(startsWithUseServer(`// header\n/* more */\n'use server'\nexport async function a() {}`)).toBe(true);
+    expect(startsWithUseServer(`// "use server" is mentioned here only\nexport const a = 1;`)).toBe(false);
+    expect(startsWithUseServer(`/* "use server" */ export const a = 1;`)).toBe(false);
   });
 });

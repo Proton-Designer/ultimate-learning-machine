@@ -89,4 +89,13 @@ describe("ProvenanceDrillDown — the passage in context", () => {
     await screen.findByRole("button", { name: "Show full passage" });
     expect(screen.queryByRole("link", { name: "Read this in the reader" })).toBeNull();
   });
+
+  it("a failed load shows the 'couldn't load' message instead of crashing or leaving a skeleton", async () => {
+    fetchSourceChunkText.mockImplementation(async () => {
+      throw new Error("network");
+    });
+    open();
+    expect(await screen.findByText(/Couldn.t load the surrounding text/)).toBeInTheDocument();
+    expect(document.querySelector("mark")).toBeNull();
+  });
 });

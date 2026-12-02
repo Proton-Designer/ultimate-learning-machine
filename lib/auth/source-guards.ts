@@ -150,7 +150,8 @@ export function hasIndirectExports(rawSrc: string): boolean {
 }
 
 export function startsWithUseServer(rawSrc: string): boolean {
-  return /^\s*(?:(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)*["']use server["']/.test(rawSrc);
+  // A comment is skipped only as a WHOLE line (or a whole block): a comment that merely mentions "use server" is not the directive.
+  return /^\s*(?:(?:\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)\s*)*["']use server["']/.test(rawSrc);
 }
 
 /** A "use server" inside a function of a file that is not itself an actions file. */
@@ -197,7 +198,7 @@ export function findAccessProblems(appDir: string): string[] {
     const where = rel(file);
 
     if (hasInlineUseServer(src)) {
-      problems.push(`${where}: has an inline "use server" function; put server actions in an actions file so they can be checked`);
+      problems.push(`${where}: has an inline use-server function; put server actions in an actions file so they can be checked`);
     }
 
     if (isPageFile(file) && classifyPath(url) !== "public") {
@@ -244,4 +245,18 @@ export function findServiceRoleImports(dirs: string[]): string[] {
     .filter((f) => SOURCE_FILE.test(f))
     .filter((f) => /supabase\/service-role/.test(readFileSync(f, "utf8")))
     .map((f) => f);
+}
+
+/**
+ * Files outside app/ that hold a "use server" (a whole actions file, or one inline in a function). The access scan above
+ * only reads app/, so a server action put in components/ or lib/ would be a public endpoint that nothing checks: keep them out.
+ */
+export function findUseServerOutsideApp(dirs: string[]): string[] {
+  return dirs
+    .flatMap(walk)
+    .filter((f) => SOURCE_FILE.test(f))
+    .filter((f) => {
+      const src = readFileSync(f, "utf8");
+      return startsWithUseServer(src) || hasInlineUseServer(src);
+    });
 }
