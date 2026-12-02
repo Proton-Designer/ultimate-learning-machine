@@ -1,0 +1,247 @@
+/**
+ * Source-reading guards behind lib/auth/__tests__/route-guards.test.ts. They read the code of the app folder and name every
+ * private page, route handler and server action that does not check the session ON ITS OWN. They are plain functions over a
+ * folder so the tests can also run them on a throwaway folder with planted mistakes and see them caught.
+ *
+ * Not a parser: comments and string contents are blanked first (a check inside a comment or a string does not count), then each
+ * exported function is cut out by matching braces and looked at by itself. What it cannot analyse it REFUSES (re-exports,
+ * inline "use server" functions, unreadable shapes) instead of letting it pass.
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { classifyPath } from "./route-access";
+
+export const SESSION_CHECK = /\b(?:requireUser|getAuthedUser|requirePageUser)\s*\(/;
+export const HANDLER_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
+
+/** Server actions that are deliberately open (the sign-in screens, and sign-out). Named one by one, never a whole folder. */
+export const ACTIONS_WITHOUT_SESSION_CHECK: Record<string, readonly string[]> = {
+  "(auth)/actions.ts": ["signIn", "signUp", "requestPasswordReset"],
+  "(app)/actions.ts": ["signOut"],
+};
+
+/** Replace comments and the inside of string/template literals with spaces (newlines kept), so searches only see code. */
+export function blank(src: string): string {
+  let out = "";
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    const n = src[i + 1];
+    if (c === "/" && n === "/") {
+      while (i < src.length && src[i] !== "\n") (out += " "), i++;
+      continue;
+    }
+    if (c === "/" && n === "*") {
+      const end = src.indexOf("*/", i + 2);
+      const stop = end === -1 ? src.length : end + 2;
+      out += src.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      const start = i;
+      i++;
+      while (i < src.length && src[i] !== c) {
+        if (src[i] === "\\") i++;
+        i++;
+      }
+      i++;
+      out += src.slice(start, i).replace(/[^\n]/g, " ");
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+function matchClose(s: string, openIdx: number): number {
+  const open = s[openIdx];
+  const close = open === "(" ? ")" : open === "{" ? "}" : "]";
+  let depth = 0;
+  for (let i = openIdx; i < s.length; i++) {
+    if (s[i] === open) depth++;
+    else if (s[i] === close && --depth === 0) return i;
+  }
+  return s.length - 1;
+}
+
+/** From just after a parameter list: skip a return type (its <...> may hold braces) and return the index of the body's "{" or the "=>" end. */
+function findBodyStart(s: string, from: number): { kind: "block" | "expr"; at: number } {
+  let angle = 0;
+  for (let j = from; j < s.length; j++) {
+    const ch = s[j];
+    if (ch === "=" && s[j + 1] === ">") {
+      let k = j + 2;
+      while (/\s/.test(s[k] ?? "")) k++;
+      return s[k] === "{" ? { kind: "block", at: k } : { kind: "expr", at: k };
+    }
+    if (ch === "<") angle++;
+    else if (ch === ">") angle = Math.max(0, angle - 1);
+    else if (ch === "{" && angle === 0) return { kind: "block", at: j };
+    else if (ch === ";" && angle === 0) break;
+  }
+  return { kind: "expr", at: from };
+}
+
+function statementEnd(s: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < s.length; i++) {
+    const c = s[i];
+    if (c === "(" || c === "{" || c === "[") depth++;
+    else if (c === ")" || c === "}" || c === "]") depth--;
+    else if (c === ";" && depth <= 0) return i;
+  }
+  return s.length;
+}
+
+export interface ExportedFunction {
+  name: string;
+  /** The code of this function ALONE (comments and strings blanked). */
+  body: string;
+  /** true when the export could not be read as a function (re-export, wrapped value): it is judged by its whole statement. */
+  opaque: boolean;
+}
+
+export function exportedFunctions(rawSrc: string): ExportedFunction[] {
+  const s = blank(rawSrc);
+  const found: ExportedFunction[] = [];
+
+  for (const m of s.matchAll(/export\s+(default\s+)?(?:async\s+)?function\s*\*?\s*(\w+)?\s*(?:<[^(]*>)?\s*\(/g)) {
+    const paren = m.index! + m[0].length - 1;
+    const start = findBodyStart(s, matchClose(s, paren) + 1);
+    const end = start.kind === "block" ? matchClose(s, start.at) + 1 : statementEnd(s, start.at);
+    found.push({ name: m[1] ? "default" : (m[2] ?? "?"), body: s.slice(start.at, end), opaque: false });
+  }
+
+  for (const m of s.matchAll(/export\s+const\s+(\w+)\s*(?::[^=]+)?=\s*/g)) {
+    const init = m.index! + m[0].length;
+    const rest = s.slice(init);
+    const fn = /^(?:async\s+)?function\s*\*?\s*\w*\s*\(/.exec(rest);
+    const arrow = /^(?:async\s+)?(?:\(|\w+\s*=>)/.exec(rest);
+    if (fn) {
+      const paren = init + fn[0].length - 1;
+      const start = findBodyStart(s, matchClose(s, paren) + 1);
+      const end = start.kind === "block" ? matchClose(s, start.at) + 1 : statementEnd(s, start.at);
+      found.push({ name: m[1], body: s.slice(start.at, end), opaque: false });
+    } else if (arrow) {
+      const open = init + rest.indexOf("(");
+      const hasParen = rest[arrow[0].length - 1] === "(";
+      const after = hasParen ? matchClose(s, open) + 1 : init + arrow[0].length;
+      const start = findBodyStart(s, after);
+      const end = start.kind === "block" ? matchClose(s, start.at) + 1 : statementEnd(s, start.at);
+      found.push({ name: m[1], body: s.slice(start.at, end), opaque: false });
+    } else {
+      found.push({ name: m[1], body: s.slice(init, statementEnd(s, init)), opaque: true });
+    }
+  }
+
+  for (const m of s.matchAll(/export\s+default\s+(?!(?:async\s+)?function\b)/g)) {
+    const init = m.index! + m[0].length;
+    found.push({ name: "default", body: s.slice(init, statementEnd(s, init)), opaque: true });
+  }
+  return found;
+}
+
+/** `export { a }` / `export * from` hide the function from this scan. */
+export function hasIndirectExports(rawSrc: string): boolean {
+  const s = blank(rawSrc);
+  return /export\s*\{/.test(s) || /export\s*\*/.test(s);
+}
+
+export function startsWithUseServer(rawSrc: string): boolean {
+  return /^\s*(?:(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)*["']use server["']/.test(rawSrc);
+}
+
+/** A "use server" inside a function of a file that is not itself an actions file. */
+export function hasInlineUseServer(rawSrc: string): boolean {
+  if (startsWithUseServer(rawSrc)) return false;
+  return /["']use server["']/.test(blankKeepDirectives(rawSrc));
+}
+function blankKeepDirectives(src: string): string {
+  // like blank(), but string literals that are exactly a directive stay visible
+  return src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+}
+
+const checks = (body: string) => SESSION_CHECK.test(body);
+
+export function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    if (name === "__tests__" || name === "node_modules") return [];
+    const full = path.join(dir, name);
+    return statSync(full).isDirectory() ? walk(full) : [full];
+  });
+}
+
+/** app/(app)/home/page.tsx -> /home ; route groups "(x)" are not part of the URL. */
+export function urlOf(appDir: string, file: string): string {
+  const rel = path.relative(appDir, path.dirname(file)).split(path.sep).filter((seg) => seg && !/^\(.*\)$/.test(seg));
+  return "/" + rel.join("/");
+}
+
+const PAGE_FILE = /(?:^|\/)page\.(?:tsx?|jsx?|mjs|cjs)$/;
+const ROUTE_FILE = /(?:^|\/)route\.(?:tsx?|jsx?|mjs|cjs)$/;
+const SOURCE_FILE = /\.(?:tsx?|jsx?|mjs|cjs)$/;
+export const isPageFile = (f: string) => PAGE_FILE.test(f.split(path.sep).join("/"));
+export const isRouteFile = (f: string) => ROUTE_FILE.test(f.split(path.sep).join("/"));
+
+/** Every problem found in an app folder, as readable lines. Empty means clean. */
+export function findAccessProblems(appDir: string): string[] {
+  const problems: string[] = [];
+  const files = walk(appDir).filter((f) => SOURCE_FILE.test(f));
+  const rel = (f: string) => path.relative(appDir, f).split(path.sep).join("/");
+
+  for (const file of files) {
+    const src = readFileSync(file, "utf8");
+    const url = urlOf(appDir, file);
+    const where = rel(file);
+
+    if (hasInlineUseServer(src)) {
+      problems.push(`${where}: has an inline "use server" function; put server actions in an actions file so they can be checked`);
+    }
+
+    if (isPageFile(file) && classifyPath(url) !== "public") {
+      const inApp = where.split("/")[0] === "(app)";
+      if (!inApp) problems.push(`${where}: ${url} is private, so its page must live under app/(app)/`);
+      if (hasIndirectExports(src)) problems.push(`${where}: re-exports hide the page function; export it directly`);
+      const page = exportedFunctions(src).find((f) => f.name === "default");
+      if (!page) problems.push(`${where}: no default page function found`);
+      else if (!checks(page.body)) problems.push(`${where}: the page itself must call requirePageUser() (a layout alone is not re-run on every navigation)`);
+    }
+
+    if (isRouteFile(file) && classifyPath(url) !== "public") {
+      if (hasIndirectExports(src)) problems.push(`${where}: re-exports hide the handlers; export each method directly`);
+      const handlers = exportedFunctions(src).filter((f) => (HANDLER_METHODS as readonly string[]).includes(f.name));
+      if (handlers.length === 0) problems.push(`${where}: no GET/POST/... handler found`);
+      for (const h of handlers) {
+        if (!checks(h.body)) problems.push(`${where}: ${h.name} must call requireUser() or getAuthedUser() itself`);
+      }
+    }
+
+    if (startsWithUseServer(src)) {
+      const open = ACTIONS_WITHOUT_SESSION_CHECK[where] ?? [];
+      if (hasIndirectExports(src)) problems.push(`${where}: re-exports hide the actions; export each one directly`);
+      const actions = exportedFunctions(src);
+      if (actions.length === 0) problems.push(`${where}: no exported action found`);
+      for (const a of actions) {
+        if (open.includes(a.name)) continue;
+        if (!checks(a.body)) problems.push(`${where}: action ${a.name} must check the session itself (or be named in ACTIONS_WITHOUT_SESSION_CHECK)`);
+      }
+    }
+
+    if (/(?:^|\/)layout\.(?:tsx?|jsx?)$/.test(where) && where === "(app)/layout.tsx") {
+      const layout = exportedFunctions(src).find((f) => f.name === "default");
+      if (!layout || !checks(layout.body)) problems.push(`${where}: the (app) layout must check the session`);
+    }
+  }
+  return problems;
+}
+
+/** Files that import the RLS-bypassing client from user-facing code (app/ or components/). */
+export function findServiceRoleImports(dirs: string[]): string[] {
+  return dirs
+    .flatMap(walk)
+    .filter((f) => SOURCE_FILE.test(f))
+    .filter((f) => /supabase\/service-role/.test(readFileSync(f, "utf8")))
+    .map((f) => f);
+}

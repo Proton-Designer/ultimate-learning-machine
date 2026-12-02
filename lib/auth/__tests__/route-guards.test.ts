@@ -1,0 +1,244 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  blank,
+  exportedFunctions,
+  findAccessProblems,
+  findServiceRoleImports,
+  hasInlineUseServer,
+  isPageFile,
+  isRouteFile,
+} from "../source-guards";
+
+const ROOT = path.resolve(__dirname, "../../..");
+const APP = path.join(ROOT, "app");
+
+describe("the real app folder", () => {
+  it("has no private page, route handler or server action without its own session check", () => {
+    expect(findAccessProblems(APP)).toEqual([]);
+  });
+
+  it("never imports the RLS-bypassing client from a page, layout, route handler or component", () => {
+    expect(findServiceRoleImports([APP, path.join(ROOT, "components")]).map((f) => path.relative(ROOT, f))).toEqual([]);
+  });
+});
+
+// ---- the guards themselves: plant a mistake in a throwaway copy and see it caught ----------------------------------------------
+
+const made: string[] = [];
+afterEach(() => {
+  while (made.length) rmSync(made.pop()!, { recursive: true, force: true });
+});
+
+/** A throwaway app folder holding the given files (path relative to app/ -> source). */
+function plant(files: Record<string, string>): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "ulm-guard-"));
+  made.push(dir);
+  for (const [rel, src] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    writeFileSync(path.join(dir, rel), src);
+  }
+  return dir;
+}
+
+const APP_LAYOUT = `import { getAuthedUser } from "@/lib/supabase/auth";\nexport default async function L({ children }) { const u = await getAuthedUser(); return children; }\n`;
+const problemsOf = (files: Record<string, string>) => findAccessProblems(plant({ "(app)/layout.tsx": APP_LAYOUT, ...files }));
+
+describe("server actions: each function is judged by itself", () => {
+  it("catches an unchecked action that sits BEFORE a checked one", () => {
+    const p = problemsOf({
+      "(app)/books/actions.ts": `"use server";
+export async function deleteBook(id: string) { await db.delete(id); }
+export async function renameBook(id: string) { await requireUser(); await db.rename(id); }
+`,
+    });
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatch(/books\/actions\.ts: action deleteBook must check the session/);
+  });
+
+  it("catches an unchecked action written as `export const x = async ...`, with and without a block body", () => {
+    const p = problemsOf({
+      "(app)/a/actions.ts": `"use server";
+export const wipe = async (id: string) => { await db.wipe(id); };
+export const ping = async () => db.ping();
+export const ok = async () => { await getAuthedUser(); };
+export const okExpr = async () => requireUser();
+`,
+    });
+    expect(p.map((x) => x.replace(/^.*actions\.ts: /, ""))).toEqual([
+      "action wipe must check the session itself (or be named in ACTIONS_WITHOUT_SESSION_CHECK)",
+      "action ping must check the session itself (or be named in ACTIONS_WITHOUT_SESSION_CHECK)",
+    ]);
+  });
+
+  it("catches an action with a typed return and destructured parameters", () => {
+    const p = problemsOf({
+      "(app)/t/actions.ts": `"use server";
+export async function save({ a, b }: { a: string; b: number }, formData: FormData): Promise<{ error?: string }> { return {}; }
+`,
+    });
+    expect(p.join("\n")).toMatch(/action save must check/);
+  });
+
+  it("does not count a check that is only in a comment or a string", () => {
+    const p = problemsOf({
+      "(app)/c/actions.ts": `"use server";
+// requireUser()
+export async function a() { /* getAuthedUser() */ const s = "requireUser()"; await db.x(s); }
+`,
+    });
+    expect(p.join("\n")).toMatch(/action a must check/);
+  });
+
+  it("refuses re-exports and inline server actions it cannot read", () => {
+    const p = problemsOf({
+      "(app)/r/actions.ts": `"use server";\nexport { thing } from "./thing";\n`,
+      "(app)/i/page.tsx": `import { requirePageUser } from "@/lib/supabase/auth";
+export default async function P() { await requirePageUser(); async function act() { "use server"; await db.x(); } return null; }
+`,
+    });
+    const text = p.join("\n");
+    expect(text).toMatch(/r\/actions\.ts: re-exports hide the actions/);
+    expect(text).toMatch(/i\/page\.tsx: has an inline "use server"/);
+  });
+
+  it("lets a deliberately open action pass only when it is named, not a whole folder", () => {
+    const p = problemsOf({
+      "(auth)/actions.ts": `"use server";
+export async function signIn() {}
+export async function signUp() {}
+export async function requestPasswordReset() {}
+export async function sneaky() {}
+`,
+    });
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatch(/action sneaky/);
+  });
+});
+
+describe("route handlers: every exported method is judged by itself", () => {
+  it("catches an unchecked GET next to a checked POST", () => {
+    const p = problemsOf({
+      "api/books/route.ts": `export async function GET() { return Response.json(await db.all()); }
+export async function POST() { await requireUser(); return Response.json({}); }
+`,
+    });
+    expect(p).toEqual(["api/books/route.ts: GET must call requireUser() or getAuthedUser() itself"]);
+  });
+
+  it("catches unchecked handlers written as `export const GET = async ...` and wrapped values", () => {
+    const p = problemsOf({
+      "api/x/route.ts": `export const GET = async () => Response.json(1);
+export const PUT = async () => { await getAuthedUser(); return new Response(); };
+export const DELETE = withSomething(async () => new Response());
+`,
+    });
+    expect(p.map((x) => x.replace("api/x/route.ts: ", ""))).toEqual([
+      "GET must call requireUser() or getAuthedUser() itself",
+      "DELETE must call requireUser() or getAuthedUser() itself",
+    ]);
+  });
+
+  it("catches every method: PATCH, HEAD, OPTIONS too", () => {
+    const p = problemsOf({
+      "api/y/route.ts": `export async function PATCH() { return new Response(); }
+export async function HEAD() { return new Response(); }
+export async function OPTIONS() { return new Response(); }
+`,
+    });
+    expect(p).toHaveLength(3);
+  });
+
+  it("sees route.tsx, route.js and route.jsx and page.js / page.jsx, and refuses re-exports", () => {
+    expect(["route.ts", "route.tsx", "route.js", "route.jsx"].every((n) => isRouteFile(`app/api/x/${n}`))).toBe(true);
+    expect(["page.tsx", "page.ts", "page.js", "page.jsx"].every((n) => isPageFile(`app/x/${n}`))).toBe(true);
+    expect(isRouteFile("app/api/x/router.ts")).toBe(false);
+    const p = problemsOf({
+      "api/a/route.js": `export async function GET() { return new Response(); }\n`,
+      "api/b/route.tsx": `export async function POST() { return new Response(); }\n`,
+      "api/c/route.jsx": `export { GET } from "./impl";\n`,
+      "(app)/d/page.js": `export default function D() { return null; }\n`,
+      "(app)/e/page.jsx": `export default function E() { return null; }\n`,
+    });
+    const text = p.join("\n");
+    expect(text).toMatch(/a\/route\.js: GET must call/);
+    expect(text).toMatch(/b\/route\.tsx: POST must call/);
+    expect(text).toMatch(/c\/route\.jsx: re-exports hide the handlers/);
+    expect(text).toMatch(/d\/page\.js: the page itself must call requirePageUser/);
+    expect(text).toMatch(/e\/page\.jsx: the page itself must call requirePageUser/);
+  });
+
+  it("leaves a public route handler (the emailed-link landing) alone", () => {
+    expect(problemsOf({ "auth/confirm/route.ts": `export async function GET() { return new Response(); }\n` })).toEqual([]);
+  });
+});
+
+describe("pages", () => {
+  it("catches a private page outside (app)/ and a page in (app)/ that does not check", () => {
+    const p = problemsOf({
+      "secret/page.tsx": `export default async function S() { await requirePageUser(); return null; }\n`,
+      "(app)/open/page.tsx": `export default function O() { return null; }\n`,
+    });
+    const text = p.join("\n");
+    expect(text).toMatch(/secret\/page\.tsx: \/secret is private, so its page must live under app\/\(app\)\//);
+    expect(text).toMatch(/open\/page\.tsx: the page itself must call requirePageUser/);
+  });
+
+  it("a check inside a helper function in the same file does not count for the page", () => {
+    const p = problemsOf({
+      "(app)/h/page.tsx": `async function helper() { await requirePageUser(); }
+export default function H() { return null; }
+`,
+    });
+    expect(p.join("\n")).toMatch(/h\/page\.tsx: the page itself must call requirePageUser/);
+  });
+
+  it("passes a public page and a correctly guarded one", () => {
+    expect(
+      problemsOf({
+        "page.tsx": `export default function Home() { return null; }\n`,
+        "(auth)/login/page.tsx": `export default function Login() { return null; }\n`,
+        "(app)/home/page.tsx": `export default async function H() { await requirePageUser(); return null; }\n`,
+      }),
+    ).toEqual([]);
+  });
+
+  it("catches an (app) layout that stopped checking", () => {
+    const dir = plant({ "(app)/layout.tsx": `export default function L({ children }) { return children; }\n` });
+    expect(findAccessProblems(dir).join("\n")).toMatch(/the \(app\) layout must check the session/);
+  });
+});
+
+describe("the scanner", () => {
+  it("blanks comments and strings but keeps code and line breaks", () => {
+    const out = blank(`const a = "x // y"; // tail\n/* c\nd */ run();`);
+    expect(out).not.toMatch(/tail|x \/\/ y|c\s*d/);
+    expect(out).toContain("run()");
+    expect(out.split("\n")).toHaveLength(3);
+  });
+
+  it("cuts each exported function by itself, including generics, return types with braces and arrow forms", () => {
+    const fns = exportedFunctions(`
+export async function a<T>(x: T): Promise<{ ok: boolean }> { return { ok: true }; }
+export const b = async ({ q }: { q: string }): Promise<void> => { await go(q); };
+export const c = async () => other();
+export default async function () { await requireUser(); }
+`);
+    const byName = Object.fromEntries(fns.map((f) => [f.name, f.body]));
+    expect(Object.keys(byName).sort()).toEqual(["a", "b", "c", "default"]);
+    expect(byName.a).toContain("ok: true");
+    expect(byName.a).not.toContain("go(");
+    expect(byName.b).toContain("go(q)");
+    expect(byName.c).toContain("other()");
+    expect(byName.c).not.toContain("requireUser");
+    expect(byName.default).toContain("requireUser");
+  });
+
+  it("only flags an inline \"use server\" in a file that is not an actions file", () => {
+    expect(hasInlineUseServer(`"use server";\nexport async function a() {}`)).toBe(false);
+    expect(hasInlineUseServer(`export default function P() { async function f() { "use server"; } }`)).toBe(true);
+    expect(hasInlineUseServer(`// "use server" is documented here\nexport const x = 1;`)).toBe(false);
+  });
+});

@@ -1,0 +1,34 @@
+import Link from "next/link";
+import { AuthCard } from "@/components/auth/auth-card";
+import { AuthForm } from "@/components/auth/auth-form";
+import { Field } from "@/components/auth/field";
+import { AUTH_MESSAGES } from "@/lib/auth/messages";
+import { safeNextPath } from "@/lib/auth/safe-next";
+import { signIn } from "../actions";
+
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; link?: string }> }) {
+  const { next: rawNext, link } = await searchParams;
+  const next = safeNextPath(rawNext);
+
+  return (
+    <AuthCard title="ULM" subtitle="Sign in to continue">
+      {link === "invalid" ? (
+        <p role="alert" className="text-sm text-red-600">
+          {AUTH_MESSAGES.linkInvalid}
+        </p>
+      ) : null}
+      <AuthForm action={signIn} submitLabel="Sign in" pendingLabel="Signing in…" hidden={next ? { next } : undefined}>
+        <Field id="email" label="Email" type="email" autoComplete="email" />
+        <Field id="password" label="Password" type="password" autoComplete="current-password" />
+      </AuthForm>
+      <div className="flex justify-between text-sm">
+        <Link href="/forgot-password" className="underline underline-offset-4">
+          Forgot password?
+        </Link>
+        <Link href="/signup" className="underline underline-offset-4">
+          Create an account
+        </Link>
+      </div>
+    </AuthCard>
+  );
+}
