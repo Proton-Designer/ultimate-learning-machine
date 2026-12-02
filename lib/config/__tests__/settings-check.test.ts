@@ -89,8 +89,8 @@ describe("two settings that must differ", () => {
 
 describe("the optional settings: absent is fine, present must be well formed", () => {
   it.each([
-    ["BOOK_MAX_UPLOAD_BYTES", ["0", "-5", "1.5", "ten", "", "5 MB", "99999999999999999999"]],
-    ["SELF_MASTERY_INGESTION_CONCURRENCY", ["0", "-1", "two", "", "2.5"]],
+    ["BOOK_MAX_UPLOAD_BYTES", ["0", "-5", "1.5", "ten", "", "5 MB", "99999999999999999999", "0x10", "1e3", "+5", " 5"]],
+    ["SELF_MASTERY_INGESTION_CONCURRENCY", ["0", "-1", "two", "", "2.5", "0x3", "1e1"]],
   ])("%s refuses %j", (name, values) => {
     for (const v of values) expect(checkSettings({ ...GOOD, [name]: v }).map((p) => `${p.name}:${p.kind}`)).toEqual([`${name}:not_a_whole_number`]);
   });

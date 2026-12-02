@@ -67,7 +67,7 @@ function checkUrl(env: Env, name: string): SettingProblem | null {
   if (/\s/.test(v)) return { name, kind: "has_spaces" };
   try {
     const u = new URL(v);
-    if ((u.protocol !== "http:" && u.protocol !== "https:") || u.hostname === "") return { name, kind: "not_a_web_address" };
+    if (u.protocol !== "http:" && u.protocol !== "https:") return { name, kind: "not_a_web_address" };
   } catch {
     return { name, kind: "not_a_web_address" };
   }
