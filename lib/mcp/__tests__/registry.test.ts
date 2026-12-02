@@ -56,7 +56,7 @@ describe("the read registry matches the real schema", () => {
       if (e.bookGuard.kind === "none") expect(e.bookGuard.reason.length).toBeGreaterThan(10);
     }
     // the ones that reach their book through a lesson or a promotion
-    expect(getEntity("self_mastery", "lesson_promotion")!.bookGuard).toMatchObject({ kind: "path", filter: "lesson_promotions.lessons.books.deleted_at" });
+    expect(getEntity("self_mastery", "lesson_promotion")!.bookGuard).toMatchObject({ kind: "path", filter: "lessons.books.deleted_at" });
     expect(getEntity("self_mastery", "lesson_verdict")!.bookGuard).toMatchObject({ kind: "path", filter: "lesson_promotions.lessons.books.deleted_at" });
     expect(getEntity("self_mastery", "book")!.bookGuard).toEqual({ kind: "self" });
   });

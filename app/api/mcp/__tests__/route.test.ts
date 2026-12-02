@@ -131,6 +131,21 @@ describe("app/api/mcp/route — the auth boundary", () => {
   });
 });
 
+describe("app/api/mcp/route: no answer is ever cached", () => {
+  it("the 401, the 429 and a call that passes the boundary all carry Cache-Control: no-store", async () => {
+    const { POST } = await import("../route");
+    const noStore = (r: Response) => expect(r.headers.get("cache-control") ?? "").toContain("no-store");
+    noStore(await POST(mcpRequest(INITIALIZE_BODY)));
+    noStore(await POST(mcpRequest(INITIALIZE_BODY, { Authorization: "Bearer nope", "x-forwarded-for": "203.0.113.77" })));
+    rpcMock.mockResolvedValue({ data: { over_limit: true, retry_after_seconds: 9 }, error: null });
+    noStore(await POST(mcpRequest(INITIALIZE_BODY, { Authorization: "Bearer nope", "x-forwarded-for": "203.0.113.78" })));
+    rpcMock.mockResolvedValue({ data: { over_limit: false }, error: null });
+    verifyAccessTokenMock.mockResolvedValue({ userId: "user-1", tokenId: "tok-1", scopes: ["read"] });
+    isUserActiveMock.mockResolvedValue(true);
+    noStore(await POST(mcpRequest(INITIALIZE_BODY, { Authorization: "Bearer ulm_pat_a-real-live-token" })));
+  });
+});
+
 describe("app/api/mcp/route — P4-14 auth-failure flood", () => {
   it("a flood of 401s from one IP becomes 429 with Retry-After once the RPC reports over_limit", async () => {
     const { POST } = await import("../route");

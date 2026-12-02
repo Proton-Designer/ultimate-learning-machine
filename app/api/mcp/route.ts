@@ -2,6 +2,7 @@ import { createMcpHandler, withMcpAuth } from "mcp-handler";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { actAsTokenOwner } from "@/lib/mcp/act-as";
 import { connectorEnabled, connectorOffResponse } from "@/lib/mcp/enabled";
+import { NO_STORE } from "@/lib/mcp/http-safety";
 import { noteAuthFailure, tooManyAuthFailuresResponse } from "@/lib/mcp/auth-failure-limit";
 import { AGENT_INSTRUCTIONS } from "@/lib/agent-api/instructions";
 import { registerAgentTools } from "@/lib/agent-api/register-tools";
@@ -34,11 +35,18 @@ const handler = createMcpHandler(
 
 const authedHandler = withMcpAuth(handler, verifyToken, { required: true });
 
+/** Every answer of the entry route (results, errors, the 401) is for one person and one call: never kept by a cache. */
+function noStore(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(NO_STORE)) headers.set(name, value);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 async function handle(request: Request): Promise<Response> {
   const response = await authedHandler(request);
-  if (response.status !== 401) return response;
+  if (response.status !== 401) return noStore(response);
   const verdict = await noteAuthFailure(createServiceRoleClient(), request);
-  return verdict.limited ? tooManyAuthFailuresResponse(verdict.retryAfterSeconds) : response;
+  return noStore(verdict.limited ? tooManyAuthFailuresResponse(verdict.retryAfterSeconds) : response);
 }
 
 export async function GET(request: Request) {

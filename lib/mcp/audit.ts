@@ -30,6 +30,34 @@ export interface McpAuditEntry {
   transport?: McpAuditTransport;
 }
 
+/** A long text in a call's arguments is never kept: only that it was there, and how long. */
+export const AUDIT_MAX_STRING_CHARS = 120;
+/** The most the arguments of one audit row may take once written as JSON; past it only the top-level names are kept. */
+export const AUDIT_MAX_ARGS_BYTES = 4000;
+
+function boundValue(value: unknown, depth: number): unknown {
+  if (typeof value === "string") return value.length > AUDIT_MAX_STRING_CHARS ? `<long text, ${value.length} characters>` : value;
+  if (value === null || typeof value !== "object") return value;
+  if (depth >= 4) return "<deeper than 4 levels>";
+  if (Array.isArray(value)) return value.slice(0, 50).map((v) => boundValue(v, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(0, 50)) out[k.slice(0, 80)] = boundValue(v, depth + 1);
+  return out;
+}
+
+/**
+ * What goes into the audit row's args column: the call's arguments with every long text replaced by its length (a book's text or a
+ * private note never lands in the log) and the whole thing capped. The audit log is for "what was tried", not a second copy of the
+ * person's content.
+ */
+export function boundAuditArgs(args: unknown): unknown {
+  const bounded = boundValue(args ?? {}, 0);
+  const json = JSON.stringify(bounded) ?? "{}";
+  if (json.length <= AUDIT_MAX_ARGS_BYTES) return bounded;
+  const keys = bounded !== null && typeof bounded === "object" && !Array.isArray(bounded) ? Object.keys(bounded as object).slice(0, 50) : [];
+  return { truncated: true, bytes: json.length, keys };
+}
+
 /**
  * Writes one append-only audit row. THROWS on failure — does not swallow it
  * — because this IS the accepted-risk mitigation PROGRAM-PLAN.md names for
@@ -49,7 +77,7 @@ export async function writeAuditRow(supabase: SupabaseClient, entry: McpAuditEnt
     token_id: entry.tokenId,
     tool_name: entry.toolName,
     operation: entry.operation,
-    args: entry.args ?? {},
+    args: boundAuditArgs(entry.args),
     outcome: entry.outcome,
     result_summary: entry.resultSummary ?? null,
     transport: entry.transport ?? "mcp",

@@ -39,8 +39,11 @@ const run = async (db: SupabaseClient, user: string, args: Parameters<typeof imp
   return { out: r.result.structuredContent as Out, text: r.result.content[0].type === "text" ? r.result.content[0].text : "" };
 };
 
+/** The database fills a new book's owner from the caller's session; a plain psql has none, so the test says who is calling (one statement batch = one session). */
+const asCaller = (owner: string) => `select set_config('request.jwt.claims', '{"sub":"${owner}","role":"authenticated"}', false);`;
+
 function seedBook(owner: string, b: typeof V, title: string, word: string) {
-  psql(`
+  psql(`${asCaller(owner)}
 insert into public.books (id, user_id, title, status) values ('${b.book}', '${owner}', '${title}', 'ready');
 insert into public.book_sections (id, book_id, user_id, title, summary) values ('${b.sec}', '${b.book}', '${owner}', 'Sec ${title}', 'summary ${word}');
 insert into public.source_chunks (id, book_id, user_id, section_id, text, sort_order) values ('${b.chunk}', '${b.book}', '${owner}', '${b.sec}', 'text ${word}', 1);
@@ -70,7 +73,7 @@ beforeAll(async () => {
   seedBook(A, V, "Visible", "VISIBLE-TEXT");
   seedBook(A, H, "Hidden", HIDDEN_WORD);
   seedBook(B, OTHER, "Other", OTHER_WORD);
-  psql(`
+  psql(`${asCaller(A)}
 insert into public.books (id, user_id, title, status) values ('${BIG}', '${A}', 'Big', 'ready');
 insert into public.source_chunks (book_id, user_id, text, sort_order) select '${BIG}', '${A}', repeat('x', 9000), g from generate_series(1, 30) g;
 insert into public.agent_jobs (user_id, kind, status, subject_type, subject_id, input, input_chars) values ('${A}', 'self_mastery.answer_feedback', 'pending', 'card', '${V.card}', '{"secret":"SECRET-JOB-INPUT"}'::jsonb, 30);

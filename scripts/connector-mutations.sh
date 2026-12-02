@@ -12,7 +12,7 @@ if [ -n "${ULM_CN_DB_CONTAINER:-}" ]; then MODE=stack; else MODE=unit; fi
 
 run_tests() {
   if [ "$MODE" = stack ]; then npx vitest run --config vitest.connector.config.ts 2>&1
-  else npx vitest run __tests__ lib/mcp app/api/mcp app/.well-known lib/auth lib/supabase __tests__/proxy.test.ts 2>&1; fi
+  else npx vitest run __tests__ lib/mcp lib/agent-api app/api/mcp app/.well-known lib/auth lib/supabase __tests__/proxy.test.ts 2>&1; fi
 }
 
 plant() { # name file old new
@@ -71,6 +71,15 @@ if [ "$MODE" = stack ]; then
   plant st_refresh_hash_not_sent "$O" 'p_refresh_token_hash: sha256Hex(rawRefreshToken),' 'p_refresh_token_hash: rawRefreshToken,'
   plant st_failures_not_counted "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${ipHash}:${Math.random()}`,'
   plant st_failure_key_not_hashed "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${request.headers.get("x-forwarded-for")}`,'
+  # 14b: the read tools against the real database (a hidden book's rows stay visible to the owner's session unless the guard hides them)
+  plant st_read_hidden_books_self_open lib/mcp/tools/read.ts '      return query.is("deleted_at", null);' '      return query;'
+  plant st_read_hidden_books_path_open lib/mcp/tools/read.ts '      return query.is(def.bookGuard.filter, null);' '      return query;'
+  plant st_read_hidden_book_by_id lib/mcp/tools/read.ts '    idQuery = applyBookGuard(idQuery, def);' ''
+  plant st_read_book_not_joined lib/mcp/tools/read.ts 'return def.bookGuard.kind === "path" ? `${own}, ${def.bookGuard.embed}` : own;' 'return own;'
+  plant st_read_registry_promotion_guard lib/mcp/registry.ts 'const GUARD_LESSON = (): BookGuard => ({ kind: "path", embed: "lessons!inner(books!inner(id))", filter: "lessons.books.deleted_at" });' 'const GUARD_LESSON = (): BookGuard => ({ kind: "none", reason: "plant" });'
+  plant st_read_book_text_page_unlimited lib/mcp/tools/read.ts 'return Math.min(PAGE_SIZE, def.maxPageSize ?? PAGE_SIZE);' 'return 1000;'
+  plant st_read_answer_cap_off lib/mcp/tools/read.ts '  while (text.length > MAX_ANSWER_CHARS && items.length > 1) {' '  while (false) {'
+  plant st_read_long_text_not_cut lib/mcp/tools/read.ts '  if (!max || typeof value !== "string" || value.length <= max) return value;' '  return value;'
   echo "stack plants: $n planted, $bad not caught"
   [ $bad -eq 0 ]; exit $?
 fi
@@ -203,6 +212,42 @@ plant log_refresh_token "$O" '  const rawRefreshToken = randomToken(REFRESH_PREF
   console.warn(rawRefreshToken);'
 plant log_caller_address "$AF" '  const ipHash = requestIpHash(request.headers);' '  const ipHash = requestIpHash(request.headers);
   console.log(request.headers.get("x-forwarded-for"));'
+# ---- 14b: the read tools and the entry route ------------------------------------------------------------------------------------
+RD=lib/mcp/tools/read.ts; AUD=lib/mcp/audit.ts; ENT=app/api/mcp/route.ts; RG14=lib/mcp/registry.ts; EX=lib/agent-api/execute.ts
+plant read_hidden_books_self_open "$RD" '      return query.is("deleted_at", null);' '      return query;'
+plant read_hidden_books_path_open "$RD" '      return query.is(def.bookGuard.filter, null);' '      return query;'
+plant read_hidden_book_by_id "$RD" '    idQuery = applyBookGuard(idQuery, def);' ''
+plant read_hidden_book_in_list "$RD" '  query = applyBookGuard(query, def);
+  if (args.filter) {' '  if (args.filter) {'
+plant read_book_not_joined "$RD" 'return def.bookGuard.kind === "path" ? `${own}, ${def.bookGuard.embed}` : own;' 'return own;'
+plant read_by_id_not_own_rows "$RD" '.eq(def.idColumn, args.id).eq("user_id", userId)' '.eq(def.idColumn, args.id)'
+plant read_list_not_own_rows "$RD" 'select(select, { count: "exact" }).eq("user_id", userId)' 'select(select, { count: "exact" })'
+plant read_any_field_allowed "$RD" 'const invalid = fields.filter((f) => !maximal.has(f));' 'const invalid: string[] = [];'
+plant read_ids_floor_widened "$RD" '  if (detail === "ids") return []; // the floor: id and updated_at only; `fields` does not widen it' ''
+plant read_page_size_unlimited "$RD" 'return Math.min(PAGE_SIZE, def.maxPageSize ?? PAGE_SIZE);' 'return 1000;'
+plant read_answer_cap_off "$RD" '  while (text.length > MAX_ANSWER_CHARS && items.length > 1) {' '  while (false) {'
+plant read_one_row_cap_off "$RD" '    if (text.length > MAX_ANSWER_CHARS) throw new ToolInputError(`That' '    if (false) throw new ToolInputError(`That'
+plant read_required_filter_off "$RD" '  if (def.requiredFilter) {' '  if (false) {'
+plant read_any_filter_allowed "$RD" '      if (!def.filterableColumns.includes(col)) {' '      if (false) {'
+plant read_long_text_not_cut "$RD" '  if (!max || typeof value !== "string" || value.length <= max) return value;' '  return value;'
+plant read_writes_something "$RD" '  const { data, error, count } = await query.range(offset, offset + pageSize - 1);' '  await supabase.from(def.table).update({}).eq("user_id", userId);
+  const { data, error, count } = await query.range(offset, offset + pageSize - 1);'
+plant registry_book_text_open "$RG14" '        maxPageSize: 5,' '        maxPageSize: 500,'
+plant audit_args_unbounded "$AUD" '    args: boundAuditArgs(entry.args),' '    args: entry.args ?? {},'
+plant audit_long_text_kept "$AUD" 'return value.length > AUDIT_MAX_STRING_CHARS ? `<long text, ${value.length} characters>` : value;' 'return value;'
+plant audit_size_cap_off "$AUD" '  if (json.length <= AUDIT_MAX_ARGS_BYTES) return bounded;' '  return bounded;'
+plant entry_answers_cached "$ENT" '  for (const [name, value] of Object.entries(NO_STORE)) headers.set(name, value);' ''
+plant entry_get_gate_missing "$ENT" 'export async function GET(request: Request) {
+  if (!connectorEnabled()) return connectorOffResponse();' 'export async function GET(request: Request) {'
+plant entry_post_gate_missing "$ENT" 'export async function POST(request: Request) {
+  if (!connectorEnabled()) return connectorOffResponse();' 'export async function POST(request: Request) {'
+plant entry_delete_gate_missing "$ENT" 'export async function DELETE(request: Request) {
+  if (!connectorEnabled()) return connectorOffResponse();' 'export async function DELETE(request: Request) {'
+plant entry_failed_tries_not_counted "$ENT" '  const verdict = await noteAuthFailure(createServiceRoleClient(), request);' '  const verdict = { limited: false as const, retryAfterSeconds: 0 };'
+plant entry_token_not_required "$ENT" 'withMcpAuth(handler, verifyToken, { required: true })' 'withMcpAuth(handler, verifyToken, { required: false })'
+plant entry_scope_check_off "$EX" '  if (!tokenAllowsOperation(auth.scopes, requiredScope, operation)) {' '  if (false) {'
+plant entry_rate_limit_off "$EX" '  if (!rateLimit.ok) {' '  if (false) {'
+plant entry_audit_not_failing_the_call "$EX" '    return failure("audit_failed", AUDIT_FAILED_MESSAGE);' '    void 0;'
 # ---- 10. off unless switched on, with a fixed public address -------------------------------------------------------------------
 plant switch_not_required "$EN" '  if ((env.ULM_CONNECTOR_ENABLED ?? "").trim() !== "true") return false;' ''
 plant switch_any_value "$EN" '.trim() !== "true") return false;' '.trim() === "") return false;'

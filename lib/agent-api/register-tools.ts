@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { TOOL_INPUT_SCHEMAS, buildOperationSpec, type ParsedToolArgs } from "./operations";
 import type { AgentToolName } from "./tool-names";
 import { runMcpTool } from "@/lib/mcp/tool-wrapper";
+import type { AuthInfoLike } from "@/lib/mcp/auth-info";
 
 /** The one place the MCP server learns its tools. Every tool runs through the operation core (scope, rate limit, audit) with the person's own client. */
 type McpServerLike = {

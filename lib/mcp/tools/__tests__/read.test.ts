@@ -54,7 +54,7 @@ describe("readTool: hidden books", () => {
     ["review", {}, "books.deleted_at", "books!inner(id)"],
     ["book_section", { filter: { book_id: "b1" } }, "books.deleted_at", "books!inner(id)"],
     ["source_chunk", { filter: { book_id: "b1" } }, "books.deleted_at", "books!inner(id)"],
-    ["lesson_promotion", {}, "lesson_promotions.lessons.books.deleted_at", "lesson_promotions!inner(lessons!inner(books!inner(id)))"],
+    ["lesson_promotion", {}, "lessons.books.deleted_at", "lessons!inner(books!inner(id))"],
     ["lesson_verdict", {}, "lesson_promotions.lessons.books.deleted_at", "lesson_promotions!inner(lessons!inner(books!inner(id)))"],
   ])("%s: the row is joined to its book and a hidden book's rows are left out", async (entity, extra, filterPath, embed) => {
     const { client, calls } = fakeClient([]);
