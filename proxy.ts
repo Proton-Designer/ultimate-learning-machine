@@ -26,7 +26,8 @@ export async function proxy(request: NextRequest) {
 
   if (userId) return response;
 
-  if (unavailable) return isApiPath(pathname) ? unavailableJson() : unavailablePage();
+  // Cookies refreshed a moment before the failure ride along: the old refresh token is spent, and a browser that kept it would be signed out later.
+  if (unavailable) return withSessionCookies(isApiPath(pathname) ? unavailableJson() : unavailablePage(), response);
 
   if (isApiPath(pathname)) {
     return withSessionCookies(NextResponse.json({ error: "unauthorized" }, { status: 401 }), response);

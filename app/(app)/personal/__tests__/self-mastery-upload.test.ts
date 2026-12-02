@@ -15,6 +15,11 @@ let bookRow: { id: string; status: string; file_path?: string | null } | null;
 let insertBookErrorCode: string | undefined;
 let insertBookError: boolean;
 let jobInsertError: boolean;
+/** The job row the database holds for the book (what a lookup finds). A refused insert whose first try really landed leaves one. */
+let jobRow: { book_id: string } | null;
+let jobInsertErrorCode: string | undefined;
+let jobLookupFails: boolean;
+let jobInsertLands: boolean; // the insert returns an error although the row was written (the answer was lost)
 let stored: { status: "found"; size: number | null; mimetype: string | null } | { status: "missing" } | { status: "error"; message: string };
 let signError: boolean;
 let sniffBytes: number[] | null; // what the ranged read of the stored file returns (null = cannot be fetched)
@@ -40,7 +45,15 @@ function tableFake(table: string) {
     call.values = values;
     record();
     if (table === "books") return { select: () => ({ single: () => ({ returns: async () => (insertBookError ? { data: null, error: { message: "x", code: insertBookErrorCode } } : { data: { id: BOOK }, error: null }) }) }) };
-    return Promise.resolve({ error: table === "ingestion_jobs" && jobInsertError ? { message: "x" } : null });
+    if (table === "ingestion_jobs") {
+      if (jobRow) return Promise.resolve({ error: { message: "duplicate key value violates unique constraint", code: "23505" } });
+      if (jobInsertError) {
+        if (jobInsertLands) jobRow = { book_id: BOOK };
+        return Promise.resolve({ error: { message: "x", code: jobInsertErrorCode } });
+      }
+      jobRow = { book_id: BOOK };
+    }
+    return Promise.resolve({ error: null });
   });
   c.update = vi.fn((values: Record<string, unknown>) => {
     call.op = "update";
@@ -58,7 +71,7 @@ function tableFake(table: string) {
     record();
     return c;
   });
-  c.then = (resolve: (v: unknown) => void) => resolve({ data: table === "books" ? bookRow : null, error: null });
+  c.then = (resolve: (v: unknown) => void) => resolve(table === "ingestion_jobs" && jobLookupFails ? { data: null, error: { message: "lookup failed" } } : { data: table === "books" ? bookRow : table === "ingestion_jobs" ? jobRow : null, error: null });
   return c;
 }
 
@@ -90,6 +103,10 @@ beforeEach(() => {
   insertBookError = false;
   insertBookErrorCode = undefined;
   jobInsertError = false;
+  jobRow = null;
+  jobInsertErrorCode = undefined;
+  jobInsertLands = false;
+  jobLookupFails = false;
   stored = { status: "found", size: 1000, mimetype: "application/pdf" };
   signError = false;
   sniffBytes = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
@@ -262,12 +279,79 @@ describe("finalizeBookUpload: Storage says what was really stored", () => {
     expect(calls.ingestion_jobs).toHaveLength(1);
   });
 
-  it("takes the whole upload back out (file and row) when the job cannot be queued", async () => {
+  it("NEVER deletes the file or the book after an unclear answer from the job insert; the book stays and a retry can finish it (15d point 3)", async () => {
     jobInsertError = true;
     const { finalizeBookUpload } = await actions();
     expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
-    expect(removeMock).toHaveBeenCalledWith(ALL_PATHS);
-    expect(calls.books!.some((c) => c.op === "delete")).toBe(true);
+    expect(removeMock).not.toHaveBeenCalled();
+    expect((calls.books ?? []).some((c) => c.op === "delete")).toBe(false);
+  });
+
+  it("3a: the job insert went through but its answer was lost: the lookup finds the job, so it counts as done and nothing is deleted", async () => {
+    jobInsertError = true;
+    jobInsertLands = true;
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(removeMock).not.toHaveBeenCalled();
+    expect((calls.books ?? []).some((c) => c.op === "delete")).toBe(false);
+  });
+
+  it("3b: a second finalize at the same moment gets 'already exists' (one job per book): that is done, not a reason to delete", async () => {
+    jobRow = { book_id: BOOK };
+    jobInsertErrorCode = "23505";
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(removeMock).not.toHaveBeenCalled();
+    expect((calls.books ?? []).some((c) => c.op === "delete")).toBe(false);
+  });
+
+  it("3b: 'already exists' is proof enough: it counts as done even if the look-up that would confirm it fails", async () => {
+    jobRow = { book_id: BOOK };
+    jobLookupFails = true;
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+
+  it("3c: the status change went through but its answer was lost, so the book is 'processing' with NO job: a retry makes the job", async () => {
+    bookRow = { id: BOOK, status: "processing", file_path: goodPath };
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(jobRow).toEqual({ book_id: BOOK });
+    expect(writes("ingestion_jobs")).toHaveLength(1);
+    expect(writes("books")).toHaveLength(0); // the book itself is not touched again
+  });
+
+  it("3c: a retry for a 'processing' book that already has its job queues nothing new", async () => {
+    bookRow = { id: BOOK, status: "processing", file_path: goodPath };
+    jobRow = { book_id: BOOK };
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+
+  it("3c: and if that retry cannot tell whether the job exists, it says so and still deletes nothing", async () => {
+    bookRow = { id: BOOK, status: "processing", file_path: goodPath };
+    jobInsertError = true;
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    expect(removeMock).not.toHaveBeenCalled();
+    expect((calls.books ?? []).some((c) => c.op === "delete")).toBe(false);
+  });
+
+  it.each(["ready", "failed"])("3d: a book that is already '%s' from this same file (the worker moved it on) is reported as done on a retry, with no writes", async (status) => {
+    bookRow = { id: BOOK, status, file_path: goodPath };
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(writes("ingestion_jobs")).toHaveLength(0);
+    expect(writes("books")).toHaveLength(0);
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+
+  it("3d: a book past 'uploading' from a DIFFERENT file is still refused", async () => {
+    bookRow = { id: BOOK, status: "ready", file_path: `${USER}/${BOOK}.epub` };
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
   });
 });
 
@@ -323,6 +407,7 @@ describe("one attempt can never make two books (P8: a retry after no answer)", (
     const { prepareBookUpload } = await actions();
     await prepareBookUpload("T", "A", "standard", 1000, "x.pdf", ATTEMPT);
     expect(writes("books")[0].values?.id).toBe(ATTEMPT);
+    expect(createSignedUploadUrlMock).toHaveBeenCalledWith(`${USER}/${BOOK}.pdf`); // a first try needs no overwrite permission
     calls = {};
     await prepareBookUpload("T", "A", "standard", 1000, "x.pdf", "not-a-uuid");
     expect(writes("books")[0].values).not.toHaveProperty("id");
@@ -338,6 +423,7 @@ describe("one attempt can never make two books (P8: a retry after no answer)", (
     bookRow = { id: ATTEMPT, status: "uploading" };
     const r = await prepareBookUpload("T", "A", "standard", 1000, "x.pdf", ATTEMPT);
     expect(r).toMatchObject({ ok: true, bookId: ATTEMPT, path: `${USER}/${ATTEMPT}.pdf`, token: "tok" });
+    expect(createSignedUploadUrlMock).toHaveBeenCalledWith(`${USER}/${ATTEMPT}.pdf`, { upsert: true }); // 15d point 7: a retry may upload the same path again
     expect(writes("books")).toHaveLength(1); // the one refused insert; no second row, no delete
     expect(writes("books").every((c) => c.op === "insert")).toBe(true);
   });
@@ -374,8 +460,9 @@ describe("one attempt can never make two books (P8: a retry after no answer)", (
   it("finalizing twice for the same file is done, not an error, and queues no second job", async () => {
     const { finalizeBookUpload } = await actions();
     bookRow = { id: BOOK, status: "processing", file_path: `${USER}/${BOOK}.pdf` };
+    jobRow = { book_id: BOOK }; // the first try made it
     expect(await finalizeBookUpload(BOOK, `${USER}/${BOOK}.pdf`)).toEqual({ ok: true, bookId: BOOK });
-    expect(writes("ingestion_jobs")).toHaveLength(0);
+    expect(jobRow).toEqual({ book_id: BOOK });
     expect(writes("books")).toHaveLength(0);
   });
 
@@ -383,7 +470,9 @@ describe("one attempt can never make two books (P8: a retry after no answer)", (
     const { finalizeBookUpload } = await actions();
     bookRow = { id: BOOK, status: "processing", file_path: `${USER}/${BOOK}.epub` };
     expect(await finalizeBookUpload(BOOK, `${USER}/${BOOK}.pdf`)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
-    bookRow = { id: BOOK, status: "failed", file_path: `${USER}/${BOOK}.pdf` };
+    bookRow = { id: BOOK, status: "failed", file_path: `${USER}/${BOOK}.epub` };
+    expect(await finalizeBookUpload(BOOK, `${USER}/${BOOK}.pdf`)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    bookRow = { id: BOOK, status: "deleted", file_path: null };
     expect(await finalizeBookUpload(BOOK, `${USER}/${BOOK}.pdf`)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
   });
 });

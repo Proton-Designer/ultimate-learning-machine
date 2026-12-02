@@ -54,6 +54,8 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
   const [signedOut, setSignedOut] = useState(false);
   /** One random id per attempt, kept for every retry of it: the server makes the book with it, so a retry after "no answer" cannot make a second book. */
   const attemptId = useRef<string | null>(null);
+  /** What the attempt was made with (tab, file, text, link). Anything different is a different import: a new attempt, and the old one is taken out. */
+  const attemptKey = useRef<string | null>(null);
   const [bookId, setBookId] = useState<string | null>(null);
   const [preview, setPreview] = useState<ReaderImportPreview | null>(null);
   const [title, setTitle] = useState("");
@@ -64,6 +66,7 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
 
   function reset() {
     attemptId.current = null;
+    attemptKey.current = null;
     setSignedOut(false);
     setFile(null);
     setText("");
@@ -75,9 +78,10 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
     setAuthor("");
   }
 
-  async function abandon(id: string | null) {
-    // Best effort and bounded: giving up on an import must never hang the dialog.
-    if (id) await runSave(() => cancelReaderImport(id), { timeoutMs: 10_000 });
+  /** Takes an unfinished import out. Best effort and bounded: giving up on an import must never hang the dialog. True once the server confirmed. */
+  async function abandon(id: string | null): Promise<boolean> {
+    if (!id) return true;
+    return (await runSave(() => cancelReaderImport(id), { timeoutMs: 10_000 })).ok;
   }
 
   function handleOpenChange(next: boolean) {
@@ -124,6 +128,16 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
       setSignedOut(failure === "signed_out");
     };
     try {
+      // A retry is only a retry of the SAME import: if the tab, file, text or link changed since the attempt that got no answer, that attempt is
+      // taken out and this one starts from nothing (otherwise the old book would be finished under the old content).
+      const key = JSON.stringify([tab, file ? [file.name, file.size, file.lastModified] : null, tab === "paste" ? text : null, tab === "link" ? url.trim() : null]);
+      if (attemptId.current && attemptKey.current !== key) {
+        const old = attemptId.current;
+        attemptId.current = null;
+        setBookId(null);
+        await abandon(old);
+      }
+      attemptKey.current = key;
       attemptId.current ??= crypto.randomUUID();
       const attempt = attemptId.current;
       const created = await runSave(() =>
@@ -143,7 +157,8 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
         return;
       }
       if (!created.value.ok) {
-        attemptId.current = null; // refused: nothing exists
+        // A refusal is not proof that nothing exists: the server gives up on its database after 20 s and answers "refused" while the book may
+        // have been made. The attempt id stays; the same retry finds that book, and closing or changing the form takes it out.
         failWith(created.value.message);
         return;
       }
@@ -166,9 +181,10 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
         return; // the book stays (it is unconfirmed, so closing or the next import's sweep removes it); retrying reuses it
       }
       if (!prepared.value.ok) {
-        await abandon(id);
+        // Taken out; the attempt id goes only once the server confirmed that (otherwise a retry finds the same book instead of making another).
+        const gone = await abandon(id);
         setBookId(null);
-        attemptId.current = null;
+        if (gone) attemptId.current = null;
         setError(prepared.value.message);
         return;
       }
@@ -178,9 +194,9 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
       setTitle(prepared.value.preview.title);
       setAuthor(prepared.value.preview.author ?? "");
     } catch (err) {
-      await abandon(id);
+      const gone = await abandon(id);
       setBookId(null);
-      attemptId.current = null;
+      if (gone) attemptId.current = null;
       const message = err instanceof Error ? err.message : UPLOAD_FAILED;
       setError(/exceeded the maximum allowed size/i.test(message) ? BOOK_MAX_SIZE_MESSAGE : UPLOAD_FAILED);
     } finally {

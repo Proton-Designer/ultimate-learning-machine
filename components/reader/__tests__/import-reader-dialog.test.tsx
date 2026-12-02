@@ -358,4 +358,98 @@ describe("ImportReaderDialog when the server gives no answer (P8, P13)", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/read/b-1"));
     expect(confirm).toHaveBeenCalledTimes(2);
   });
+
+  // 15d points 1 and 2 ------------------------------------------------------------------------------------------------------------------
+  const attemptOf = (n: number) => (createImport.mock.calls[n]?.[0] as { attemptId: string } | undefined)?.attemptId;
+  const hang = () => createImport.mockReturnValueOnce(new Promise(() => undefined));
+  const timeoutOnce = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 100);
+    });
+  };
+
+  it("after a create that got no answer, picking ANOTHER file starts a new attempt and takes the old one out", async () => {
+    const user = setup();
+    hang();
+    await openWithFile(user, "first.epub");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await timeoutOnce();
+    const old = attemptOf(0);
+    await user.upload(screen.getByTestId("import-file-input") as HTMLInputElement, new File(["PK2"], "second.epub"));
+    await user.click(screen.getByRole("button", { name: "Import" })); // picking a file clears the error, so the button is Import again
+    await waitFor(() => expect(createImport).toHaveBeenCalledTimes(2));
+    expect(attemptOf(1)).not.toBe(old);
+    expect((createImport.mock.calls[1][0] as { filename: string }).filename).toBe("second.epub");
+    expect(cancel).toHaveBeenCalledWith(old);
+  });
+
+  it("changing the tab or the pasted text or the link also starts a new attempt", async () => {
+    const user = setup();
+    hang();
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    await user.click(screen.getByRole("button", { name: "Paste" }));
+    await user.type(screen.getByLabelText("Text to read"), "First text");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await timeoutOnce();
+    const first = attemptOf(0);
+    // same tab, other text
+    await user.clear(screen.getByLabelText("Text to read"));
+    await user.type(screen.getByLabelText("Text to read"), "Second text");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(createImport).toHaveBeenCalledTimes(2));
+    expect(attemptOf(1)).not.toBe(first);
+    expect(cancel).toHaveBeenCalledWith(first);
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+  });
+
+  it("changing the link starts a new attempt; the same link keeps the attempt", async () => {
+    const user = setup();
+    createImport.mockReset();
+    createImport.mockReturnValueOnce(new Promise(() => undefined));
+    createImport.mockReturnValueOnce(new Promise(() => undefined));
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    await user.click(screen.getByRole("button", { name: "Link" }));
+    await user.type(screen.getByLabelText("Article link"), "https://example.com/a");
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await timeoutOnce();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(createImport).toHaveBeenCalledTimes(2));
+    expect(attemptOf(1)).toBe(attemptOf(0)); // same link: same attempt
+    await timeoutOnce();
+    await user.clear(screen.getByLabelText("Article link"));
+    await user.type(screen.getByLabelText("Article link"), "https://example.com/b");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(createImport).toHaveBeenCalledTimes(3));
+    expect(attemptOf(2)).not.toBe(attemptOf(1));
+    expect(cancel).toHaveBeenCalledWith(attemptOf(1));
+  });
+
+  it("point 2: a 'refused' answer (the server gave up on its database before the screen did) keeps the attempt id: the book may exist", async () => {
+    const user = setup();
+    createImport.mockResolvedValueOnce({ ok: false, message: "Something went wrong. Try again." });
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/went wrong/));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(createImport).toHaveBeenCalledTimes(2));
+    expect(attemptOf(1)).toBe(attemptOf(0));
+  });
+
+  it("point 2: when preparing is refused the import is taken out; the attempt id is dropped only once that is confirmed", async () => {
+    const user = setup();
+    prepare.mockResolvedValueOnce({ ok: false, message: "That file couldn't be read." });
+    cancel.mockReturnValueOnce(new Promise(() => undefined)); // the cancel itself gets no answer
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith("b-1"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11_000);
+    });
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/couldn't be read/));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(createImport).toHaveBeenCalledTimes(2));
+    expect(attemptOf(1)).toBe(attemptOf(0)); // the cancel was not confirmed: same attempt, so the first book is found, not duplicated
+  });
 });

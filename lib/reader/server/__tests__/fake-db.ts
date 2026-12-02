@@ -31,6 +31,9 @@ export class FakeDb {
     return Promise.resolve(h ? h(args) : { data: null, error: { message: `no handler for ${fn}` } });
   }
 
+  /** The options each createSignedUploadUrl call was given (undefined = none). */
+  signedUploadOptions: (({ upsert: boolean } | undefined))[] = [];
+
   storage = {
     from: (_bucket: string) => ({
       list: async (folder: string) => {
@@ -51,7 +54,7 @@ export class FakeDb {
         if (!bytes) return { data: null, error: { message: "not found" } };
         return { data: new Blob([bytes as BlobPart]), error: null };
       },
-      createSignedUploadUrl: async (path: string) => ({ data: { path, token: `tok-${path}`, signedUrl: `https://x/${path}` }, error: null }),
+      createSignedUploadUrl: async (path: string, options?: { upsert: boolean }) => (this.signedUploadOptions.push(options), { data: { path, token: `tok-${path}`, signedUrl: `https://x/${path}` }, error: null }),
       createSignedUrl: async (path: string) => ({ data: { signedUrl: `https://signed/${path}` }, error: null }),
     }),
   };

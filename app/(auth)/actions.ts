@@ -56,9 +56,18 @@ export async function signUp(_prev: AuthFormState, formData: FormData): Promise<
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp({ email: email.data, password: password.data });
+  let result: Awaited<ReturnType<typeof supabase.auth.signUp>>;
+  try {
+    result = await supabase.auth.signUp({ email: email.data, password: password.data });
+  } catch (e) {
+    if (!isServiceUnavailable(e)) throw e;
+    return { error: AUTH_MESSAGES.unavailable, email: typed };
+  }
+  const { data, error } = result;
 
   if (error) {
+    // A service that cannot answer is not a refused sign-up: say so (it depends on the service, never on the address).
+    if (isServiceUnavailable(error)) return { error: AUTH_MESSAGES.unavailable, email: typed };
     if (isRateLimited(error)) return { error: AUTH_MESSAGES.tooManyAttempts, email: typed };
     // "User already registered" (when email confirmation is off) must look exactly like a new account.
     if (error.code === "user_already_exists") return { message: AUTH_MESSAGES.signUpCheckEmail };
@@ -78,11 +87,14 @@ export async function requestPasswordReset(_prev: AuthFormState, formData: FormD
   const email = emailSchema.safeParse(formString(formData, "email"));
   if (!email.success) return { error: "Enter a valid email address." };
 
+  // The reply must not vary with the account (a failed send looks the same as a sent one): its error is ignored, EXCEPT an outage, which says
+  // nothing about the address and is told to the person, because "we sent a link" would be untrue.
   try {
     const supabase = await createClient();
-    await supabase.auth.resetPasswordForEmail(email.data); // its error is ignored on purpose: the reply must not vary
-  } catch {
-    // a failed send looks the same as a sent one
+    const { error } = await supabase.auth.resetPasswordForEmail(email.data);
+    if (error && isServiceUnavailable(error)) return { error: AUTH_MESSAGES.unavailable, email: typedEmail(formData) };
+  } catch (e) {
+    if (isServiceUnavailable(e)) return { error: AUTH_MESSAGES.unavailable, email: typedEmail(formData) };
   }
   return { message: AUTH_MESSAGES.resetRequested };
 }

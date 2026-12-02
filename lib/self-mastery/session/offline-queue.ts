@@ -297,12 +297,38 @@ function isPermanentFailure(error: { message?: string; code?: string } | null): 
  * attributed to it, regardless of what was active when the review was originally
  * graded.
  */
-export async function replayPendingReviews(
-  client: TypedClient,
-  storage: QueueStorageAdapter,
-  sessionId: string,
-): Promise<ReplayResult> {
-  const queue = await loadPendingReviews(storage);
+export function replayPendingReviews(client: TypedClient, storage: QueueStorageAdapter, sessionId: string): Promise<ReplayResult> {
+  // One run at a time per queue. A send that got no answer leaves its run waiting, and the screen moves on and calls this again (the next
+  // grade, a reconnect): two runs at once would send the same answers twice, and the slow one used to write its old copy of the queue over
+  // an answer queued meanwhile. A second caller joins the run in progress; that run also goes on to anything queued after it started.
+  const running = flights.get(storage);
+  if (running) return running;
+  const flight = (async () => {
+    const merged: ReplayResult = { succeeded: [], failures: [], recoveredLostResponses: [] };
+    const seen = new Set<string>();
+    try {
+      for (;;) {
+        const pass = await replayPass(client, storage, sessionId, seen);
+        merged.succeeded.push(...pass.succeeded);
+        merged.failures.push(...pass.failures);
+        merged.recoveredLostResponses.push(...pass.recoveredLostResponses);
+        const unseen = (await loadPendingReviews(storage)).some((r) => !seen.has(r.id));
+        if (!unseen) return merged;
+      }
+    } finally {
+      flights.delete(storage);
+    }
+  })();
+  flights.set(storage, flight);
+  return flight;
+}
+
+const flights = new WeakMap<QueueStorageAdapter, Promise<ReplayResult>>();
+
+/** One pass over the answers not seen yet by this run. Writes back only what it handled (see the end), never its old copy of the queue. */
+async function replayPass(client: TypedClient, storage: QueueStorageAdapter, sessionId: string, seen: Set<string>): Promise<ReplayResult> {
+  const queue = (await loadPendingReviews(storage)).filter((r) => !seen.has(r.id));
+  for (const r of queue) seen.add(r.id);
   const ordered = [...queue].sort((a, b) => a.queuedAt - b.queuedAt);
 
   const succeeded: string[] = [];
@@ -396,8 +422,15 @@ export async function replayPendingReviews(
     failures.push({ id: item.id, ...refFields, error: error.message ?? "Unknown error", classification: "transient-retrying" });
   }
 
-  const remaining = stillQueued.filter((q) => !droppedIds.has(q.id));
-  await savePendingReviews(storage, remaining);
+  // Read the queue again and change only what this pass handled: answers it sent or gave up on go, answers it retried get their new count,
+  // and everything else (an answer queued while this pass was sending) is left exactly as it is.
+  const handled = new Set<string>([...succeeded, ...droppedIds]);
+  const retried = new Map(stillQueued.map((q) => [q.id, q.attempts]));
+  const fresh = await loadPendingReviews(storage);
+  await savePendingReviews(
+    storage,
+    fresh.filter((q) => !handled.has(q.id)).map((q) => (retried.has(q.id) ? { ...q, attempts: retried.get(q.id) } : q)),
+  );
 
   return { succeeded, failures, recoveredLostResponses };
 }

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthedUser } from "@/lib/supabase/auth";
+import { endSession } from "@/lib/auth/end-session";
 import { AUTH_MESSAGES } from "@/lib/auth/messages";
 import { formString, newPasswordSchema } from "@/lib/auth/validation";
 import { HOME_PATH, LOGIN_PATH } from "@/lib/auth/route-access";
@@ -10,7 +11,7 @@ import type { AuthFormState } from "@/lib/auth/form-state";
 
 export async function signOut(): Promise<void> {
   const supabase = await createClient();
-  await supabase.auth.signOut();
+  await endSession(supabase.auth);
   // The next person on this device must not see this session's cached pages.
   revalidatePath("/", "layout");
   redirect(LOGIN_PATH);

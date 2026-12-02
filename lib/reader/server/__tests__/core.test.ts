@@ -83,12 +83,14 @@ describe("createReaderImportCore", () => {
       const r = await createReaderImportCore(db(), ME, { kind: "paste", attemptId: ATTEMPT }, NOW);
       expect(r).toMatchObject({ ok: true, bookId: ATTEMPT });
       expect(fake.tables.books[0].id).toBe(ATTEMPT);
+      expect(fake.signedUploadOptions.at(-1)).toBeUndefined();
     });
 
     it("the same attempt again finds the first try's book (still preparing, the caller's own) and hands out a fresh upload: no second book", async () => {
       fake.seed("books", [firstTry()]);
       const again = await createReaderImportCore(db(), ME, { kind: "paste", attemptId: ATTEMPT }, NOW);
       expect(again).toMatchObject({ ok: true, bookId: ATTEMPT, upload: { path: `${ME}/${ATTEMPT}/source.txt` } });
+      expect(fake.signedUploadOptions.at(-1)).toEqual({ upsert: true }); // 15d point 7: the file may already be there from the first try
       expect(fake.tables.books).toHaveLength(1);
       expect(fake.tables.books[0].marker).toBe("first-try"); // the first try's row itself, not a replacement
     });
