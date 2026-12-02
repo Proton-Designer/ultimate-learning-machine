@@ -100,7 +100,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new Uint8Array(sniffBytes ?? []).buffer })));
 });
 
-const actions = () => import("../upload-actions");
+const actions = () => import("../self-mastery-actions");
 /** The changes made to a table (inserts, updates, deletes), not the lookups. */
 const writes = (table: string) => (calls[table] ?? []).filter((c) => c.op !== "select");
 const ALL_PATHS = ["pdf", "epub", "txt", "md"].map((e) => `${USER}/${BOOK}.${e}`);

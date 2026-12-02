@@ -15,7 +15,7 @@ const prepareBookUploadMock = vi.fn(
 const finalizeBookUploadMock = vi.fn(async (..._args: unknown[]): Promise<FinalizeOutcome> => ({ ok: true, bookId: "book-1" }));
 const cancelBookUploadMock = vi.fn(async (..._args: unknown[]) => {});
 const getBookProcessingRouteMock = vi.fn(async (): Promise<"inline" | "queue" | "none"> => "inline");
-vi.mock("@/app/(app)/upload-actions", () => ({
+vi.mock("@/app/(app)/personal/self-mastery-actions", () => ({
   getBookProcessingRoute: () => getBookProcessingRouteMock(),
   prepareBookUpload: (...args: unknown[]) => prepareBookUploadMock(...args),
   finalizeBookUpload: (...args: unknown[]) => finalizeBookUploadMock(...args),
