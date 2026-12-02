@@ -9,9 +9,10 @@ import {
   formatOAuthTokenLabel,
   runRefreshGrant,
 } from "@/lib/mcp/oauth";
+import { BODY_LIMIT_TOKEN, NO_STORE, readLimitedText } from "@/lib/mcp/http-safety";
 import { connectorEnabled, connectorOffResponse } from "@/lib/mcp/enabled";
 import { isUserActive } from "@/lib/mcp/active-user";
-import { createAccessToken, OAUTH_ACCESS_TOKEN_TTL_SECONDS } from "@/lib/mcp/tokens";
+import { createAccessToken, OAUTH_ACCESS_TOKEN_TTL_SECONDS, timingSafeEqualStrings } from "@/lib/mcp/tokens";
 import { noteAuthFailure, tooManyAuthFailuresResponse } from "@/lib/mcp/auth-failure-limit";
 
 /**
@@ -73,16 +74,19 @@ async function tokenError(request: Request, serviceClient: SupabaseClient, error
     const verdict = await noteAuthFailure(serviceClient, request);
     if (verdict.limited) return tooManyAuthFailuresResponse(verdict.retryAfterSeconds);
   }
-  return NextResponse.json({ error, error_description: description }, { status });
+  return NextResponse.json({ error, error_description: description }, { status, headers: NO_STORE });
 }
 
-async function parseTokenRequestBody(request: Request): Promise<URLSearchParams | null> {
+async function parseTokenRequestBody(request: Request): Promise<URLSearchParams | null | "too_large"> {
   const contentType = request.headers.get("content-type") ?? "";
+  // cut off at a limit BEFORE parsing
+  const text = await readLimitedText(request, BODY_LIMIT_TOKEN);
+  if (text === null) return "too_large";
   try {
     if (contentType.includes("application/json")) {
       // Not RFC 6749-standard (form-urlencoded is), but some real clients
       // send JSON first — there is no security cost to also accepting it.
-      const body = await request.json();
+      const body = JSON.parse(text);
       if (typeof body !== "object" || body === null) return null;
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
@@ -90,7 +94,7 @@ async function parseTokenRequestBody(request: Request): Promise<URLSearchParams 
       }
       return params;
     }
-    return new URLSearchParams(await request.text());
+    return new URLSearchParams(text);
   } catch {
     return null;
   }
@@ -100,6 +104,7 @@ export async function POST(request: Request) {
   if (!connectorEnabled()) return connectorOffResponse();
   const supabase = createServiceRoleClient();
   const form = await parseTokenRequestBody(request);
+  if (form === "too_large") return NextResponse.json({ error: "invalid_request", error_description: "Request body is too large." }, { status: 413, headers: NO_STORE });
   if (!form) return tokenError(request, supabase, "invalid_request", "Malformed request body.");
 
   const grantType = form.get("grant_type");
@@ -139,7 +144,7 @@ export async function POST(request: Request) {
       expires_in: OAUTH_ACCESS_TOKEN_TTL_SECONDS,
       scope: consumed.scopes.join(" "),
       refresh_token: refresh.refreshToken,
-    });
+    }, { headers: NO_STORE });
   }
 
   if (grantType === "refresh_token") {
@@ -149,8 +154,14 @@ export async function POST(request: Request) {
     // The label needs the client's registered name, so look the refresh row
     // up first (read-only; client_id never changes). An unknown token stops
     // here. Everything that WRITES happens inside one transaction below.
+    // A public client names itself on refresh: it must be the client the token was issued to. Checked BEFORE the grant, which would spend
+    // the token; a refused request here leaves the token usable by its real owner.
+    const refreshClientId = form.get("client_id");
+    if (!refreshClientId) return tokenError(request, supabase, "invalid_request", "client_id is required.");
     const found = await findAccessTokenForRefreshToken(supabase, rawRefreshToken);
-    if (!found) return tokenError(request, supabase, "invalid_grant", "Refresh token is invalid.");
+    if (!found || !timingSafeEqualStrings(found.clientId, refreshClientId)) return tokenError(request, supabase, "invalid_grant", "Refresh token is invalid.");
+    // a person who was deleted or banned since gets no new token (the same plain answer)
+    if (!(await isUserActive(supabase, found.userId))) return tokenError(request, supabase, "invalid_grant", "Refresh token is invalid.");
     const client = await getOAuthClient(supabase, found.clientId);
 
     // P4-13: the whole grant is public.mcp_oauth_refresh_grant (migration
@@ -177,7 +188,7 @@ export async function POST(request: Request) {
           expires_in: OAUTH_ACCESS_TOKEN_TTL_SECONDS,
           scope: grant.scopes.join(" "),
           refresh_token: grant.refreshToken,
-        });
+        }, { headers: NO_STORE });
       case "invalid":
         return tokenError(request, supabase, "invalid_grant", "Refresh token is invalid.");
       case "reuse":

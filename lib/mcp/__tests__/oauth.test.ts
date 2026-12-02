@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import {
   verifyPkce,
   isValidRedirectUri,
+  MAX_REDIRECT_URI_LENGTH,
   validateClientRegistration,
   registerOAuthClient,
   getOAuthClient,
@@ -423,5 +424,30 @@ describe("kill_list is never an OAuth scope (TASK-80)", () => {
     expect(parseScopeParam("kill_list")).toBeNull();
     expect(parseScopeParam("read kill_list")).toBeNull();
     expect(parseScopeParam("read write")).toEqual(["read", "write"]);
+  });
+});
+
+describe("redirect addresses at registration: stricter limits", () => {
+  it.each([
+    "https://user@claude.ai/cb",
+    "https://user:pw@claude.ai/cb",
+    "https://claude.ai/cb#frag",
+    "https://claude.ai/cb#",
+    "http://127.0.0.1:3000/cb#x",
+    "http://user@localhost/cb",
+    "https://" + "a".repeat(2050) + ".example.com/cb",
+    "https://claude.ai/" + "p".repeat(2100),
+  ])("is refused: %s", (uri) => {
+    expect(isValidRedirectUri(uri)).toBe(false);
+  });
+
+  it("an address at the length limit is accepted, one character over is not", () => {
+    const base = "https://claude.ai/";
+    expect(isValidRedirectUri(base + "p".repeat(MAX_REDIRECT_URI_LENGTH - base.length))).toBe(true);
+    expect(isValidRedirectUri(base + "p".repeat(MAX_REDIRECT_URI_LENGTH - base.length + 1))).toBe(false);
+  });
+
+  it("a registration naming one bad address is refused as a whole", () => {
+    expect(validateClientRegistration({ redirect_uris: ["https://claude.ai/cb", "https://claude.ai/cb#x"] }).ok).toBe(false);
   });
 });

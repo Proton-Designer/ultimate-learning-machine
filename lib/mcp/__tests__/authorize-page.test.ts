@@ -71,3 +71,33 @@ describe("renderErrorPage / renderLoginRequiredPage", () => {
     expect(renderLoginRequiredPage(`/login?next="><script>1</script>`)).not.toContain("<script>1</script>");
   });
 });
+
+describe("consent page: the account, the permissions in plain words, phones", () => {
+  const base = { clientName: "Claude", clientId: "c", redirectUri: "https://claude.ai/cb", hiddenFields: {}, formAction: "/api/mcp/oauth/authorize" };
+
+  it("shows the signed-in account's email, escaped", () => {
+    const html = renderConsentPage({ ...base, scopes: ["read"], accountEmail: "me@example.com" });
+    expect(html).toContain("<strong>me@example.com</strong>");
+    expect(renderConsentPage({ ...base, scopes: ["read"], accountEmail: "<script>x</script>" })).not.toContain("<script>x");
+  });
+
+  it("explains each permission in plain words, and names none it was not asked for", () => {
+    const read = renderConsentPage({ ...base, scopes: ["read"] });
+    expect(read).toContain("See your books, lessons, cards and reviews");
+    expect(read).not.toContain("Change them");
+    expect(read).not.toContain("AI work");
+    const all = renderConsentPage({ ...base, scopes: ["read", "write", "jobs"] });
+    expect(all).toContain("Change them: add and edit");
+    expect(all).toContain("Do AI work on your books");
+  });
+
+  it("an unknown permission is called unknown, never described as harmless", () => {
+    expect(renderConsentPage({ ...base, scopes: ["admin"] })).toContain("An unknown permission");
+  });
+
+  it("has a viewport line for phones, on the error and sign-in pages too", () => {
+    expect(renderConsentPage({ ...base, scopes: ["read"] })).toContain('name="viewport"');
+    expect(renderErrorPage("x")).toContain('name="viewport"');
+    expect(renderLoginRequiredPage("/login")).toContain('name="viewport"');
+  });
+});

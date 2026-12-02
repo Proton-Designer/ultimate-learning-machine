@@ -26,7 +26,7 @@ const refreshRequest = (refreshToken: string) =>
   new Request("https://ulm.example.com/api/mcp/oauth/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "203.0.113.50" },
-    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }).toString(),
+    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: "client-1" }).toString(),
   });
 const liveTokens = () => db.tables.mcp_access_tokens.filter((t) => !t.revoked_at);
 

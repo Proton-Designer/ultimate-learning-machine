@@ -51,11 +51,11 @@ describe("nothing secret is ever logged", () => {
     secrets.push(code.code);
 
     // good and bad token requests
-    const refreshed = await tokenPOST(form({ grant_type: "refresh_token", refresh_token: rt.refreshToken }));
+    const refreshed = await tokenPOST(form({ grant_type: "refresh_token", refresh_token: rt.refreshToken, client_id: clientId }));
     const body = await refreshed.json();
-    await tokenPOST(form({ grant_type: "refresh_token", refresh_token: rt.refreshToken })); // replay
+    await tokenPOST(form({ grant_type: "refresh_token", refresh_token: rt.refreshToken, client_id: clientId })); // replay
     await tokenPOST(form({ grant_type: "authorization_code", code: code.code, redirect_uri: "https://app.example.com/cb", client_id: clientId, code_verifier: "wrong-verifier" }));
-    await tokenPOST(form({ grant_type: "refresh_token", refresh_token: "ulm_oauthrefresh_never-issued" }));
+    await tokenPOST(form({ grant_type: "refresh_token", refresh_token: "ulm_oauthrefresh_never-issued", client_id: clientId }));
     secrets.push(body.access_token, body.refresh_token);
 
     // database failures are what the code logs: make every table call fail and run it all again

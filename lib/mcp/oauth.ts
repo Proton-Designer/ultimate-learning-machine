@@ -138,13 +138,19 @@ export function verifyPkce(codeVerifier: string, codeChallenge: string): boolean
  * loopback allowance exists only so a local manual test (`curl`/a script
  * against this route during development) isn't forced to stand up TLS.
  */
+/** Longest redirect address accepted at registration. */
+export const MAX_REDIRECT_URI_LENGTH = 2048;
+
 export function isValidRedirectUri(uri: string): boolean {
+  if (uri.length > MAX_REDIRECT_URI_LENGTH) return false;
   let parsed: URL;
   try {
     parsed = new URL(uri);
   } catch {
     return false;
   }
+  // an address with a login in it or a fragment is never a callback address (RFC 6749 3.1.2: no fragment)
+  if (parsed.username || parsed.password || parsed.hash || uri.includes("#")) return false;
   if (parsed.protocol === "https:") return true;
   if (parsed.protocol === "http:") {
     return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]" || parsed.hostname === "::1";
