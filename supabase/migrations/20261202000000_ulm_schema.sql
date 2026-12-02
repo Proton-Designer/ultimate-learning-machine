@@ -15,7 +15,7 @@
 --     always limited to the one nullable column (an unqualified SET NULL would try to
 --     null user_id and make the parent undeletable).
 --   * Nothing is executable by `anon`. Functions are closed by default and opened
---     explicitly in section 9.
+--     explicitly in section 10.
 --
 -- Apply once to an empty Supabase database as the `postgres` role.
 -- ============================================================================
@@ -138,6 +138,7 @@ CREATE TABLE public.books (
     reader_source_url text,
     reader_error text,
     reader_doc_version smallint,
+    CONSTRAINT books_file_size_bytes_range CHECK (((file_size_bytes IS NULL) OR ((file_size_bytes >= 0) AND (file_size_bytes <= 52428800)))),
     CONSTRAINT books_file_path_own_folder CHECK (((file_path IS NULL) OR (starts_with(file_path, (user_id)::text || '/') AND (POSITION(('..'::text) IN (file_path)) = 0)))),
     CONSTRAINT books_ingestion_mode_check CHECK ((ingestion_mode = ANY (ARRAY['standard'::text, 'batch'::text, 'reader'::text]))),
     CONSTRAINT books_progress_pct_check CHECK (((progress_pct >= 0) AND (progress_pct <= 100))),
@@ -1668,7 +1669,9 @@ begin
 
   select count(*) into review_count from public.reviews where book_id = p_book_id;
 
-  if review_count = 0 then
+  if review_count = 0
+     and not exists (select 1 from public.lesson_promotions p join public.lessons l on l.id = p.lesson_id where l.book_id = p_book_id and l.user_id = caller)
+     and not exists (select 1 from public.self_explanations s join public.lessons l on l.id = s.lesson_id where l.book_id = p_book_id and l.user_id = caller) then
     delete from public.books where id = p_book_id;
     hard_deleted := true;
   else
@@ -3067,7 +3070,9 @@ CREATE POLICY user_stats_own_row ON public.user_stats TO authenticated USING ((u
 
 CREATE POLICY fsrs_user_parameters_select_own ON public.fsrs_user_parameters FOR SELECT TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid)));
 
-CREATE POLICY ingestion_jobs_own_row ON public.ingestion_jobs TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid))) WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
+CREATE POLICY ingestion_jobs_select_own ON public.ingestion_jobs FOR SELECT TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid)));
+
+CREATE POLICY ingestion_jobs_insert_own_queued ON public.ingestion_jobs FOR INSERT TO authenticated WITH CHECK (((user_id = ( SELECT auth.uid() AS uid)) AND (stage = 'queued'::public.ingest_stage) AND (cursor_attempt = 0) AND (max_attempts = 3) AND (leased_until IS NULL) AND (last_error IS NULL) AND (NOT reingest) AND (cursor_chunk_index IS NULL) AND (skipped_positions = 0) AND (consecutive_skipped_positions = 0) AND (waiting_on_agent_since IS NULL)));
 
 CREATE POLICY ingestion_job_stage_attempts_select_own ON public.ingestion_job_stage_attempts FOR SELECT TO authenticated USING ((user_id = ( SELECT auth.uid() AS uid)));
 
@@ -3155,6 +3160,8 @@ CREATE POLICY mcp_oauth_refresh_tokens_select_own ON public.mcp_oauth_refresh_to
 revoke all on all tables in schema public from anon;
 revoke all on all sequences in schema public from anon;
 revoke truncate, references, trigger, maintain on all tables in schema public from authenticated;
+-- A signed-in person never updates or deletes an ingestion job directly (no policy allows it either): stage, attempts and lease belong to the worker.
+revoke update, delete on public.ingestion_jobs from authenticated;
 
 -- Supabase's default privileges hand every new object to anon/authenticated. Close them.
 alter default privileges for role postgres in schema public revoke all on tables from anon;
@@ -3271,6 +3278,21 @@ begin
         raise exception 'storage rule "%" already exists and differs from the ULM one (command, permissive/restrictive, roles, USING or WITH CHECK): nothing was applied; review or drop it, then run this file again', v_name;
       end if;
     end if;
+  end loop;
+end $$;
+
+-- Any OTHER rule on storage.objects is not ours and is not changed, but it matters: permissive rules are OR-ed, so one that lets
+-- people into each other's folders would defeat ours. List them so they get looked at (a warning, not a stop).
+do $$
+declare r record;
+begin
+  for r in
+    select policyname, cmd, roles::text as roles from pg_policies
+    where schemaname = 'storage' and tablename = 'objects'
+      and policyname not in ('books_own_folder_select', 'books_own_folder_insert', 'books_own_folder_update', 'books_own_folder_delete')
+    order by policyname
+  loop
+    raise warning 'storage.objects has another rule "%" (command %, roles %): it is not ours and was left as it is; permissive rules are OR-ed with ours, so check it does not let anyone into another person''s folder', r.policyname, r.cmd, r.roles;
   end loop;
 end $$;
 

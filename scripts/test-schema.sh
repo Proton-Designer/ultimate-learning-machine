@@ -31,10 +31,13 @@ start_db() { # $1 = label
 }
 admin_sql() { docker exec -i -e PGPASSWORD=test-only "$NAME" psql -h localhost -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1; }
 pg_sql()    { docker exec -i "$NAME" psql -U postgres -X -v ON_ERROR_STOP=1; }
+APPLY_OUT=""
 apply_migrations() {
+  APPLY_OUT=""
   for f in supabase/migrations/*.sql; do
     echo "   $f"
     out=$(docker exec -i "$NAME" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$f" 2>&1) || { echo "$out"; echo "FAILED: $f"; exit 1; }
+    APPLY_OUT="$APPLY_OUT$out"$'\n'
     echo "$out" | grep -v '^NOTICE' || true
   done
 }
@@ -50,6 +53,8 @@ echo "######## A. empty database"
 start_db A
 echo "== apply migrations to the empty database"
 apply_migrations
+# an empty database has no other rules on storage.objects: nothing to warn about
+if echo "$APPLY_OUT" | grep -q "storage.objects has another rule"; then echo "FAILED: a warning about other storage rules on an empty database"; exit 1; fi
 run_tests
 
 echo "######## B. database that already has what a new Supabase project has"
@@ -57,6 +62,12 @@ start_db B
 admin_sql < supabase/tests/preexisting-objects.sql
 echo "== apply migrations on top of the pre-existing objects"
 apply_migrations
+# the other app's rule on storage.objects is listed in a warning (and left alone, see the check below); our own rules are not
+if ! echo "$APPLY_OUT" | grep -q 'storage.objects has another rule "some_other_app_rule" (command SELECT, roles {authenticated})'; then
+  echo "FAILED: the other storage rule was not listed in a warning"; echo "$APPLY_OUT" | grep -i warning | head; exit 1
+fi
+if echo "$APPLY_OUT" | grep -q 'storage.objects has another rule "books_own_folder_'; then echo "FAILED: one of OUR rules was listed as another rule"; exit 1; fi
+echo "STORAGE: other rule reported, ours not"
 pg_sql < supabase/tests/preexisting-objects.check.sql
 run_tests
 pg_sql < supabase/tests/preexisting-objects.check.sql

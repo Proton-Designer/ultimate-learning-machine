@@ -760,13 +760,12 @@ begin
   for r in select c.relname, exists (select 1 from information_schema.columns k where k.table_schema='public' and k.table_name=c.relname and k.column_name='user_id') has_uid
            from pg_class c join pg_namespace ns on ns.oid=c.relnamespace where ns.nspname='public' and c.relkind='r' loop
     if r.has_uid then
-      -- B cannot UPDATE A's rows (RLS hides them: 0 rows; or no UPDATE right at all)
+      -- B cannot UPDATE A's rows: RLS hides them (0 rows), or B has no UPDATE right at all (42501). Nothing else is accepted: a trigger raising would hide an open policy.
       begin
         execute format('update public.%I set user_id = user_id where user_id = %L', r.relname, 'aaaaaaaa-0000-0000-0000-00000000000a');
         get diagnostics m = row_count;
         if m <> 0 then raise exception 'B updated % rows of A in %', m, r.relname; end if;
-      exception when insufficient_privilege or raise_exception or foreign_key_violation then
-        if sqlerrm like 'B updated%' then raise; end if;
+      exception when insufficient_privilege then null;   -- the only error that counts as blocked is 42501 (no right at all); any other error is a failure
       end;
       begin
         execute format('select count(*) from public.%I', r.relname) into n;
@@ -777,8 +776,7 @@ begin
         execute format('delete from public.%I where user_id = %L', r.relname, 'aaaaaaaa-0000-0000-0000-00000000000a');
         get diagnostics m = row_count;
         if m <> 0 then raise exception 'B deleted % rows of A in %', m, r.relname; end if;
-      exception when insufficient_privilege or raise_exception or foreign_key_violation then
-        if sqlerrm like 'B deleted%' then raise; end if;
+      exception when insufficient_privilege then null;   -- the only error that counts as blocked is 42501 (no right at all); any other error is a failure
       end;
     end if;
   end loop;
@@ -864,6 +862,80 @@ begin
   if exists (select 1 from public.lessons where id = 'a4000000-0000-0000-0000-000000000009') then raise exception 'lesson survived book delete'; end if;
 end $$;
 commit;
+
+\echo == 8b. deleting a book: any study history hides it (nothing lost), no history removes it; file size bound; ingestion jobs a person may only add (queued) and read
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare r jsonb; n bigint;
+begin
+  -- (a) an adopted lesson (promotion + verdict) but NO reviews: the book is hidden, not removed (removing it fails on the append-only verdict log)
+  insert into public.books (id, title) values ('a1000000-0000-0000-0000-0000000000b1', 'History: adopted lesson');
+  insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-0000000000b1', 'a1000000-0000-0000-0000-0000000000b1', 'S');
+  insert into public.source_chunks (id, book_id, section_id, text) values ('a3000000-0000-0000-0000-0000000000b1', 'a1000000-0000-0000-0000-0000000000b1', 'a2000000-0000-0000-0000-0000000000b1', 't');
+  insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-0000000000b1', 'a1000000-0000-0000-0000-0000000000b1', 'a2000000-0000-0000-0000-0000000000b1', 'a3000000-0000-0000-0000-0000000000b1', 'L', 'q');
+  insert into public.lesson_promotions (id, lesson_id, accepted_text) values ('a6000000-0000-0000-0000-0000000000b1', 'a4000000-0000-0000-0000-0000000000b1', 'Do it');
+  insert into public.lesson_verdicts (promotion_id, verdict) values ('a6000000-0000-0000-0000-0000000000b1', 'adopted');
+  r := public.delete_book('a1000000-0000-0000-0000-0000000000b1');
+  if (r->>'hard_deleted')::boolean then raise exception 'a book with an adopted lesson was removed for good'; end if;
+  if (r->>'review_count')::int <> 0 then raise exception 'test setup: this book was meant to have no reviews'; end if;
+  if public.book_is_deleted('a1000000-0000-0000-0000-0000000000b1') is distinct from true then raise exception 'the book is not hidden'; end if;
+  if (select count(*) from public.lesson_promotions where id = 'a6000000-0000-0000-0000-0000000000b1') <> 1
+     or (select count(*) from public.lesson_verdicts where promotion_id = 'a6000000-0000-0000-0000-0000000000b1') <> 1 then
+    raise exception 'the promotion or its verdict was lost';
+  end if;
+  perform public.restore_book('a1000000-0000-0000-0000-0000000000b1');
+  if (select count(*) from public.books where id = 'a1000000-0000-0000-0000-0000000000b1') <> 1 then raise exception 'restore failed'; end if;
+
+  -- (b) a self-explanation only (no reviews, no promotion): hidden too
+  insert into public.books (id, title) values ('a1000000-0000-0000-0000-0000000000b2', 'History: self-explanation');
+  insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-0000000000b2', 'a1000000-0000-0000-0000-0000000000b2', 'S');
+  insert into public.source_chunks (id, book_id, section_id, text) values ('a3000000-0000-0000-0000-0000000000b2', 'a1000000-0000-0000-0000-0000000000b2', 'a2000000-0000-0000-0000-0000000000b2', 't');
+  insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-0000000000b2', 'a1000000-0000-0000-0000-0000000000b2', 'a2000000-0000-0000-0000-0000000000b2', 'a3000000-0000-0000-0000-0000000000b2', 'L', 'q');
+  insert into public.self_explanations (user_id, lesson_id, prompt) values (auth.uid(), 'a4000000-0000-0000-0000-0000000000b2', 'explain it');
+  r := public.delete_book('a1000000-0000-0000-0000-0000000000b2');
+  if (r->>'hard_deleted')::boolean then raise exception 'a book with a self-explanation was removed for good'; end if;
+  if (select count(*) from public.self_explanations where lesson_id = 'a4000000-0000-0000-0000-0000000000b2') <> 1 then raise exception 'the self-explanation was lost'; end if;
+
+  -- (c) no history at all: removed for good, lesson and all
+  insert into public.books (id, title) values ('a1000000-0000-0000-0000-0000000000b3', 'No history');
+  insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-0000000000b3', 'a1000000-0000-0000-0000-0000000000b3', 'S');
+  insert into public.source_chunks (id, book_id, section_id, text) values ('a3000000-0000-0000-0000-0000000000b3', 'a1000000-0000-0000-0000-0000000000b3', 'a2000000-0000-0000-0000-0000000000b3', 't');
+  insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-0000000000b3', 'a1000000-0000-0000-0000-0000000000b3', 'a2000000-0000-0000-0000-0000000000b3', 'a3000000-0000-0000-0000-0000000000b3', 'L', 'q');
+  r := public.delete_book('a1000000-0000-0000-0000-0000000000b3');
+  if not (r->>'hard_deleted')::boolean then raise exception 'a book with no history was not removed'; end if;
+  if exists (select 1 from public.lessons where id = 'a4000000-0000-0000-0000-0000000000b3') then raise exception 'its lesson survived'; end if;
+
+  -- (d) books.file_size_bytes is bounded (the owner can write it): 0 and exactly 50 MB are fine, one byte more or negative is refused
+  insert into public.books (id, title, file_size_bytes) values ('a1000000-0000-0000-0000-0000000000c1', 'Size ok', 52428800);
+  insert into public.books (id, title, file_size_bytes) values ('a1000000-0000-0000-0000-0000000000c2', 'Size zero', 0);
+  insert into public.books (id, title, file_size_bytes) values ('a1000000-0000-0000-0000-0000000000c3', 'Size null', null);
+  perform ulm_test.expect_msg($q$insert into public.books (title, file_size_bytes) values ('too big', 52428801)$q$, 'new row for relation "books" violates check constraint "books_file_size_bytes_range"');
+  perform ulm_test.expect_msg($q$insert into public.books (title, file_size_bytes) values ('negative', -1)$q$, 'new row for relation "books" violates check constraint "books_file_size_bytes_range"');
+  perform ulm_test.expect_msg($q$update public.books set file_size_bytes = 99999999999 where id = 'a1000000-0000-0000-0000-0000000000c1'$q$, 'new row for relation "books" violates check constraint "books_file_size_bytes_range"');
+
+  -- (e) ingestion jobs: a person may add ONE new job for their OWN book at the start, and read their own; nothing else
+  insert into public.ingestion_jobs (book_id) values ('a1000000-0000-0000-0000-0000000000c1');   -- own book, defaults: allowed
+  select count(*) into n from public.ingestion_jobs where book_id = 'a1000000-0000-0000-0000-0000000000c1';
+  if n <> 1 then raise exception 'the person cannot read the job they added'; end if;
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, stage) values ('a1000000-0000-0000-0000-0000000000c2', 'done')$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, stage) values ('a1000000-0000-0000-0000-0000000000c2', 'generating_cards')$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, max_attempts) values ('a1000000-0000-0000-0000-0000000000c2', 1000)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, cursor_attempt) values ('a1000000-0000-0000-0000-0000000000c2', 2)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, leased_until) values ('a1000000-0000-0000-0000-0000000000c2', now() + interval '1 year')$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, last_error) values ('a1000000-0000-0000-0000-0000000000c2', 'x')$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, reingest) values ('a1000000-0000-0000-0000-0000000000c2', true)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, waiting_on_agent_since) values ('a1000000-0000-0000-0000-0000000000c2', now())$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, skipped_positions) values ('a1000000-0000-0000-0000-0000000000c2', 5)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, consecutive_skipped_positions) values ('a1000000-0000-0000-0000-0000000000c2', 2)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id, cursor_chunk_index) values ('a1000000-0000-0000-0000-0000000000c2', 5)$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.ingestion_jobs (book_id) values ('c1000000-0000-0000-0000-000000000001')$q$, '%book % not found%');  -- another person's book
+  perform ulm_test.expect_err($q$update public.ingestion_jobs set stage = 'done'$q$, '42501');
+  perform ulm_test.expect_err($q$update public.ingestion_jobs set max_attempts = 1000$q$, '42501');
+  perform ulm_test.expect_err($q$delete from public.ingestion_jobs$q$, '42501');
+end $$;
+rollback;
 
 \echo == 9. account purge removes everything of A, leaves B
 -- one of A's files is ALREADY on the clean-up list: purge must not list it a second time
