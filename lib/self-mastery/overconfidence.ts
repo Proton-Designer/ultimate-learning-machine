@@ -1,21 +1,14 @@
 /**
- * Phase 2 #P2-08 — overconfidence / illusion-of-competence detector.
+ * Overconfidence / illusion-of-competence detector.
  *
- * PURE, no I/O: compares a confidence tap (`reviews.confidence`)
- * against a real graded outcome (`correct`) — never a self-reported one.
- * NOTE: the database I/O half that fed this (reading `reviews.correct`) is not part of this
- * app yet: card reviews never record a separate `correct` value, so a data source still has to
- * be decided (see the open question for this feature).
+ * PURE, no I/O: compares the confidence tapped before revealing an answer (`reviews.confidence`) with how it turned
+ * out. "Turned out" is the person's own rating (lib/self-mastery/get-calibration.ts counts Good and Easy as
+ * remembered), never a model's judgement.
  *
- * HONEST EMPTY STATE, TWO LEVELS: an overall sample-size gate
- * (`MIN_TOTAL_SAMPLE`) before saying anything at all — this is a
- * statistical claim about a pattern across many independent trials, not a
- * single-fact lookup, so it needs more evidence than e.g.
- * assignment-risk.ts's own `MIN_PERSONAL_START_DELAY_SAMPLE = 5` (a single
- * personal-average input, not a three-way calibration check) — AND a
- * per-bucket minimum (`MIN_BUCKET_SAMPLE`) before drawing a conclusion
- * about any ONE confidence level specifically, so a single "sure" answer
- * that happened to be wrong can never read as "you're overconfident."
+ * HONEST EMPTY STATE, TWO LEVELS: an overall sample-size gate (`MIN_TOTAL_SAMPLE`) before saying anything at all (this
+ * is a claim about a pattern across many reviews, not a single fact), and a per-bucket minimum (`MIN_BUCKET_SAMPLE`)
+ * before drawing a conclusion about any ONE confidence level, so a single "sure" answer that happened to be wrong can
+ * never read as "you're overconfident."
  */
 
 export type ConfidenceLevel = "sure" | "think_so" | "guessing";

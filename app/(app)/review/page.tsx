@@ -3,13 +3,17 @@ import { requirePageUser } from "@/lib/supabase/auth";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { SessionEntryCard } from "@/components/self-mastery/session/session-entry-card";
+import { CalibrationCard } from "@/components/self-mastery/calibration-card";
 import { getDueSummary } from "@/app/(app)/personal/self-mastery-session-actions";
+import { getCalibration } from "@/lib/self-mastery/get-calibration";
 
 export const metadata = { title: "Review · ULM" };
 
 export default async function ReviewPage() {
   await requirePageUser();
   const dueSummary = await getDueSummary();
+  // A secondary card: if it cannot be read the page still works, with no card.
+  const calibration = dueSummary?.hasBooks ? await getCalibration().catch(() => null) : null;
 
   return (
     <PageContainer className="max-w-2xl">
@@ -25,6 +29,7 @@ export default async function ReviewPage() {
           </Link>
         </div>
       )}
+      {calibration ? <CalibrationCard verdict={calibration} /> : null}
     </PageContainer>
   );
 }

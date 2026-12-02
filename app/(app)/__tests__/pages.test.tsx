@@ -16,6 +16,8 @@ const getApiKeyStatuses = vi.fn();
 const getReviewSettings = vi.fn();
 vi.mock("@/app/(app)/settings/api-key-actions", () => ({ getApiKeyStatuses: () => getApiKeyStatuses(), saveApiKey: vi.fn(), removeApiKey: vi.fn(), testStoredKey: vi.fn() }));
 vi.mock("@/app/(app)/settings/review-settings-actions", () => ({ getReviewSettings: () => getReviewSettings(), saveReviewSettings: vi.fn() }));
+const getCalibration = vi.fn();
+vi.mock("@/lib/self-mastery/get-calibration", () => ({ getCalibration: () => getCalibration() }));
 vi.mock("@/components/self-mastery/session/retrieval-session-overlay", () => ({ RetrievalSessionOverlay: () => null }));
 vi.mock("@/components/self-mastery/self-mastery-library", () => ({ SelfMasteryLibrary: () => <p>LIBRARY</p> }));
 vi.mock("@/components/self-mastery/book-detail-view", () => ({ BookDetailView: ({ bookId, libraryHref }: { bookId: string; libraryHref: string }) => <p>BOOK {bookId} {libraryHref}</p> }));
@@ -24,7 +26,8 @@ const BOOK = "0b1e8f6e-0000-4000-8000-000000000000";
 const summary = { dueCount: 3, newCount: 0, sessionDueCount: 3, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 2, hasBooks: true };
 
 beforeEach(() => {
-  for (const m of [requirePageUser, getDueSummary, notFound, redirect, getApiKeyStatuses, getReviewSettings]) m.mockClear();
+  for (const m of [requirePageUser, getDueSummary, notFound, redirect, getApiKeyStatuses, getReviewSettings, getCalibration]) m.mockClear();
+  getCalibration.mockResolvedValue({ status: "insufficient_data", sampleSize: 2, minimumRequired: 20 });
   requirePageUser.mockResolvedValue({ id: "u1", email: "reader@example.com" });
   getApiKeyStatuses.mockResolvedValue([]);
   getReviewSettings.mockResolvedValue({ dailyNewLimit: 5, sessionTargetMinutes: 8 });
@@ -84,6 +87,26 @@ describe("pages", () => {
     render(await Review());
     expect(screen.getByTestId("review-empty")).toHaveTextContent("Nothing to review yet");
     expect(screen.getByRole("link", { name: "Go to your library" })).toHaveAttribute("href", "/library");
+  });
+
+  it("review shows how sure the person was when there are books, and still works if that cannot be read", async () => {
+    getDueSummary.mockResolvedValue(summary);
+    const { default: Review } = await import("../review/page");
+    const first = render(await Review());
+    expect(screen.getByTestId("calibration-card")).toBeInTheDocument();
+    first.unmount();
+    getCalibration.mockRejectedValue(new Error("db down"));
+    render(await Review());
+    expect(screen.queryByTestId("calibration-card")).not.toBeInTheDocument();
+    expect(screen.getByText(/3 cards due/)).toBeInTheDocument();
+  });
+
+  it("review shows no calibration card for an empty library", async () => {
+    getDueSummary.mockResolvedValue({ ...summary, hasBooks: false });
+    const { default: Review } = await import("../review/page");
+    render(await Review());
+    expect(getCalibration).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("calibration-card")).not.toBeInTheDocument();
   });
 
   it("review also copes with no summary at all", async () => {
