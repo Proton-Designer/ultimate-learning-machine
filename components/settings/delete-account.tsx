@@ -1,0 +1,58 @@
+"use client";
+
+import { useActionState } from "react";
+import { deleteMyAccount, type DeleteAccountState } from "@/app/(app)/settings/account-actions";
+import { DELETE_CONFIRMATION_PHRASE } from "@/lib/account/delete-account";
+
+/**
+ * Settings > Delete account. Closed by default (a native <details>, so it opens with the keyboard); inside, the person types their
+ * CURRENT password and the confirmation phrase. The form carries nothing else: the server knows who is signed in. A refusal shows
+ * its own message and keeps the form so the person can try again; success is a redirect to the sign-in page, never a message here.
+ */
+export function DeleteAccount() {
+  const [state, formAction, isPending] = useActionState<DeleteAccountState, FormData>(deleteMyAccount, {});
+  return (
+    <details className="group rounded-md border border-red-600/30 p-3" data-testid="delete-account">
+      <summary className="cursor-pointer text-sm font-medium text-red-700">Delete my account…</summary>
+      <form action={formAction} className="mt-3 flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">
+          This permanently deletes your account, your books, lessons, cards and review history, and the files you uploaded. It can&apos;t be undone.
+        </p>
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span className="font-medium">Current password</span>
+          <input
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            className="rounded-md border border-foreground/20 bg-transparent px-3 py-2 text-sm"
+          />
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span className="font-medium">
+            Type <span className="font-mono">{DELETE_CONFIRMATION_PHRASE}</span> to confirm
+          </span>
+          <input
+            name="confirmation"
+            type="text"
+            autoComplete="off"
+            required
+            className="rounded-md border border-foreground/20 bg-transparent px-3 py-2 text-sm"
+          />
+        </label>
+        {state.error ? (
+          <p role="alert" className="text-sm text-red-600">
+            {state.error}
+          </p>
+        ) : null}
+        <button
+          type="submit"
+          disabled={isPending}
+          className="self-start rounded-md bg-red-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+        >
+          {isPending ? "Deleting…" : "Delete my account permanently"}
+        </button>
+      </form>
+    </details>
+  );
+}

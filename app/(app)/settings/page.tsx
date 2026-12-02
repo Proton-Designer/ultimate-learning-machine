@@ -3,6 +3,7 @@ import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { ApiKeySettings } from "@/components/settings/api-key-settings";
 import { ReviewSettings } from "@/components/settings/review-settings";
+import { DeleteAccount } from "@/components/settings/delete-account";
 import { getApiKeyStatuses } from "@/app/(app)/settings/api-key-actions";
 import { getReviewSettings } from "@/app/(app)/settings/review-settings-actions";
 import { PROVIDERS, PROVIDER_IDS } from "@/lib/ai/providers";
@@ -38,6 +39,9 @@ export default async function SettingsPage() {
       </Section>
       <Section id="keys-heading" title="AI keys">
         <ApiKeySettings providers={providers} initialStatuses={keyStatuses} storageConfigured={isKeyStorageConfigured()} />
+      </Section>
+      <Section id="delete-heading" title="Delete account">
+        <DeleteAccount />
       </Section>
     </PageContainer>
   );

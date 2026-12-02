@@ -6,6 +6,7 @@ import {
   blank,
   exportedFunctions,
   findAccessProblems,
+  findAccountDeletionProblems,
   findServiceRoleImports,
   findUseServerOutsideApp,
   SERVICE_ROLE_ROUTE_FILES,
@@ -25,6 +26,63 @@ describe("the real app folder", () => {
 
   it("never imports the RLS-bypassing client from a page, layout, route handler or component", () => {
     expect(findServiceRoleImports([APP, path.join(ROOT, "components")], SERVICE_ROLE_ROUTE_FILES).map((f) => path.relative(ROOT, f))).toEqual([]);
+  });
+});
+
+describe("account deletion stays small and tied to the session", () => {
+  it("the real code: one server-key file, one caller, the session's own id, no purge or admin call anywhere else", () => {
+    expect(findAccountDeletionProblems(ROOT)).toEqual([]);
+  });
+});
+
+describe("account deletion guard: planted mistakes are caught", () => {
+  const SERVER = `import "server-only";\nexport function accountServerOps(userId: string) { return { purge: async () => {} }; }\n`;
+  const ACTION = (call: string, params = "_prev: S, form: FormData") =>
+    `"use server";\nimport { accountServerOps } from "@/lib/account/delete-account-server";\nimport { getAuthedUser } from "@/lib/supabase/auth";\n` +
+    `export async function deleteMyAccount(${params}) {\n  const user = await getAuthedUser();\n  if (!user) return {};\n  const ops = ${call};\n  await ops.purge();\n  return {};\n}\n`;
+  const GOOD = { "lib/account/delete-account-server.ts": SERVER, "app/(app)/settings/account-actions.ts": ACTION("accountServerOps(user.id)") };
+  const problems = (files: Record<string, string>) => findAccountDeletionProblems(plant(files));
+
+  it("passes the shape that is meant", () => {
+    expect(problems(GOOD)).toEqual([]);
+  });
+
+  it("catches an id that does not come from the session", () => {
+    expect(problems({ ...GOOD, "app/(app)/settings/account-actions.ts": ACTION('accountServerOps(String(form.get("userId")))') })[0]).toMatch(/must be given exactly user\.id/);
+    expect(problems({ ...GOOD, "app/(app)/settings/account-actions.ts": ACTION("accountServerOps(user.id + form.get('x'))") })[0]).toMatch(/must be given exactly user\.id/);
+  });
+
+  it("catches an action that takes an id (or anything but the form state and the form)", () => {
+    expect(problems({ ...GOOD, "app/(app)/settings/account-actions.ts": ACTION("accountServerOps(user.id)", "userId: string, form: FormData") })[0]).toMatch(/no parameter may carry an id/);
+    expect(problems({ ...GOOD, "app/(app)/settings/account-actions.ts": ACTION("accountServerOps(user.id)", "_prev: S, form: FormData, who: string") })[0]).toMatch(/found who/);
+  });
+
+  it("catches a second caller of the server-key module, and a second import of it", () => {
+    const other = `import { accountServerOps } from "@/lib/account/delete-account-server";\nexport function x(id: string) { return accountServerOps(id); }\n`;
+    const p = problems({ ...GOOD, "lib/other/thing.ts": other });
+    expect(p.some((m) => /lib\/other\/thing\.ts: only .* may call accountServerOps/.test(m))).toBe(true);
+    expect(p.some((m) => /lib\/other\/thing\.ts: only .* may import the account server-key module/.test(m))).toBe(true);
+  });
+
+  it("catches purge_user_data or the auth admin interface used anywhere else", () => {
+    expect(problems({ ...GOOD, "app/(app)/x/y.ts": `export const f = (c: any) => c.rpc("purge_user_data", { p_user_id: "1" });\n` })[0]).toMatch(/purge_user_data may only be called from/);
+    expect(problems({ ...GOOD, "lib/z.ts": `export const g = (c: any) => c.auth.admin.deleteUser("1");\n` })[0]).toMatch(/admin interface may only be used from/);
+  });
+
+  it("a mention in a comment or a string is not a call", () => {
+    expect(problems({ ...GOOD, "lib/z.ts": `// c.rpc("purge_user_data") and c.auth.admin are only talked about here\nexport const msg = "purge_user_data";\n` })).toEqual([]);
+  });
+
+  it("catches a server-key module without server-only, and another file in lib/account using the server key", () => {
+    expect(problems({ ...GOOD, "lib/account/delete-account-server.ts": SERVER.replace('import "server-only";\n', "") })[0]).toMatch(/must start with import "server-only"/);
+    expect(problems({ ...GOOD, "lib/account/helper.ts": `import { createServiceRoleClient } from "@/lib/supabase/service-role";\nexport const h = createServiceRoleClient;\n` })[0]).toMatch(/only .* in lib\/account\/ may use the server key/);
+  });
+
+  it("catches an action that does not take the person from the session, or calls the module twice", () => {
+    const noUser = ACTION("accountServerOps(user.id)").replace("const user = await getAuthedUser();", "const user = { id: 'x' };");
+    expect(problems({ ...GOOD, "app/(app)/settings/account-actions.ts": noUser }).some((m) => /must come from getAuthedUser/.test(m))).toBe(true);
+    const twice = ACTION("accountServerOps(user.id)").replace("await ops.purge();", "await accountServerOps(user.id).purge();");
+    expect(problems({ ...GOOD, "app/(app)/settings/account-actions.ts": twice }).some((m) => /exactly once/.test(m))).toBe(true);
   });
 });
 
