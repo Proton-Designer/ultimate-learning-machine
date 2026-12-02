@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Mic, Sparkles, Target, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -59,6 +59,16 @@ type Phase = "loading" | "error" | "empty" | "card" | "revealed" | "self_explain
  * to show until that fetch runs.
  */
 export function RetrievalSessionOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
+  // Mounted only while open, so every opening starts from a fresh state and loads today's session once.
+  return open ? <SessionOverlayBody onClose={onClose} /> : null;
+}
+
+/** Milliseconds of thinking time on the current card. Module-level so event handlers read the clock outside render. */
+function thinkingMs(timer: TimerState): number {
+  return elapsedMs(timer, Date.now());
+}
+
+function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
   const [built, setBuilt] = useState<BuiltSession | null>(null);
@@ -82,29 +92,18 @@ export function RetrievalSessionOverlay({ open, onClose }: { open: boolean; onCl
   const [explanationText, setExplanationText] = useState("");
   const [completion, setCompletion] = useState<FinishSessionResult | null>(null);
 
-  const timerRef = useRef<TimerState>(startTimer(Date.now()));
+  // Set to a real start the moment a card shows (see the effects below); only read in handlers and timers.
+  const timerRef = useRef<TimerState>(startTimer(0));
+  const [elapsedLabel, setElapsedLabel] = useState(() => formatElapsedDuration(0));
   const nextInterstitialAtRef = useRef(rollNextInterstitialGap());
   const cardsSinceInterstitialRef = useRef(0);
 
   const currentCard = sequence[cardIndex] ?? null;
-  // Kept in sync with the current item's id on every render (not just at
-  // fetch time) so a feedback request abandoned by the user grading before
-  // it resolves -- or advancing to a self-explanation interstitial, or
-  // closing the overlay entirely -- can never paint onto a DIFFERENT
-  // item's screen once it finally arrives late.
-  const activeItemIdRef = useRef<string | null>(currentCard?.id ?? null);
-  activeItemIdRef.current = currentCard?.id ?? null;
-
-  // Reset and load fresh every time the overlay opens — start_session
-  // itself resumes an incomplete same-local-date session rather than
-  // creating a duplicate, so this is safe (and correct) to call on every
-  // open, including "mid-session resume after a cold start."
+  // Load today's session when the overlay opens — start_session itself resumes an
+  // incomplete same-local-date session rather than creating a duplicate, so this is
+  // safe (and correct) to do on every open, including "mid-session resume after a cold start."
   useEffect(() => {
-    if (!open) return;
     let cancelled = false;
-    setPhase("loading");
-    setError(null);
-    setCardIndex(0);
     void (async () => {
       try {
         const result = await loadTodaysSession();
@@ -124,15 +123,13 @@ export function RetrievalSessionOverlay({ open, onClose }: { open: boolean; onCl
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, []);
 
   // Pause the recall timer while the tab is backgrounded — "thinking time,"
   // not wall-clock time (session-screen-spec.md §0's mechanism argument
   // applies to measurement too: counting backgrounded time would overstate
   // effort that didn't happen).
   useEffect(() => {
-    if (!open) return;
     function handleVisibility() {
       timerRef.current =
         document.visibilityState === "hidden"
@@ -141,7 +138,7 @@ export function RetrievalSessionOverlay({ open, onClose }: { open: boolean; onCl
     }
     document.addEventListener("visibilitychange", handleVisibility);
     return () => document.removeEventListener("visibilitychange", handleVisibility);
-  }, [open]);
+  }, []);
 
   // A new card's prompt just showed -- start its own clock fresh.
   useEffect(() => {
@@ -154,7 +151,7 @@ export function RetrievalSessionOverlay({ open, onClose }: { open: boolean; onCl
   // catches the case where the user keeps grading offline for a while and
   // the browser regains connectivity mid-session, not just at the very end.
   useEffect(() => {
-    if (!open || !built) return;
+    if (!built) return;
     const sessionId = built.session.id;
     function flush() {
       const browserClient = createClient();
@@ -165,9 +162,10 @@ export function RetrievalSessionOverlay({ open, onClose }: { open: boolean; onCl
     flush();
     window.addEventListener("online", flush);
     return () => window.removeEventListener("online", flush);
-  }, [open, built]);
+  }, [built]);
 
   function resetCardInputs() {
+    setElapsedLabel(formatElapsedDuration(0));
     setAnsweredText("");
     dictation.reset();
     setConfidence(null);
@@ -261,7 +259,7 @@ export function RetrievalSessionOverlay({ open, onClose }: { open: boolean; onCl
           id: crypto.randomUUID(),
           cardId: currentCard.id,
           rating,
-          elapsedMs: elapsedMs(timerRef.current, Date.now()),
+          elapsedMs: thinkingMs(timerRef.current),
           answeredText,
           aiFeedback: null,
           aiSuggestedRating: null,
@@ -331,15 +329,12 @@ export function RetrievalSessionOverlay({ open, onClose }: { open: boolean; onCl
     }
   }
 
-  const elapsedLabel = useMemo(
-    () => formatElapsedDuration(elapsedMs(timerRef.current, Date.now())),
-    // Recomputed on every render while a card is shown (state changes on
-    // every keystroke), which is precise enough for display -- no separate
-    // ticking clock needed the way Lock-In's overlay has one.
-    [phase, cardIndex, answeredText]
-  );
-
-  if (!open) return null;
+  // A ticking clock for the label above the card: it reads the thinking timer once a second while a card is on screen.
+  useEffect(() => {
+    if (phase !== "card" && phase !== "revealed") return;
+    const id = setInterval(() => setElapsedLabel(formatElapsedDuration(thinkingMs(timerRef.current))), 1000);
+    return () => clearInterval(id);
+  }, [phase, cardIndex]);
 
   return (
     <DialogPrimitive.Root open onOpenChange={(next) => !next && onClose()}>

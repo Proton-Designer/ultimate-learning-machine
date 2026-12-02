@@ -126,16 +126,6 @@ describe("RetrievalSessionOverlay", () => {
       vi.unstubAllGlobals();
     }
   });
-  async function openRevealedCard() {
-    loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "What is the generation effect?")]));
-    revealCardAnswerMock.mockResolvedValue("Retrieval beats re-reading");
-    const user = userEvent.setup();
-    render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText("What is the generation effect?")).toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: "Reveal answer" }));
-    await waitFor(() => expect(screen.getByText("Retrieval beats re-reading")).toBeInTheDocument());
-    return user;
-  }
   it("only fetches the answer after Reveal is tapped -- the non-negotiable invariant, at the component boundary", async () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Prompt one")]));
     revealCardAnswerMock.mockResolvedValue("The real answer");
