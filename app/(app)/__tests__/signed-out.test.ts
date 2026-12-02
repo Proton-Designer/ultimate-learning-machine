@@ -197,6 +197,9 @@ describe("signed out: every private page and server action refuses and touches n
       "/home": async () => (await import("@/app/(app)/home/page")).default(),
       "/library": async () => (await import("@/app/(app)/library/page")).default(),
       "/library/[bookId]": async () => (await import("@/app/(app)/library/[bookId]/page")).default({ params: Promise.resolve({ bookId: ID }) }),
+      "/read/[bookId]": async () =>
+        (await import("@/app/(app)/read/[bookId]/page")).default({ params: Promise.resolve({ bookId: ID }), searchParams: Promise.resolve({}) }),
+      "/read/speed-test": async () => (await import("@/app/(app)/read/speed-test/page")).default(),
       "/review": async () => (await import("@/app/(app)/review/page")).default(),
       "/settings": async () => (await import("@/app/(app)/settings/page")).default(),
       "/reset-password": async () => (await import("@/app/(app)/reset-password/page")).default(),
