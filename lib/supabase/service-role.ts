@@ -21,3 +21,8 @@ export function createServiceRoleClient() {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }
+
+/** True when the server key and the project address are both present (not empty). Lets other server code ask "is it set up?" without naming or reading the key. */
+export function serviceRoleConfigured(env: Record<string, string | undefined> = process.env): boolean {
+  return (env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim().length > 0 && (env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim().length > 0;
+}

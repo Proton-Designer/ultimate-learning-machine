@@ -8,6 +8,7 @@ import {
   findAccessProblems,
   findAccountDeletionProblems,
   findServiceRoleImports,
+  findSessionSignerImports,
   findUseServerOutsideApp,
   SERVICE_ROLE_ROUTE_FILES,
   hasInlineUseServer,
@@ -278,10 +279,16 @@ export default function H() { return null; }
   });
 });
 
-describe("the files allowed to use the RLS-bypassing client come from the secret-guarded route list", () => {
-  it("is exactly the route file of each secret-guarded path, and nothing else", () => {
-    expect(SERVICE_ROLE_ROUTE_FILES).toEqual(["app/api/self-mastery/ingestion/step/route.ts", "app/api/notifications/due/route.ts"]);
-    expect(SERVICE_ROLE_ROUTE_FILES).toEqual(Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`));
+describe("the files allowed to use the RLS-bypassing client are named one by one", () => {
+  it("is the route file of each secret-guarded path plus the three connector sign-in routes, and nothing else", () => {
+    expect(SERVICE_ROLE_ROUTE_FILES).toEqual([
+      "app/api/self-mastery/ingestion/step/route.ts",
+      "app/api/notifications/due/route.ts",
+      "app/api/mcp/oauth/register/route.ts",
+      "app/api/mcp/oauth/token/route.ts",
+      "app/api/mcp/oauth/authorize/route.ts",
+    ]);
+    expect(SERVICE_ROLE_ROUTE_FILES.slice(0, 2)).toEqual(Object.keys(SECRET_GUARDED_ROUTES).map((url) => `app${url}/route.ts`));
   });
 });
 
@@ -448,5 +455,130 @@ describe("the health address: open on purpose, and it may say nothing but that t
   it("does not exempt a lookalike path: a route under the health path needs a session like any private route", () => {
     const p = problemsOf({ "api/health/details/route.ts": GOOD });
     expect(p[0]).toMatch(/must call requireUser\(\) or getAuthedUser\(\) itself/);
+  });
+});
+
+describe("the connector's open sign-in routes: each one is its own wall", () => {
+  const GATE = `  if (!connectorEnabled()) return connectorOffResponse();\n`;
+  const DOC = `import { NextResponse } from "next/server";\nexport async function GET(request: Request) {\n${GATE}  return NextResponse.json({ ok: true });\n}\nexport async function OPTIONS() { return new Response(null, { status: 204 }); }\n`;
+  const REGISTER = `import { hashRegistrationIp } from "@/lib/mcp/oauth";\nexport async function POST(request: Request) {\n${GATE}  const h = hashRegistrationIp("x");\n  return Response.json({});\n}\n`;
+  const TOKEN = `import { noteAuthFailure } from "@/lib/mcp/auth-failure-limit";\nexport async function POST(request: Request) {\n${GATE}  await noteAuthFailure(null, request);\n  return Response.json({});\n}\n`;
+  const AUTHORIZE = `import { getAuthedUser } from "@/lib/supabase/auth";\nimport { isSameOriginRequest } from "@/lib/mcp/authorize-guards";\nexport async function GET(request: Request) {\n${GATE}  const u = await getAuthedUser();\n  return Response.json({});\n}\nexport async function POST(request: Request) {\n${GATE}  if (!isSameOriginRequest(request.headers, [])) return Response.json({}, { status: 403 });\n  const form = await request.formData();\n  const u = await getAuthedUser();\n  return Response.json({});\n}\n`;
+  const DISCOVERY = ".well-known/oauth-authorization-server/route.ts";
+  const REGISTER_FILE = "api/mcp/oauth/register/route.ts";
+  const TOKEN_FILE = "api/mcp/oauth/token/route.ts";
+  const AUTHORIZE_FILE = "api/mcp/oauth/authorize/route.ts";
+  const ALL: Record<string, string> = { [DISCOVERY]: DOC, [REGISTER_FILE]: REGISTER, [TOKEN_FILE]: TOKEN, [AUTHORIZE_FILE]: AUTHORIZE };
+
+  it("passes the shapes that are meant", () => {
+    expect(problemsOf(ALL)).toEqual([]);
+  });
+
+  it.each([DISCOVERY, REGISTER_FILE, TOKEN_FILE, AUTHORIZE_FILE])("catches %s without the first-statement gate", (file) => {
+    const src = ALL[file].replace(GATE, "");
+    expect(problemsOf({ ...ALL, [file]: src }).join("\n")).toMatch(/must start with `if \(!connectorEnabled\(\)\) return connectorOffResponse\(\);`/);
+  });
+
+  it("catches a gate that is not first (work done before it)", () => {
+    const src = REGISTER.replace(GATE, `  const early = hashRegistrationIp("x");\n${GATE}`);
+    expect(problemsOf({ ...ALL, [REGISTER_FILE]: src }).join("\n")).toMatch(/must start with/);
+  });
+
+  it("catches a gate that does not return", () => {
+    const src = TOKEN.replace(GATE, `  if (!connectorEnabled()) connectorOffResponse();\n`);
+    expect(problemsOf({ ...ALL, [TOKEN_FILE]: src }).join("\n")).toMatch(/must start with/);
+  });
+
+  it.each([
+    ["a database client", `import { createServiceRoleClient } from "@/lib/supabase/service-role";\n` + DOC.replace("return NextResponse", "const db = createServiceRoleClient(); return NextResponse")],
+    ["a cookie", DOC.replace("return NextResponse", "cookies(); return NextResponse")],
+    ["a person's session", `import { getAuthedUser } from "@/lib/supabase/auth";\n` + DOC.replace("return NextResponse", "await getAuthedUser(); return NextResponse")],
+  ])("catches a discovery document that touches %s", (_n, src) => {
+    expect(problemsOf({ ...ALL, [DISCOVERY]: src }).join("\n")).toMatch(/is a static document/);
+  });
+
+  it("catches a discovery document that answers POST", () => {
+    expect(problemsOf({ ...ALL, [DISCOVERY]: DOC + `export async function POST() {\n${GATE}  return Response.json({});\n}\n` }).join("\n")).toMatch(/may only answer GET\/OPTIONS/);
+  });
+
+  it("catches register or token that read a cookie or a person's session", () => {
+    expect(problemsOf({ ...ALL, [REGISTER_FILE]: REGISTER.replace("const h", "cookies(); const h") }).join("\n")).toMatch(/must not read a cookie or a person's session/);
+    expect(problemsOf({ ...ALL, [TOKEN_FILE]: `import { getAuthedUser } from "@/lib/supabase/auth";\n` + TOKEN.replace("await noteAuthFailure", "await getAuthedUser(); await noteAuthFailure") }).join("\n")).toMatch(/must not read a cookie or a person's session/);
+    expect(problemsOf({ ...ALL, [TOKEN_FILE]: `import { createClient } from "@/lib/supabase/server";\n` + TOKEN }).join("\n")).toMatch(/must not read a cookie or a person's session/);
+  });
+
+  it("catches register without its address hash and token without its failure counter", () => {
+    expect(problemsOf({ ...ALL, [REGISTER_FILE]: REGISTER.replace("hashRegistrationIp(\"x\")", "\"x\"") }).join("\n")).toMatch(/must keep its limit/);
+    expect(problemsOf({ ...ALL, [TOKEN_FILE]: TOKEN.replace("await noteAuthFailure(null, request);", "") }).join("\n")).toMatch(/must keep its limit/);
+  });
+
+  it("catches register or token that answer GET", () => {
+    expect(problemsOf({ ...ALL, [TOKEN_FILE]: TOKEN + `export async function GET() {\n${GATE}  return Response.json({});\n}\n` }).join("\n")).toMatch(/may only answer POST/);
+  });
+
+  it("catches authorize that does not read the cookie session itself", () => {
+    expect(problemsOf({ ...ALL, [AUTHORIZE_FILE]: AUTHORIZE.replace(/getAuthedUser\(\)/g, "null") }).join("\n")).toMatch(/must read the person's cookie session itself/);
+  });
+
+  it("catches authorize POST without the same-origin check, or with it after the form is read", () => {
+    expect(problemsOf({ ...ALL, [AUTHORIZE_FILE]: AUTHORIZE.replace(/  if \(!isSameOriginRequest[^\n]*\n/, "") }).join("\n")).toMatch(/POST on .* must check isSameOriginRequest/);
+    const late = AUTHORIZE.replace(/(  if \(!isSameOriginRequest[^\n]*\n)(  const form = [^\n]*\n)/, "$2$1");
+    expect(problemsOf({ ...ALL, [AUTHORIZE_FILE]: late }).join("\n")).toMatch(/BEFORE it reads the form/);
+  });
+
+  it("does not exempt a lookalike path: a longer path under a connector path needs a session like any private route", () => {
+    for (const where of ["api/mcp/oauth/token/extra/route.ts", "api/mcp/oauth/authorize/x/route.ts", ".well-known/oauth-authorization-server/x/route.ts", "api/mcp/oauth/route.ts", "api/mcp/route.ts"]) {
+      expect(problemsOf({ [where]: DOC })[0]).toMatch(/must call requireUser\(\) or getAuthedUser\(\) itself/);
+    }
+  });
+});
+
+describe("the auth service's admin interface: the connector's active-user check may read one person, nothing more", () => {
+  const SERVER = `import "server-only";\nexport function accountServerOps(userId: string) { return { purge: async () => {} }; }\n`;
+  const ACTION = `"use server";\nimport { accountServerOps } from "@/lib/account/delete-account-server";\nimport { getAuthedUser } from "@/lib/supabase/auth";\nexport async function deleteMyAccount(_prev: S, form: FormData) {\n  const user = await getAuthedUser();\n  if (!user) return {};\n  const ops = accountServerOps(user.id);\n  await ops.purge();\n  return {};\n}\n`;
+  const BASE = { "lib/account/delete-account-server.ts": SERVER, "app/(app)/settings/account-actions.ts": ACTION };
+  const ACTIVE = (call: string) => `import "server-only";\nexport async function isUserActive(supabase: any, id: string) { const r = await supabase.auth.admin.${call}; return !!r; }\n`;
+  const problems = (files: Record<string, string>) => findAccountDeletionProblems(plant({ ...BASE, ...files }));
+
+  it("passes the one read in lib/mcp/active-user.ts", () => {
+    expect(problems({ "lib/mcp/active-user.ts": ACTIVE("getUserById(id)") })).toEqual([]);
+  });
+
+  it.each(["deleteUser(id)", "signOut(id)", "listUsers()", "updateUserById(id, {})", "createUser({})"])("catches any other admin call in that file: %s", (call) => {
+    expect(problems({ "lib/mcp/active-user.ts": ACTIVE(call) }).join("\n")).toMatch(/lib\/mcp\/active-user\.ts: may use only auth\.admin\.getUserById/);
+  });
+
+  it("catches the same read in any other file", () => {
+    expect(problems({ "lib/mcp/other.ts": ACTIVE("getUserById(id)") }).join("\n")).toMatch(/lib\/mcp\/other\.ts: the auth service's admin interface may only be used from/);
+    expect(problems({ "app/api/x/route.ts": ACTIVE("getUserById(id)") }).join("\n")).toMatch(/app\/api\/x\/route\.ts: the auth service's admin interface may only be used from/);
+  });
+});
+
+describe("the connector's session signer: only the one verified path may import it", () => {
+  it("the real code: nothing but lib/mcp/act-as.ts imports lib/mcp/session.ts", () => {
+    expect(findSessionSignerImports(ROOT)).toEqual([]);
+  });
+
+  const GOOD = { "lib/mcp/act-as.ts": `import { mintSessionJwt } from "./session";\nexport const x = mintSessionJwt;\n`, "lib/mcp/session.ts": `export async function mintSessionJwt() {}\n` };
+  const problemsFor = (files: Record<string, string>) => findSessionSignerImports(plant({ ...GOOD, ...files }));
+
+  it("passes the shape that is meant", () => {
+    expect(problemsFor({})).toEqual([]);
+  });
+
+  it.each([
+    ["a route handler, by the alias", "app/api/mcp/route.ts", `import { mintSessionJwt } from "@/lib/mcp/session";\n`],
+    ["a tool file next to it, relative", "lib/mcp/tools/read.ts", `import { mintSessionJwt } from "../session";\n`],
+    ["a sibling file, relative", "lib/mcp/other.ts", `import { mintSessionJwt } from "./session";\n`],
+    ["a dynamic import", "lib/mcp/dyn.ts", `export const f = () => import("@/lib/mcp/session");\n`],
+    ["a require", "lib/mcp/req.ts", `const s = require("./session");\n`],
+    ["a component", "components/x.tsx", `import { mintSessionJwt } from "@/lib/mcp/session";\n`],
+    ["an actions file", "app/(app)/settings/a-actions.ts", `"use server";\nimport { buildUserScopedClient } from "@/lib/mcp/session.ts";\n`],
+  ])("catches %s", (_n, file, src) => {
+    expect(problemsFor({ [file]: src }).join("\n")).toMatch(new RegExp(`${file.replace(/[()/.]/g, "\\$&")}: only lib/mcp/act-as.ts may import the session signer`));
+  });
+
+  it("does not count a mention in a comment", () => {
+    expect(problemsFor({ "lib/mcp/note.ts": `// import { mintSessionJwt } from "./session";\nexport const a = 1;\n` })).toEqual([]);
   });
 });
