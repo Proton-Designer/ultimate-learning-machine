@@ -8,12 +8,12 @@ describe("isBlockedAddress", () => {
   it.each([
     "127.0.0.1", "127.8.8.8", "10.0.0.5", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1",
     "192.0.0.1", "198.18.0.1", "224.0.0.1", "255.255.255.255", "::1", "::", "fc00::1", "fd12:3456::1", "fe80::1", "ff02::1",
-    "::ffff:127.0.0.1", "::ffff:10.1.2.3", "::ffff:a9fe:a9fe", "::ffff:7f00:1", "64:ff9b::7f00:1", "not-an-ip",
+    "::ffff:127.0.0.1", "::ffff:10.1.2.3", "::7f00:1", "::127.0.0.1", "::a00:1", "::808:808", "::8.8.8.8", "0:0:0:0:0:0:7f00:1", "0:0:0:0:0:ffff:7f00:1", "0000:0000:0000:0000:0000:ffff:7f00:0001", "0064:ff9b::7f00:1", "::1:0:0:0", "0:ffff::1", "::ffff:a9fe:a9fe", "::ffff:7f00:1", "64:ff9b::7f00:1", "not-an-ip",
     "2002:7f00:1::1", "2002:c0a8:101::", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "2001::1", "fec0::1", "febf::1", "feff:ffff::1", "100::1", "100:0:0:0:ffff::1", "2001:db8::1",
   ])("blocks %s", (ip) => expect(isBlockedAddress(ip)).toBe(true));
 
   // Positive control: the guard is not simply "block everything".
-  it.each(["8.8.8.8", "93.184.216.34", "172.15.0.1", "172.32.0.1", "100.63.0.1", "192.169.0.1", "2606:4700:4700::1111", "::ffff:8.8.8.8", "2001:4860:4860::8888", "2001:1::1", "100:0:0:1::1", "2a00:1450:4001::1", "fe7f::1"])("allows public %s", (ip) =>
+  it.each(["8.8.8.8", "93.184.216.34", "172.15.0.1", "172.32.0.1", "100.63.0.1", "192.169.0.1", "2606:4700:4700::1111", "::ffff:8.8.8.8", "0:0:0:0:0:ffff:808:808", "2001:4860:4860::8888", "2001:1::1", "100:0:0:1::1", "2a00:1450:4001::1", "fe7f::1"])("allows public %s", (ip) =>
     expect(isBlockedAddress(ip)).toBe(false)
   );
 });
@@ -31,6 +31,22 @@ describe("fetchUrl against a local server", () => {
   let server: http.Server;
   let base: string;
   const big = Buffer.alloc(6 * 1024 * 1024, 97);
+  /** Writes 64 KB pieces until the other side hangs up (or 2000 pieces = 128 MB); reports what happened in `endlessLog`. */
+  const endlessLog: { closedAfterPieces: number | null; pieces: number }[] = [];
+  const endless = (req: http.IncomingMessage, res: http.ServerResponse) => {
+    const entry = { closedAfterPieces: null as number | null, pieces: 0 };
+    endlessLog.push(entry);
+    const chunk = Buffer.alloc(64 * 1024, 99);
+    const sock = req.socket;
+    sock.on("close", () => (entry.closedAfterPieces = entry.pieces));
+    const tick = () => {
+      if (sock.destroyed || entry.pieces >= 2000) return;
+      entry.pieces++;
+      if (res.write(chunk)) setImmediate(tick);
+      else res.once("drain", tick);
+    };
+    tick();
+  };
   const open = () => true;
 
   beforeAll(async () => {
@@ -53,6 +69,17 @@ describe("fetchUrl against a local server", () => {
         res.writeHead(200, { "content-type": "text/html", "transfer-encoding": "chunked" });
         for (let i = 0; i < 6; i++) res.write(Buffer.alloc(1024 * 1024, 98));
         return void res.end();
+      }
+      if (u === "/redirect-endless") {
+        // a redirect that keeps sending body bytes for ever: the client must hang up, not read them
+        res.writeHead(302, { location: "/ok", "content-type": "text/plain" });
+        endless(req, res);
+        return;
+      }
+      if (u === "/error-endless") {
+        res.writeHead(500, { "content-type": "text/plain" });
+        endless(req, res);
+        return;
       }
       if (u === "/slow") return; // never answers
       if (u === "/404") return void res.writeHead(404).end("nope");
@@ -88,6 +115,19 @@ describe("fetchUrl against a local server", () => {
   it("re-checks every redirect hop (public -> metadata IP is refused)", async () => {
     const onlyLocal = (ip: string) => ip === "127.0.0.1";
     await expect(fetchUrl(`${base}/to-private`, { isAddressAllowed: onlyLocal })).rejects.toMatchObject({ code: "fetch_failed", message: expect.stringMatching(/private or local/) });
+  });
+
+  it("a redirect or an error answer is not read to the end: the connection is closed after the headers, however much body follows", async () => {
+    // redirect with an endless body: the redirect is followed (to /ok) and the endless connection is hung up on, not drained
+    const hop = await fetchUrl(`${base}/redirect-endless`, { isAddressAllowed: open });
+    expect(hop.finalUrl).toBe(`${base}/ok`);
+    await expect(fetchUrl(`${base}/error-endless`, { isAddressAllowed: open })).rejects.toMatchObject({ code: "fetch_failed", message: expect.stringMatching(/500/) });
+    await new Promise((r) => setTimeout(r, 300));
+    const [redirectLog, errorLog] = endlessLog.slice(-2);
+    for (const log of [redirectLog, errorLog]) {
+      expect(log.closedAfterPieces, "the server saw the client hang up").not.toBeNull();
+      expect(log.pieces, "far less than the 128 MB on offer was pulled in").toBeLessThan(200);
+    }
   });
 
   it("enforces the byte cap (declared and streamed) and the timeout, and reports non-2xx", async () => {

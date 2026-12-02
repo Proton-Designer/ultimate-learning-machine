@@ -14,23 +14,20 @@ export function isBlockedAddress(ip: string): boolean {
   if (v === 4) return isBlockedV4(ip);
   if (v === 6) {
     const lower = ip.toLowerCase();
-    // IPv4-mapped / compatible (::ffff:a.b.c.d, ::a.b.c.d) -> judge the embedded v4.
-    const dotted = /^(?:::ffff:|::)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(lower);
-    if (dotted) return isBlockedV4(dotted[1]);
-    const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
-    if (hex) {
-      const hi = parseInt(hex[1], 16);
-      const lo = parseInt(hex[2], 16);
-      return isBlockedV4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
-    }
-    if (lower === "::" || lower === "::1") return true;
     const g = expandV6(lower);
     if (!g) return true; // unparseable: never allow
+    // IPv4-mapped (::ffff:a.b.c.d, in any spelling) -> judge the embedded v4.
+    if (g.slice(0, 5).every((n) => n === 0) && g[5] === 0xffff) {
+      return isBlockedV4(`${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`);
+    }
+    // Everything in 0000::/8 is reserved and never a public web server: the unspecified address, loopback, the whole ::/96 block of
+    // IPv4-compatible addresses (::127.0.0.1, ::7f00:1, ...: some systems still route these to the embedded IPv4 address), NAT64 and the rest.
     const first = g[0];
+    if ((first & 0xff00) === 0) return true;
     if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
     if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
     if ((first & 0xff00) === 0xff00) return true; // ff00::/8 multicast
-    if (lower.startsWith("64:ff9b:")) return true; // NAT64 -> could embed a private v4
+    if (first === 0x64 && g[1] === 0xff9b) return true; // 64:ff9b::/32 NAT64 -> could embed a private v4
     if (first === 0x2001 && g[1] === 0x0db8) return true; // 2001:db8::/32 documentation
     if (first === 0x2002) return true; // 2002::/16 6to4: embeds a v4 that could be private
     if (first === 0x2001 && g[1] === 0) return true; // 2001::/32 Teredo: embeds a v4 server + client
@@ -182,12 +179,12 @@ function requestOnce(url: URL, allowed: (ip: string) => boolean, timeoutMs: numb
       (res) => {
         const status = res.statusCode ?? 0;
         if (status >= 300 && status < 400 && res.headers.location) {
-          res.resume();
+          res.destroy(); // never read what a redirect (or an error) sends after its headers: a huge or endless body must not be pulled in
           done(() => resolve({ redirect: res.headers.location, contentType: "", bytes: new Uint8Array() }));
           return;
         }
         if (status < 200 || status >= 300) {
-          res.resume();
+          res.destroy();
           done(() => reject(new ReaderImportError("fetch_failed", `The site answered ${status}.`)));
           return;
         }
