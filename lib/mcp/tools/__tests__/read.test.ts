@@ -170,3 +170,14 @@ describe("readTool: limits", () => {
     expect(resolveReadOperation({ domain: "self_mastery", entity: "book" })).toBe("self_mastery.book.read");
   });
 });
+
+describe("readTool: one row that is too large", () => {
+  it("a single row over the answer limit is refused with a plain message, by id (a column that is not cut, here the title)", async () => {
+    const { client } = fakeClient([], { single: { id: "b1", title: "x".repeat(MAX_ANSWER_CHARS + 10) } });
+    await expect(readTool(client, "u", { domain: "self_mastery", entity: "book", id: "b1" })).rejects.toThrow(/too large to return whole/);
+  });
+  it("and in a list, a single row over the limit is refused too (never returned half)", async () => {
+    const { client } = fakeClient([{ id: "b1", title: "x".repeat(MAX_ANSWER_CHARS + 10) }]);
+    await expect(readTool(client, "u", { domain: "self_mastery", entity: "book" })).rejects.toThrow(/too large to return/);
+  });
+});

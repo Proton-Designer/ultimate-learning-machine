@@ -72,13 +72,12 @@ if [ "$MODE" = stack ]; then
   plant st_failures_not_counted "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${ipHash}:${Math.random()}`,'
   plant st_failure_key_not_hashed "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${request.headers.get("x-forwarded-for")}`,'
   # 14b: the read tools against the real database (a hidden book's rows stay visible to the owner's session unless the guard hides them)
-  plant st_read_hidden_books_self_open lib/mcp/tools/read.ts '      return query.is("deleted_at", null);' '      return query;'
-  plant st_read_hidden_books_path_open lib/mcp/tools/read.ts '      return query.is(def.bookGuard.filter, null);' '      return query;'
-  plant st_read_hidden_book_by_id lib/mcp/tools/read.ts '    idQuery = applyBookGuard(idQuery, def);' ''
+  # NOT planted here on purpose (equivalent on a real database): the `.is(...)` hidden-book filters and the by-id guard (the inner join to `books` is already cut by the books row rule, so
+  # the filter is a second layer; the unit plants cover each), and the answer-size cap (5 rows of 4000 characters never reach it; a unit plant covers it).
+  plant st_read_book_guard_removed_entirely lib/mcp/registry.ts 'const GUARD_BOOK = (): BookGuard => ({ kind: "path", embed: "books!inner(id)", filter: "books.deleted_at" });' 'const GUARD_BOOK = (): BookGuard => ({ kind: "none", reason: "plant" });'
   plant st_read_book_not_joined lib/mcp/tools/read.ts 'return def.bookGuard.kind === "path" ? `${own}, ${def.bookGuard.embed}` : own;' 'return own;'
   plant st_read_registry_promotion_guard lib/mcp/registry.ts 'const GUARD_LESSON = (): BookGuard => ({ kind: "path", embed: "lessons!inner(books!inner(id))", filter: "lessons.books.deleted_at" });' 'const GUARD_LESSON = (): BookGuard => ({ kind: "none", reason: "plant" });'
   plant st_read_book_text_page_unlimited lib/mcp/tools/read.ts 'return Math.min(PAGE_SIZE, def.maxPageSize ?? PAGE_SIZE);' 'return 1000;'
-  plant st_read_answer_cap_off lib/mcp/tools/read.ts '  while (text.length > MAX_ANSWER_CHARS && items.length > 1) {' '  while (false) {'
   plant st_read_long_text_not_cut lib/mcp/tools/read.ts '  if (!max || typeof value !== "string" || value.length <= max) return value;' '  return value;'
   echo "stack plants: $n planted, $bad not caught"
   [ $bad -eq 0 ]; exit $?
@@ -286,10 +285,11 @@ plant guard_same_origin_not_checked "$G" '      if (same < 0) problems.push(' ' 
 plant guard_cookie_session_not_required "$G" '    if (!/\bgetAuthedUser\s*\(/.test(code)) problems.push(' '    if (false) problems.push('
 plant guard_signer_import_not_checked "$G" '    if (imports.some(resolves)) problems.push(' '    if (false) problems.push('
 plant guard_admin_exception_too_wide "$G" '        if (uses.some((name) => name !== "getUserById")) problems.push(' '        if (false) problems.push('
-plant guard_service_role_list_too_wide "$G" '  "/api/mcp/oauth/authorize",
-].map(' '  "/api/mcp/oauth/authorize",
+plant guard_service_role_list_too_wide "$G" '  "/api/mcp",
+].map(' '  "/api/mcp",
   "/api/mcp/oauth/x",
 ].map('
+
 
 echo "unit plants: $n planted, $bad not caught"
 [ $bad -eq 0 ]
