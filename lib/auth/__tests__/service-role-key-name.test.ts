@@ -11,14 +11,22 @@ describe("the server key's setting name", () => {
     expect(findServiceRoleKeyNameUses(ROOT)).toEqual([]);
   });
 
-  it("the list of files allowed to name it is exactly these three: adding a fourth is a decision that has to change this test", () => {
-    expect([...SERVICE_ROLE_KEY_NAME_ALLOWED].sort()).toEqual([".env.example", "lib/auth/source-guards.ts", "lib/supabase/service-role.ts"]);
+  it("the list of files allowed to name it is exactly these five: adding another is a decision that has to change this test", () => {
+    expect([...SERVICE_ROLE_KEY_NAME_ALLOWED].sort()).toEqual([".env.example", "docs/SETUP.md", "lib/auth/source-guards.ts", "lib/config/settings-check.ts", "lib/supabase/service-role.ts"]);
   });
 
   it("the name the guard looks for is the real one (the one module that reads it still holds it)", async () => {
     const { readFileSync } = await import("node:fs");
     expect(readFileSync(path.join(ROOT, "lib/supabase/service-role.ts"), "utf8")).toContain(SERVICE_ROLE_KEY_NAME);
     expect(readFileSync(path.join(ROOT, ".env.example"), "utf8")).toContain(SERVICE_ROLE_KEY_NAME);
+  });
+
+  it("the settings check and the setup guide really hold the name (so the allowance is not for a file that no longer needs it) and the settings check never reads its value into a message", async () => {
+    const { readFileSync } = await import("node:fs");
+    const check = readFileSync(path.join(ROOT, "lib/config/settings-check.ts"), "utf8");
+    expect(check).toContain(SERVICE_ROLE_KEY_NAME);
+    expect(readFileSync(path.join(ROOT, "docs/SETUP.md"), "utf8")).toContain(SERVICE_ROLE_KEY_NAME);
+    expect(check).not.toMatch(/process\.env/);
   });
 });
 

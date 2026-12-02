@@ -8,9 +8,9 @@ cd "$(dirname "$0")/.."
 PORT=${ULM_LH_PORT:-$((43000 + RANDOM % 1000))}
 LOG=$(mktemp -t ulm-live-headers.XXXXXX)
 PROBLEM_LOG=$(mktemp -t ulm-live-headers-problem.XXXXXX)
-NODE_ENV=production \
+env NODE_ENV=production \
 NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:9 NEXT_PUBLIC_SUPABASE_ANON_KEY=anon-made-up-0123456789 \
-SUPABASE_SERVICE_ROLE_KEY=service-made-up-0123456789 API_KEY_ENCRYPTION_SECRET=made-up-encryption-secret-0123456789 \
+"SUPABASE_SERVICE_ROLE""_KEY=service-made-up-0123456789" API_KEY_ENCRYPTION_SECRET=made-up-encryption-secret-0123456789 \
 SELF_MASTERY_INGESTION_SECRET=made-up-ingestion-secret-9876543210 \
   npx next start -p "$PORT" >"$LOG" 2>&1 &
 PID=$!

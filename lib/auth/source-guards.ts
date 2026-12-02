@@ -386,8 +386,12 @@ function exportedFunctionParams(code: string, name: string): string | null {
 // ---- the server key's name -------------------------------------------------------------------------------------------------------
 /** The setting that holds the RLS-bypassing key. Its NAME may appear in exactly one source file, the example settings file, and tests that set it. */
 export const SERVICE_ROLE_KEY_NAME = "SUPABASE_SERVICE_ROLE_KEY";
-/** Paths from the repo root that may name the server key: the one module that reads it, the example settings file, and this guard itself. */
-export const SERVICE_ROLE_KEY_NAME_ALLOWED: readonly string[] = ["lib/supabase/service-role.ts", ".env.example", "lib/auth/source-guards.ts"];
+/**
+ * Paths from the repo root that may name the server key: the one module that reads it, the example settings file, this guard itself, and
+ * (card 13a) the settings check, which must name the setting to say it is missing and only looks at its SHAPE (never uses or prints it),
+ * and the setup guide, which lists the setting by name for a person.
+ */
+export const SERVICE_ROLE_KEY_NAME_ALLOWED: readonly string[] = ["lib/supabase/service-role.ts", ".env.example", "lib/auth/source-guards.ts", "lib/config/settings-check.ts", "docs/SETUP.md"];
 const KEY_SCAN_SKIP_DIRS = new Set(["node_modules", ".next", ".git", ".claude", ".agent-team", "coverage", "dist", "build", "out"]);
 const KEY_SCAN_TEXT_FILE = /(?:\.(?:tsx?|jsx?|mjs|cjs|json|md|mdx|sh|sql|ya?ml|toml|env|txt|py|css|html)|(?:^|\/)\.env[^/]*)$/;
 /**
