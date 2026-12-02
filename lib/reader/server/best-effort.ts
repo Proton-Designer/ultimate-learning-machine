@@ -1,7 +1,7 @@
 import "server-only";
 
 /**
- * PLACEHOLDER until the reader card (9) copies Life OS's lib/reader/server/best-effort.ts here unchanged.
+ * PLACEHOLDER until the reader card (9) adds the real lib/reader/server/best-effort.ts here.
  * Book processing calls this right before it deletes a book's original file, so the reader can build its document from the
  * original first. Until the reader exists it does nothing; ingestion does not depend on it (it is best-effort by contract:
  * never throws, never waits longer than the budget).
