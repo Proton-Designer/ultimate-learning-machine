@@ -87,7 +87,8 @@ M = {
  'kc_table_open_to_anon': ("revoke all on public.key_check_attempts from anon, authenticated;", "grant select, insert, update, delete on public.key_check_attempts to anon;\ncreate policy open_anon on public.key_check_attempts for all to anon using (true) with check (true);"),
  'kc_old_rows_kept': ("  delete from public.key_check_attempts where user_id = v_uid and attempted_at < now() - interval '1 day';\n", ""),
  'kc_counts_everyone': ("   where user_id = v_uid and attempted_at > now() - v_window;", "   where attempted_at > now() - v_window;"),
- 'kc_rls_off': ("alter table public.key_check_attempts enable row level security;", "-- (row security left off)"),
+ # (the schema's ensure_rls safety net switches row security on for every NEW table by itself, so merely leaving the line out would change nothing: the mistake is to switch it off)
+ 'kc_rls_off': ("alter table public.key_check_attempts enable row level security;", "alter table public.key_check_attempts disable row level security;"),
 }
 # The ONLY mutations allowed to be refused while the file is being applied (setup), with the exact error each must give.
 # Any other setup error is a problem with the test run, not a caught mistake.
