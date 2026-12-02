@@ -62,7 +62,8 @@ beforeAll(async () => {
   dbB = asPerson(B);
 });
 afterAll(() => {
-  if (CONTAINER) psql(`delete from auth.users where id in ('${A}', '${B}')`);
+  // a person who has answered a check-in can only leave through the account purge (the verdict log refuses a plain delete)
+  if (CONTAINER) psql(`select public.purge_user_data('${A}'::uuid); select public.purge_user_data('${B}'::uuid)`);
 });
 
 describe("starting to try a lesson, as two people", () => {
@@ -91,8 +92,9 @@ describe("starting to try a lesson, as two people", () => {
     expect(rows(`select count(*) from public.lesson_promotions where lesson_id = '${L2}'`)).toBe(0);
   });
 
-  it("A HIDDEN BOOK: no promotion can be started from a lesson of a hidden book", async () => {
-    expect(await refused(core.promoteLessonCore(dbA, A, TZ, { lessonId: L_HIDDEN, acceptedText: "x" }, NOW))).toMatch(/book is hidden/);
+  it("A HIDDEN BOOK: no promotion can be started from a lesson of a hidden book (the book is gone from the person's view, so its lessons are not there)", async () => {
+    // the book's row rule already hides a hidden book from its owner: the lesson is found only through the book, so it is not found
+    expect(await refused(core.promoteLessonCore(dbA, A, TZ, { lessonId: L_HIDDEN, acceptedText: "x" }, NOW))).toMatch(/isn't there any more/);
     expect(rows(`select count(*) from public.lesson_promotions where lesson_id = '${L_HIDDEN}'`)).toBe(0);
   });
 
@@ -104,7 +106,7 @@ describe("starting to try a lesson, as two people", () => {
   });
 
   it("the book page's read: A sees the active promotion of the lesson, with the check-in day in A's time zone; B sees nothing", async () => {
-    expect(await read.getActivePromotionsByBookCore(dbA, A, TZ, [L1, L2])).toEqual({ [L1]: { id: promotionId, acceptedText: "Ten minutes of recall after lunch", dueLabel: "Friday, December 4" } });
+    expect(await read.getActivePromotionsByBookCore(dbA, A, TZ, [L1, L2])).toEqual({ [L1]: { id: promotionId, acceptedText: "Ten minutes of recall after lunch", dueLabel: "Saturday, December 5" } });
     expect(await read.getActivePromotionsByBookCore(dbB, B, TZ, [L1, L2])).toEqual({});
   });
 });

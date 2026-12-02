@@ -83,7 +83,8 @@ plant unit try_this_not_on_the_lesson "components/self-mastery/lesson-card.tsx" 
 plant unit check_ins_not_on_the_library_page "components/self-mastery/self-mastery-library.tsx" "      <CheckInList promotions={checkIns} />" ""
 plant stack stack_check_in_time_not_set "$AC" "      verdict_due_at: checkInDueAt(now, timezone).toISOString(),
 " ""
-plant stack stack_hidden_book_allowed "$AC" "if (deletedAt) throw" "if (false) throw"
+plant unit hidden_book_join_removed "$AC" '.select("id, books!inner(deleted_at)")' '.select("id")'
+plant stack stack_hidden_book_join_removed "$AC" '.select("id, books!inner(deleted_at)")' '.select("id")'
 plant stack stack_hidden_books_ask_for_check_in "$RC" '.is("deleted_at", null)' ""
 plant stack stack_answered_twice_allowed "$AC" "if (promotion.retired_at) throw new Error(ALREADY_ANSWERED);" ""
 
