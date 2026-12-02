@@ -9,7 +9,7 @@ import { RetrievalSessionOverlay } from "./retrieval-session-overlay";
  * Home's entry point (D-003): "12 cards due, ~7 min." Server-fetched via
  * getDueSummary and passed in as a plain prop -- this component itself
  * never calls start_session, so a user glancing at Home without tapping in
- * never creates a work_sessions row for it. Tapping in opens the same
+ * never creates a study_sessions row for it. Tapping in opens the same
  * overlay whether there's a real queue or the user is already caught up
  * (the "nothing due today" success state lives inside the overlay, not
  * here, so this card's own copy never has to guess which one it is).
@@ -41,7 +41,7 @@ export function SessionEntryCard({
   // "new cards to start" (a fresh/seeded deck nobody's touched yet, dueCount=0
   // for an honest reason, not because there's nothing to do), and actually
   // caught up. Collapsing the second into "Nothing due today" reads as broken
-  // on day one (Opus Lead, stranger-journey e2e).
+  // on day one.
   //
   // The counts shown are what the session will TAKE (sessionDueCount /
   // sessionNewCount), not the library's: after one book there are 222 new

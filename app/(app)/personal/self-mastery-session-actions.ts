@@ -37,10 +37,10 @@ function refreshStudyPages() {
  * Resolves "today" server-side from the caller's own stored timezone
  * (profiles.timezone), NOT from a client-supplied date string — a
  * deliberate departure from ULM's own spec ("the client computes the local
- * date and passes it in"), for a reason specific to this repo: every other
+ * date and passes it in"), for a reason specific to this app: every other
  * local-date resolution here goes through `localDateString(now, timezone)`
- * against the profile's stored timezone, never a client-supplied value,
- * and AGENTS.md records this exact bug class shipping four times. Using
+ * against the profile's stored timezone, never a client-supplied value, and
+ * a client-supplied date is a bug class worth not introducing. Using
  * the same server-authoritative pattern here (rather than trusting a
  * browser's own clock/timezone, correct as that would also be on a real
  * device) keeps this one consistent with everything else in the app
@@ -208,7 +208,7 @@ export async function logSelfExplanation(input: LogSelfExplanationInput): Promis
 /**
  * The Home affordance's own read — "N cards due, ~M min." Deliberately
  * separate from loadTodaysSession: Home must be able to show this WITHOUT
- * calling start_session (which would create/resume a real work_sessions
+ * calling start_session (which would create/resume a real study_sessions
  * row just for a user glancing at Home who never taps in). Never throws —
  * a render-path read for a user with nothing due (or no Self-Mastery
  * setup at all) returns zero, not an error; getAuthedUser() degrades the
@@ -223,8 +223,7 @@ export interface DueSummary {
    * A brand-new account with a freshly seeded deck has dueCount=0 not
    * because they're caught up, but because nothing's been touched yet --
    * this field is what lets the entry card tell those two states apart
-   * (Opus Lead, stranger-journey e2e: "Nothing due today" on day one reads
-   * as broken, not as "not started").
+   * ("Nothing due today" on day one reads as broken, not as "not started").
    */
   newCount: number;
   /**

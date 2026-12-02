@@ -12,7 +12,7 @@ vi.mock("@/lib/self-mastery/fsrs-tuning", () => ({
 
 function makeChain(resolvedValue: { data: unknown; error: null; count?: number } = { data: null, error: null }) {
   const chain: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "neq", "gte", "lt", "lte", "order", "limit", "in"]) {
+  for (const method of ["select", "eq", "neq", "gte", "lt", "lte", "is", "order", "limit", "in"]) {
     chain[method] = vi.fn(() => chain);
   }
   chain.maybeSingle = vi.fn(async () => resolvedValue);
@@ -25,6 +25,7 @@ function makeChain(resolvedValue: { data: unknown; error: null; count?: number }
     gte: ReturnType<typeof vi.fn>;
     lt: ReturnType<typeof vi.fn>;
     lte: ReturnType<typeof vi.fn>;
+    is: ReturnType<typeof vi.fn>;
     order: ReturnType<typeof vi.fn>;
     limit: ReturnType<typeof vi.fn>;
     in: ReturnType<typeof vi.fn>;

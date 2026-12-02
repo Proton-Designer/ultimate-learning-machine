@@ -1022,8 +1022,8 @@ async function finalizingStage(ctx: StageContext): Promise<StageWorkResult> {
     .single();
   if (updateError) throw updateError;
 
-  // #6: "your book is ready" push. NON-FATAL BY DESIGN (Opus Lead
-  // requirement, 2026-09-14) -- a book becoming ready matters more than the
+  // #6: "your book is ready" push. NON-FATAL BY DESIGN
+  // -- a book becoming ready matters more than the
   // notification about it, so a push failure here must never fail or roll
   // back this stage. See lib/notifications/book-ready-notification.ts for
   // the claim-first exactly-once design (migration 177/178).
