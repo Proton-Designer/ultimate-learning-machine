@@ -292,6 +292,16 @@ describe("getReaderBootstrapCore", () => {
     expect(r.ok && r.bootstrap.docUrl).toBeNull();
   });
 
+  it("a hidden (deleted) book cannot be opened: no bootstrap, no signed address, and it cannot be prepared either", async () => {
+    fake.seed("books", [{ id: BOOK, user_id: ME, title: "Hidden", reader_status: "ready", reader_word_count: 10, reader_doc_version: 1, deleted_at: "2026-10-19T10:00:00Z" }]);
+    const r = await getReaderBootstrapCore(db(), ME, BOOK);
+    expect(r).toMatchObject({ ok: false, message: "That book wasn't found." });
+    expect(await prepareReaderDocCore(db(), ME, BOOK)).toMatchObject({ ok: false });
+    // positive control: the same book, not hidden, opens
+    fake.seed("books", [{ id: BOOK, user_id: ME, title: "Visible", reader_status: "ready", reader_word_count: 10, reader_doc_version: 1, deleted_at: null }]);
+    expect((await getReaderBootstrapCore(db(), ME, BOOK)).ok).toBe(true);
+  });
+
   it("another user's position and highlights never leak into the bootstrap", async () => {
     fake.seed("books", [{ id: BOOK, user_id: ME, title: "T", reader_status: "none" }]);
     fake.seed("reader_positions", [{ user_id: OTHER, book_id: BOOK, word_index: 999, wpm: 900, client_updated_at: "2026-10-19T20:00:00Z" }]);
