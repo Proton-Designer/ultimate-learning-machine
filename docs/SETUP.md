@@ -33,8 +33,12 @@ Change a setting later and you must restart the app; the three that start with `
 - `BOOK_MAX_UPLOAD_BYTES`: biggest book, in bytes. Standard is 52428800 (50 MB). The database also stops anything above 50 MB, so raising this alone changes nothing.
 - `SELF_MASTERY_INGESTION_CONCURRENCY`: how many book jobs run at once. Standard is 3. A whole number, 1 or more.
 - `SELF_MASTERY_GC_BOOK_PDF`: `true` or `false`. Whether the stored PDF file is deleted once the book is ready (its text is kept). Standard is `true`.
+- Notifications ("your book is ready" and "cards are due" messages). Leave all four out and Settings says notifications are not set up; nothing is sent. To turn them on, set the first three together:
+  - `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`: a key pair for web push (made once, for example with `npx web-push generate-vapid-keys`). Never share the private one.
+  - `VAPID_SUBJECT`: `mailto:you@example.com` or the https address of your app. It names you to the push services.
+  - `CRON_SECRET`: a third secret you make (at least 32 characters, not the same as the other two). The "cards are due" timer (database file `20261202000200_due_card_timer.sql`) proves it may call `/api/notifications/due` with it; put the same value in the database vault as `cron_secret`. Without it the app refuses that call. The settings check (`npm run check:settings`, and at start-up in production) names a problem when only some of the three VAPID settings are set, when a key or the subject has the wrong shape, when `CRON_SECRET` is under 32 characters, or when it is the same as another secret; it never prints a value.
 
-**Names in `.env.example` that the app does not read yet (leave them out):** `SUPABASE_LEGACY_JWT_SECRET`, `CRON_SECRET`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `AI_SHARED_KEY_POLICY`, `AI_SHARED_KEY_ALLOWED_USER_IDS`.
+**Names in `.env.example` that the app does not read yet (leave them out):** `SUPABASE_LEGACY_JWT_SECRET`, `AI_SHARED_KEY_POLICY`, `AI_SHARED_KEY_ALLOWED_USER_IDS`.
 
 **Never set `NODE_ENV` by hand.** `npm run dev`, `npm run build` and `npm run start` set it correctly. A hand-set value switches on the wrong behaviour (for example, the start-up settings check only runs when the app is in production mode).
 
@@ -51,15 +55,16 @@ The keys for the three Supabase settings are not made by you: copy them from the
 
 ## 4. The database files, in order
 
-Both files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as the `postgres` role, one after the other:
+The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as the `postgres` role, one after the other:
 
 1. `20261202000000_ulm_schema.sql`
 2. `20261202000100_key_check_limit.sql`
+3. `20261202000200_due_card_timer.sql` (**NEW, NOT applied to the real project yet**: it adds the timer for the "cards are due" notifications, see section 5, and the database rule that one person can have at most 10 notification devices)
 
-**Already applied to the real project: 20261202000000 and 20261202000100. Do not run them again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them for a new empty project (for example a practice one).
+**Already applied to the real project: 20261202000000 and 20261202000100 (not the third). Do not run those two again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
-## 5. The two timer secrets and the timer
+## 5. The timer secrets and the timers
 
 Books are processed by a timer inside the database. Every minute it calls the app at `<your app address>/api/self-mastery/ingestion/step` and proves who it is with a secret. The timer itself is created by the first database file. It reads two secrets from the database vault, **and the names must be exactly these**:
 
@@ -75,6 +80,16 @@ select vault.create_secret('<the ingestion secret>', 'self_mastery_ingestion_sec
 
 **What happens without them: nothing runs.** The timer quietly does nothing, no error is shown, and uploaded books wait forever. If the app's setting is missing the app answers the timer with "not configured" (503); if the two texts differ it answers 401; in both cases books also wait. A secret that already exists cannot be created a second time: change it on the Vault page of the dashboard instead.
 The app must be reachable from the internet at `app_url` for the timer to reach it.
+
+**The second timer ("cards are due" notifications) comes from the third database file, 20261202000200 (not applied to the real project yet).** Every 15 minutes it calls `<your app address>/api/notifications/due` and proves who it is with a third secret, in the vault under exactly this name:
+
+- `cron_secret`: **exactly the same text** as the app's `CRON_SECRET` setting. At least 32 characters, and **not the same** as `SELF_MASTERY_INGESTION_SECRET` or `API_KEY_ENCRYPTION_SECRET`. (`app_url` is the same one as above.)
+
+```
+select vault.create_secret('<the cron secret>', 'cron_secret');
+```
+
+**What happens without it: nothing runs.** The timer does nothing while `app_url` or `cron_secret` is missing, and also while nobody has turned notifications on. If the app's `CRON_SECRET` is missing the app answers "not configured" (503); if the two texts differ it answers 401. Notifications also need the three VAPID settings (section 2); without them Settings says notifications are not set up and nothing is sent.
 
 ## 6. Storage (the `books` bucket)
 
@@ -109,6 +124,7 @@ A content security policy is sent, but **only the three safe parts of it** (no f
 ## 10. How to undo
 
 - **Stop book processing:** `select cron.unschedule('ulm-ingestion-driver-every-1min');` (stops the timer), or delete the two vault secrets on the Vault page (the timer then does nothing). Turn it back on by creating the secrets again / running the timer part of the first file.
+- **Stop the "cards are due" notifications:** `select cron.unschedule('ulm-due-cards-every-15min');`, or delete the vault secret `cron_secret` (the timer then does nothing). People can also turn notifications off in Settings.
 - **Take the app down:** stop or delete it at the hosting service. The database and the files stay where they are.
 - **A bad setting:** put the old value back and restart. Remember that changing `API_KEY_ENCRYPTION_SECRET` makes stored AI keys unreadable; put the old one back to read them again.
 - **The database files have no undo file.** Before changing a database that has real data, take a backup (Supabase dashboard, Database, Backups). To go back, restore the backup. Do not try to undo by hand.

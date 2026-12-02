@@ -35,7 +35,9 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Everything except Next's own static files and common image/metadata files.
-    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // Everything except Next's own static files, common image/metadata files and the service worker script. /sw.js is skipped by its
+    // EXACT path ("sw.js" up to the end): a signed-out browser must be able to check it for a new version (a redirect to /login counts as
+    // a failed update), the file holds no secret, and /sw.js/x or /other/sw.js stay behind the proxy.
+    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|sw\\.js$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

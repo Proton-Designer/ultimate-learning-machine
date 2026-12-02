@@ -9,6 +9,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 IMAGE="${ULM_PG_IMAGE:-supabase/postgres:17.6.1.066}"
 MIG=$(ls supabase/migrations/*.sql | head -1)
 KC=supabase/migrations/20261202000100_key_check_limit.sql   # the second migration (key check limit); applied after the schema file in every run that runs the tests
+DT=supabase/migrations/20261202000200_due_card_timer.sql    # the third migration (the "cards are due" timer); applied after the second in every run that runs the tests
 WORK=$(mktemp -d)
 RUNID=$$
 trap 'rm -rf "$WORK"; for c in $(docker ps -aq --filter "name=ulm-mut-$RUNID-"); do docker rm -f "$c" >/dev/null 2>&1; done' EXIT
@@ -17,9 +18,11 @@ run_one() {
   local m="$1" name="ulm-mut-$RUNID-$1" out="$WORK/$1.log" mode=A exp err
   case "$m" in pre_*) mode=B;; rb_*) mode=C;; pub_*) mode=D;; rule_*) mode=E;; esac
   # kc_* mistakes are planted in the SECOND migration (the schema file is then applied unchanged, first); all others in the schema file (the second migration then follows unchanged)
-  local first second
+  # dt_* mistakes are planted in the THIRD migration (the first two are then applied unchanged)
+  local first second third="$DT"
   case "$m" in
     kc_*) python3 scripts/schema-mutations.py "$KC" "$m" "$WORK/$m.sql" || { echo "MUTATION $m: PATTERN NOT FOUND"; return 2; }; first="$MIG"; second="$WORK/$m.sql" ;;
+    dt_*) python3 scripts/schema-mutations.py "$DT" "$m" "$WORK/$m.sql" || { echo "MUTATION $m: PATTERN NOT FOUND"; return 2; }; first="$MIG"; second="$KC"; third="$WORK/$m.sql" ;;
     *)    python3 scripts/schema-mutations.py "$MIG" "$m" "$WORK/$m.sql" || { echo "MUTATION $m: PATTERN NOT FOUND"; return 2; }; first="$WORK/$m.sql"; second="$KC" ;;
   esac
   docker run -d --name "$name" -e POSTGRES_PASSWORD=test-only "$IMAGE" >/dev/null
@@ -73,6 +76,10 @@ PY
        if ! docker exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$second" >"$out.2" 2>&1; then
          echo "MUTATION $m: UNEXPECTED SETUP ERROR: $(grep -m1 '^ERROR' "$out.2" | sed 's/^ERROR:  //') (expected: it to apply)"; docker rm -f "$name" >/dev/null; return 0
        fi
+       # the third migration (the "cards are due" timer) goes on top; any setup error there is a problem of the run too
+       if ! docker exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$third" >"$out.3" 2>&1; then
+         echo "MUTATION $m: UNEXPECTED SETUP ERROR: $(grep -m1 '^ERROR' "$out.3" | sed 's/^ERROR:  //') (expected: it to apply)"; docker rm -f "$name" >/dev/null; return 0
+       fi
        # the warning about OTHER rules on storage.objects: none on an empty database; on a database that has one, it is named, and ours are not
        if [ "$mode" = A ] && grep -q "storage.objects has another rule" "$out"; then
          echo "MUTATION $m: caught -> a warning about other storage rules on an empty database"; docker rm -f "$name" >/dev/null; return 0
@@ -87,6 +94,9 @@ PY
          # the sequential tests passed: a mistake in the second migration may still show when many callers come at once
          case "$m" in kc_*) if ! scripts/key-check-parallel.sh "$name" >"$out" 2>&1; then
               echo "MUTATION $m: caught -> $(grep -m1 -E '^ERROR' "$out" | cut -c1-170)"; docker rm -f "$name" >/dev/null; return 0
+            fi ;;
+         dt_dev_*) if ! scripts/device-limit-parallel.sh "$name" >"$out" 2>&1; then
+              echo "MUTATION $m: caught -> $(grep -m1 -E '^ERROR' "$out" | cut -c1-170)"; docker rm -f "$name" >/dev/null; return 0
             fi ;; esac
          echo "MUTATION $m: NOT CAUGHT (tests still pass)"; docker rm -f "$name" >/dev/null; return 1
        fi ;;
@@ -94,7 +104,7 @@ PY
   echo "MUTATION $m: caught -> $(grep -m1 -E '^ERROR' "$out" | cut -c1-170)"
   docker rm -f "$name" >/dev/null; return 0
 }
-export -f run_one; export MIG KC WORK IMAGE RUNID
+export -f run_one; export MIG KC DT WORK IMAGE RUNID
 # (ULM_ONLY="name1 name2" runs just those, for a quick local try)
 { if [ -n "${ULM_ONLY:-}" ]; then printf '%s\n' $ULM_ONLY; else python3 scripts/schema-mutations.py list; fi; } > "$WORK/names.txt"
 xargs -P4 -I{} bash -c 'run_one {}' < "$WORK/names.txt" | sort | tee "$WORK/summary.txt"

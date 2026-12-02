@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSettings, describeProblems, OPTIONAL_SETTINGS, PROBLEM_TEXT, REQUIRED_SETTINGS, settingsReport } from "../settings-check";
+import { checkSettings, describeProblems, OPTIONAL_SETTINGS, PROBLEM_TEXT, REQUIRED_SETTINGS, settingsReport, VAPID_SETTINGS } from "../settings-check";
 
 /** A set of settings that is fine. Every value is made up for the test. */
 const GOOD = {
@@ -21,7 +21,16 @@ describe("a good set of settings", () => {
 
   it("knows the same five required names that the rest of the app reads", () => {
     expect([...REQUIRED_SETTINGS].sort()).toEqual(Object.keys(GOOD).sort());
-    expect(OPTIONAL_SETTINGS).toEqual(["BOOK_MAX_UPLOAD_BYTES", "SELF_MASTERY_INGESTION_CONCURRENCY", "SELF_MASTERY_GC_BOOK_PDF"]);
+    expect(OPTIONAL_SETTINGS).toEqual([
+      "BOOK_MAX_UPLOAD_BYTES",
+      "SELF_MASTERY_INGESTION_CONCURRENCY",
+      "SELF_MASTERY_GC_BOOK_PDF",
+      "NEXT_PUBLIC_VAPID_PUBLIC_KEY",
+      "VAPID_PRIVATE_KEY",
+      "VAPID_SUBJECT",
+      "CRON_SECRET",
+    ]);
+    expect([...VAPID_SETTINGS]).toEqual(["NEXT_PUBLIC_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"]);
   });
 
   it("does not change what it is given", () => {
@@ -97,6 +106,96 @@ describe("the optional settings: absent is fine, present must be well formed", (
   it("the clean-up switch must be exactly true or false", () => {
     for (const v of ["yes", "False", "0", "", "TRUE"]) expect(problemsOf({ SELF_MASTERY_GC_BOOK_PDF: v })).toEqual(["SELF_MASTERY_GC_BOOK_PDF:must_be_true_or_false"]);
     expect(problemsOf({ SELF_MASTERY_GC_BOOK_PDF: "true" })).toEqual([]);
+  });
+});
+
+// Made-up values with the right shape (not real keys).
+const PUB = "BPub0123456789_abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJ";
+const PRIV = "Priv0123456789_abcdefghijklmnopqrstuvwxyz";
+const SUBJECT = "mailto:owner@example.test";
+const VAPID_ALL = { NEXT_PUBLIC_VAPID_PUBLIC_KEY: PUB, VAPID_PRIVATE_KEY: PRIV, VAPID_SUBJECT: SUBJECT };
+const CRON = "cron-0123456789-abcdefghij-0123456789";
+
+describe("the web push (VAPID) settings go together", () => {
+  it("all three left out, or all three empty, is fine (push is just off)", () => {
+    expect(checkSettings(GOOD)).toEqual([]);
+    expect(problemsOf({ NEXT_PUBLIC_VAPID_PUBLIC_KEY: "", VAPID_PRIVATE_KEY: "", VAPID_SUBJECT: "" })).toEqual([]);
+  });
+  it("all three well formed is fine, with a mailto: or an https:// subject", () => {
+    expect(problemsOf(VAPID_ALL)).toEqual([]);
+    expect(problemsOf({ ...VAPID_ALL, VAPID_SUBJECT: "https://app.example.test" })).toEqual([]);
+  });
+  it.each(Object.keys(VAPID_ALL))("%s alone is named for the OTHER two as missing", (only) => {
+    const others = Object.keys(VAPID_ALL).filter((n) => n !== only);
+    expect(problemsOf({ [only]: VAPID_ALL[only as keyof typeof VAPID_ALL] })).toEqual(others.map((n) => `${n}:missing`));
+  });
+  it.each(Object.keys(VAPID_ALL))("%s missing from a full set is named as missing (and only that one)", (name) => {
+    expect(problemsOf({ ...VAPID_ALL, [name]: undefined })).toEqual([`${name}:missing`]);
+    expect(problemsOf({ ...VAPID_ALL, [name]: "" })).toEqual([`${name}:missing`]);
+  });
+  it.each(["NEXT_PUBLIC_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"])("%s must have the shape of a push key", (name) => {
+    for (const v of ["short", "a".repeat(19), "a".repeat(201), "has+plus/slash=" + "a".repeat(20), "a".repeat(30) + "."]) expect(problemsOf({ ...VAPID_ALL, [name]: v })).toEqual([`${name}:not_a_push_key`]);
+    expect(problemsOf({ ...VAPID_ALL, [name]: "k".repeat(20) })).toEqual([]);
+    expect(problemsOf({ ...VAPID_ALL, [name]: "k".repeat(200) })).toEqual([]);
+  });
+  it("the subject must be a mailto: or an https:// address", () => {
+    for (const v of ["owner@example.test", "http://app.example.test", "mailto:", "mailto:nobody", "javascript:alert(1)", "https://"]) {
+      expect(problemsOf({ ...VAPID_ALL, VAPID_SUBJECT: v })).toEqual([`VAPID_SUBJECT:not_mailto_or_https`]);
+    }
+  });
+  it.each(Object.keys(VAPID_ALL))("%s with a space or a line break in it is named", (name) => {
+    expect(problemsOf({ ...VAPID_ALL, [name]: VAPID_ALL[name as keyof typeof VAPID_ALL] + "\n" })).toEqual([`${name}:has_spaces`]);
+  });
+  it("the private key must not be the public one (the public one is shipped to every browser)", () => {
+    expect(problemsOf({ ...VAPID_ALL, VAPID_PRIVATE_KEY: PUB })).toEqual(["VAPID_PRIVATE_KEY:same_as_another"]);
+  });
+  it("agrees with the app's own reading of the settings (vapid.ts): clean here means push is set up there", async () => {
+    const { getVapidConfig } = await import("../../notifications/vapid");
+    expect(problemsOf(VAPID_ALL)).toEqual([]);
+    expect(getVapidConfig({ ...GOOD, ...VAPID_ALL })).not.toBeNull();
+    expect(getVapidConfig({ ...GOOD, ...VAPID_ALL, VAPID_PRIVATE_KEY: "" })).toBeNull();
+  });
+});
+
+describe("CRON_SECRET (the cards-due timer's secret)", () => {
+  it("left out or empty is fine (the timer call is then refused by the app, nothing else breaks)", () => {
+    expect(problemsOf({ CRON_SECRET: undefined })).toEqual([]);
+    expect(problemsOf({ CRON_SECRET: "" })).toEqual([]);
+  });
+  it("a good one is fine; under 32 characters is too short, at exactly 32 fine", () => {
+    expect(problemsOf({ CRON_SECRET: CRON })).toEqual([]);
+    expect(problemsOf({ CRON_SECRET: "c".repeat(31) })).toEqual(["CRON_SECRET:too_short"]);
+    expect(problemsOf({ CRON_SECRET: "c".repeat(32) })).toEqual([]);
+  });
+  it("a space, a line break or a template placeholder is named", () => {
+    expect(problemsOf({ CRON_SECRET: CRON + "\n" })).toEqual(["CRON_SECRET:has_spaces"]);
+    expect(problemsOf({ CRON_SECRET: "changeme" })).toEqual(["CRON_SECRET:looks_like_a_placeholder"]);
+  });
+  it("must differ from the book-processing secret and from the encryption secret", () => {
+    expect(problemsOf({ CRON_SECRET: GOOD.SELF_MASTERY_INGESTION_SECRET })).toEqual(["CRON_SECRET:same_as_another"]);
+    expect(problemsOf({ CRON_SECRET: GOOD.API_KEY_ENCRYPTION_SECRET })).toEqual(["CRON_SECRET:same_as_another"]);
+    const p = checkSettings(withChange({ CRON_SECRET: GOOD.SELF_MASTERY_INGESTION_SECRET }))[0];
+    expect(p.other).toBe("SELF_MASTERY_INGESTION_SECRET");
+    expect(checkSettings(withChange({ CRON_SECRET: GOOD.API_KEY_ENCRYPTION_SECRET }))[0].other).toBe("API_KEY_ENCRYPTION_SECRET");
+  });
+  it("two empty secrets are not 'the same' (an empty CRON_SECRET beside a missing one is only the missing one)", () => {
+    expect(problemsOf({ CRON_SECRET: "", SELF_MASTERY_INGESTION_SECRET: "" })).toEqual(["SELF_MASTERY_INGESTION_SECRET:missing"]);
+  });
+  it("no value, and no piece of one, reaches the report (equal secrets, bad keys, bad subject)", () => {
+    const SENT = "ZQXV7391-sentinel-cron-0123456789-0123456789";
+    const reports = [
+      settingsReport({ ...GOOD, CRON_SECRET: GOOD.SELF_MASTERY_INGESTION_SECRET }).text,
+      settingsReport({ ...GOOD, CRON_SECRET: SENT + " x" }).text,
+      settingsReport({ ...GOOD, CRON_SECRET: "ZQXV7391" }).text,
+      settingsReport({ ...GOOD, ...VAPID_ALL, NEXT_PUBLIC_VAPID_PUBLIC_KEY: "ZQXV7391+sentinel" }).text,
+      settingsReport({ ...GOOD, ...VAPID_ALL, VAPID_PRIVATE_KEY: PUB }).text,
+      settingsReport({ ...GOOD, ...VAPID_ALL, VAPID_SUBJECT: "ZQXV7391-sentinel" }).text,
+      settingsReport({ ...GOOD, NEXT_PUBLIC_VAPID_PUBLIC_KEY: PUB }).text,
+    ];
+    for (const t of reports) {
+      expect(t).toMatch(/problem/);
+      for (const piece of ["ZQXV", "sentinel", "7391", GOOD.SELF_MASTERY_INGESTION_SECRET, GOOD.API_KEY_ENCRYPTION_SECRET, PUB, PRIV, "owner@example.test"]) expect(t).not.toContain(piece);
+    }
   });
 });
 

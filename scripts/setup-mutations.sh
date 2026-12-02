@@ -48,6 +48,7 @@ G=lib/auth/source-guards.ts
 HD=lib/security/headers.ts
 NC=next.config.ts
 SC=scripts/check-settings.ts
+PX=proxy.ts
 
 out=$(run_tests) || { echo "THE CLEAN RUN FAILED"; echo "$out" | tail -20; exit 1; }
 echo "clean run: passes"
@@ -68,7 +69,7 @@ plant service_same_as_anon_allowed "$C" '    [SERVICE_KEY, ANON_KEY],
 ' ''
 plant timer_same_as_encryption_allowed "$C" '    [INGESTION_SECRET, ENCRYPTION_SECRET],
 ' ''
-plant same_reported_even_if_bad "$C" 'if (!bad.has(a) && !bad.has(b) && env[a] === env[b])' 'if (env[a] === env[b])'
+plant same_reported_even_if_bad "$C" 'if (present(env, a) !== null && !bad.has(a) && !bad.has(b) && env[a] === env[b])' 'if (present(env, a) !== null && env[a] === env[b])'
 plant ingestion_secret_not_required "$C" 'add(checkText(env, INGESTION_SECRET, SECRET_MIN_LENGTH));' ''
 plant encryption_secret_not_required "$C" 'add(checkText(env, ENCRYPTION_SECRET, SECRET_MIN_LENGTH));' ''
 plant service_key_not_required "$C" 'add(checkText(env, SERVICE_KEY, KEY_MIN_LENGTH));' ''
@@ -134,6 +135,30 @@ plant headers_not_wired "$NC" 'async headers() {
     return [{ source: SECURITY_HEADERS_SOURCE, headers: SECURITY_HEADERS.map((h) => ({ ...h })) }];' 'async headers() {
     return [];'
 plant powered_by_on "$NC" 'poweredByHeader: false,' 'poweredByHeader: true,'
+
+# 11d: notification settings (the three VAPID settings go together; CRON_SECRET is a real, separate secret) and the /sw.js matcher entry
+plant vapid_not_checked "$C" 'problems.push(...checkVapid(env));' ''
+plant vapid_partial_allowed "$C" 'if (VAPID_SETTINGS.every((n) => present(env, n) === null)) return [];' 'if (VAPID_SETTINGS.some((n) => present(env, n) === null)) return [];'
+plant vapid_empty_is_a_problem "$C" 'if (VAPID_SETTINGS.every((n) => present(env, n) === null)) return [];' ''
+plant vapid_missing_not_named "$C" 'if (v === null) problems.push({ name, kind: "missing" });' 'if (v === null) continue;'
+plant vapid_spaces_allowed "$C" 'else if (/\s/.test(v)) problems.push({ name, kind: "has_spaces" });' 'else if (false) problems.push({ name, kind: "has_spaces" });'
+plant vapid_key_shape_unchecked "$C" '&& !PUSH_KEY_SHAPE.test(v)) problems.push' '&& false) problems.push'
+plant vapid_key_shape_loose "$C" 'const PUSH_KEY_SHAPE = /^[A-Za-z0-9_-]{20,200}$/;' 'const PUSH_KEY_SHAPE = /^.{20,200}$/;'
+plant vapid_key_min_length "$C" 'const PUSH_KEY_SHAPE = /^[A-Za-z0-9_-]{20,200}$/;' 'const PUSH_KEY_SHAPE = /^[A-Za-z0-9_-]{1,200}$/;'
+plant vapid_subject_unchecked "$C" 'else if (name === VAPID_SUBJECT && !/' 'else if (false && !/'
+plant vapid_subject_http_allowed "$C" '!/^https:\/\/[^\s]+$/.test(v)) problems.push' '!/^https?:\/\/[^\s]+$/.test(v)) problems.push'
+plant vapid_private_same_as_public_allowed "$C" '    [VAPID_PRIVATE, VAPID_PUBLIC],
+' ''
+plant cron_not_checked "$C" 'add(checkCronSecret(env));' ''
+plant cron_length_unchecked "$C" 'checkText(env, CRON_SECRET, SECRET_MIN_LENGTH);' 'checkText(env, CRON_SECRET, 1);'
+plant cron_required "$C" 'return present(env, CRON_SECRET) === null ? null : checkText(env, CRON_SECRET, SECRET_MIN_LENGTH);' 'return checkText(env, CRON_SECRET, SECRET_MIN_LENGTH);'
+plant cron_same_as_ingestion_allowed "$C" '    [CRON_SECRET, INGESTION_SECRET],
+' ''
+plant cron_same_as_encryption_allowed "$C" '    [CRON_SECRET, ENCRYPTION_SECRET],
+' ''
+plant sw_not_in_matcher "$PX" '|sw\\.js$' ''
+plant sw_matcher_no_end_anchor "$PX" '|sw\\.js$' '|sw\\.js'
+plant sw_matcher_any_folder "$PX" '|sw\\.js$' '|.*sw\\.js$'
 
 echo "PLANTED: $n, PROBLEMS (not caught or pattern not found): $bad"
 exit $([ $bad -eq 0 ] && echo 0 || echo 1)

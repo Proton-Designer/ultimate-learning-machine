@@ -14,7 +14,9 @@ vi.mock("next/navigation", () => ({ notFound: () => notFound(), redirect: (to: s
 vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({ getDueSummary: () => getDueSummary() }));
 const getApiKeyStatuses = vi.fn();
 const getReviewSettings = vi.fn();
+const getNotificationState = vi.fn();
 vi.mock("@/app/(app)/settings/api-key-actions", () => ({ getApiKeyStatuses: () => getApiKeyStatuses(), saveApiKey: vi.fn(), removeApiKey: vi.fn(), testStoredKey: vi.fn() }));
+vi.mock("@/app/(app)/settings/notification-actions", () => ({ getNotificationState: () => getNotificationState(), savePushSubscription: vi.fn(), removePushSubscription: vi.fn() }));
 vi.mock("@/app/(app)/settings/review-settings-actions", () => ({ getReviewSettings: () => getReviewSettings(), saveReviewSettings: vi.fn() }));
 const getCalibration = vi.fn();
 vi.mock("@/lib/self-mastery/get-calibration", () => ({ getCalibration: () => getCalibration() }));
@@ -26,11 +28,12 @@ const BOOK = "0b1e8f6e-0000-4000-8000-000000000000";
 const summary = { dueCount: 3, newCount: 0, sessionDueCount: 3, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 2, hasBooks: true };
 
 beforeEach(() => {
-  for (const m of [requirePageUser, getDueSummary, notFound, redirect, getApiKeyStatuses, getReviewSettings, getCalibration]) m.mockClear();
+  for (const m of [requirePageUser, getDueSummary, notFound, redirect, getApiKeyStatuses, getReviewSettings, getNotificationState, getCalibration]) m.mockClear();
   getCalibration.mockResolvedValue({ status: "insufficient_data", sampleSize: 2, minimumRequired: 20 });
   requirePageUser.mockResolvedValue({ id: "u1", email: "reader@example.com" });
   getApiKeyStatuses.mockResolvedValue([]);
   getReviewSettings.mockResolvedValue({ dailyNewLimit: 5, sessionTargetMinutes: 8 });
+  getNotificationState.mockResolvedValue({ configured: false, publicKey: null, deviceCount: 0 });
 });
 
 describe("every private page checks the session first and acts on the result", () => {
@@ -49,6 +52,7 @@ describe("every private page checks the session first and acts on the result", (
     expect(getDueSummary).not.toHaveBeenCalled();
     expect(getApiKeyStatuses).not.toHaveBeenCalled();
     expect(getReviewSettings).not.toHaveBeenCalled();
+    expect(getNotificationState).not.toHaveBeenCalled();
   });
 });
 
@@ -125,6 +129,8 @@ describe("pages", () => {
     expect(screen.getByText("reader@example.com")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Review" })).toBeInTheDocument();
     expect((screen.getByLabelText("New cards per day") as HTMLInputElement).value).toBe("12");
+    expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument();
+    expect(screen.getByTestId("notifications-not-set-up")).toHaveTextContent("aren't set up"); // the default state in this test: no push keys
     expect(screen.getByRole("heading", { name: "AI keys" })).toBeInTheDocument();
     expect(screen.getByText(/connected · ····9876/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/lifeos|life os|self-mastery/i);
