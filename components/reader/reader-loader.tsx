@@ -56,7 +56,7 @@ function ReaderLoaderForBook(props: ReaderLoaderProps) {
     const set = (p: Phase) => {
       if (!cancelled) setPhase(p);
     };
-    (async () => {
+    void (async () => {
       if (status === "ready") {
         const r = await loadReaderDoc({ bookId, version: docVersion, docUrl, cache: indexedDbDocCache() });
         set(r.ok ? { kind: "ready", doc: r.doc } : { kind: "failed", message: r.message });
