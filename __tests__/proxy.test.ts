@@ -74,13 +74,23 @@ describe("signed out", () => {
     },
   );
 
-  it.each(["/api/mcp", "/api/mcp/", "/api/mcp/oauth/token/x", "/api/mcp/oauth/authorize/x", "/api/mcp/oauth/revoke", "/.well-known/oauth-authorization-server/x", "/.well-known/anything", "/api/mcp/OAUTH/token"])(
+  it.each(["/api/mcp", "/api/mcp/", "/api/mcp/oauth/token/x", "/api/mcp/oauth/authorize/x", "/api/mcp/oauth/revoke", "/api/mcp/OAUTH/token"])(
     "keeps %s, near the connector's open paths, private: 401 with no session",
     async (path) => {
       signedOut();
       const res = await proxy(req(path));
       expect(res.status).toBe(401);
       expect(await res.json()).toEqual({ error: "unauthorized" });
+    },
+  );
+
+  it.each(["/.well-known/oauth-authorization-server/x", "/.well-known/anything", "/.well-known/oauth-authorization-server/"])(
+    "keeps the page-like path %s private: sent to sign in when there is no session",
+    async (path) => {
+      signedOut();
+      const res = await proxy(req(path));
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toContain("/login");
     },
   );
 
