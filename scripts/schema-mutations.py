@@ -21,13 +21,13 @@ M = {
  'refresh_grant_touches_missing_table': ("  insert into public.mcp_oauth_refresh_tokens (token_hash, access_token_id, client_id, user_id)\n  values (p_new_refresh_token_hash", "  update public.mcp_scheduled_actions s set token_id = v_new_id where s.token_id = v_old.id;\n  insert into public.mcp_oauth_refresh_tokens (token_hash, access_token_id, client_id, user_id)\n  values (p_new_refresh_token_hash"),
  'refresh_grant_keeps_old_token_live': ("  update public.mcp_access_tokens set revoked_at = pg_catalog.now() where id = v_old.id;\n", ""),
  'pending_deletions_cascade_back': ("-- 6. Foreign keys (all carry user_id; SET NULL limited to its own column) -----\n", "-- 6. Foreign keys (all carry user_id; SET NULL limited to its own column) -----\nALTER TABLE ONLY public.pending_storage_deletions ADD CONSTRAINT pending_storage_deletions_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;\n"),
- 'purge_lists_file_twice': ("      and not exists (select 1 from public.pending_storage_deletions d where d.storage_path = b.file_path and d.user_id = p_user_id);", ";"),
- 'purge_dedupe_ignores_user': ("d.storage_path = b.file_path and d.user_id = p_user_id);", "d.storage_path = b.file_path);"),
+ 'purge_lists_file_twice': ("    where not exists (select 1 from public.pending_storage_deletions d where d.storage_path = f.path and d.user_id = p_user_id);", ";"),
+ 'purge_dedupe_ignores_user': ("d.storage_path = f.path and d.user_id = p_user_id);", "d.storage_path = f.path);"),
  'books_path_other_folder_allowed': ("starts_with(file_path, (user_id)::text || '/') AND ", ""),
  'books_path_dotdot_allowed': (" AND (POSITION(('..'::text) IN (file_path)) = 0)", ""),
  'pending_path_other_folder_allowed': ("starts_with(storage_path, (user_id)::text || '/') AND ", ""),
  'pending_path_dotdot_allowed': (" AND (POSITION(('..'::text) IN (storage_path)) = 0)", ""),
- 'purge_no_distinct': ("    select distinct b.file_path, p_user_id", "    select b.file_path, p_user_id"),
+ 'purge_no_distinct': [("    select distinct f.path, p_user_id", "    select f.path, p_user_id"), ("          union\n          select unnest", "          union all\n          select unnest")],
  # --- names starting pre_ run on a database that already has a new Supabase project's objects (test-schema.sh phase B),
  # rb_ run the part-way failure check (phase C), pub_ the public-bucket refusal (phase D); all others run on an empty database (phase A)
  'grant_list_typo': ("'start_session', 'submit_review'", "'start_sesion', 'submit_review'"),
@@ -76,6 +76,10 @@ M = {
  'purge_granted_to_signed_in': ("'get_session_queue', 'mark_feedback_note_seen', 'match_source_chunks',\n    'reader_save_position',", "'get_session_queue', 'mark_feedback_note_seen', 'match_source_chunks', 'purge_user_data',\n    'reader_save_position',"),
  'search_shows_hidden_books': ("    and b.deleted_at is null   -- a hidden (deleted) book is not searchable: this function is SECURITY DEFINER, so the row rule on books does not apply here\n", ""),
  'purge_own_id_wall_removed': ("  if auth.uid() is not null and auth.uid() <> p_user_id then\n    raise exception 'purge_user_data: caller may only purge their own account';\n  end if;\n", ""),
+ # the file paths the server passes in are no longer checked (any path, another person's too, would be queued under this account)
+ 'purge_path_check_removed': ("  foreach v_path in array coalesce(p_paths, '{}') loop\n    if v_path is null or length(v_path) > 1024 or not starts_with(v_path, p_user_id::text || '/') or position('..' in v_path) > 0 then\n      raise exception 'purge_user_data: a file path is not inside the account''s own folder';\n    end if;\n  end loop;\n", ""),
+ # the file paths the server passes in are ignored (only the books' own paths are queued): files found in the folder would be left behind
+ 'purge_paths_ignored': ("          select unnest(coalesce(p_paths, '{}'))) f", "          select b2.file_path from public.books b2 where false) f"),
  'purge_skips_verdicts': ("  alter table public.lesson_verdicts disable trigger lesson_verdicts_no_update;\n", ""),
  'reviews_not_append_only': ("CREATE TRIGGER reviews_no_update BEFORE UPDATE ON public.reviews FOR EACH ROW EXECUTE FUNCTION public.reject_review_mutation();", "-- (trigger removed)"),
  'storage_policy_any_folder': ("using (bucket_id = 'books' and (storage.foldername(name))[1] = (select auth.uid())::text)$p$],\n    ['books_own_folder_insert'", "using (bucket_id = 'books')$p$],\n    ['books_own_folder_insert'"),
