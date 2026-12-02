@@ -64,6 +64,36 @@ describe("signed out", () => {
     expect(res.status).not.toBe(200);
   });
 
+  it.each(["/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/api/mcp/oauth/register", "/api/mcp/oauth/token", "/api/mcp/oauth/authorize"])(
+    "lets the connector sign-in path %s through with no session (each handler is its own wall)",
+    async (path) => {
+      signedOut();
+      const res = await proxy(req(path));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("location")).toBeNull();
+    },
+  );
+
+  it.each(["/api/mcp", "/api/mcp/", "/api/mcp/oauth/token/x", "/api/mcp/oauth/authorize/x", "/api/mcp/oauth/revoke", "/api/mcp/OAUTH/token"])(
+    "keeps %s, near the connector's open paths, private: 401 with no session",
+    async (path) => {
+      signedOut();
+      const res = await proxy(req(path));
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: "unauthorized" });
+    },
+  );
+
+  it.each(["/.well-known/oauth-authorization-server/x", "/.well-known/anything", "/.well-known/oauth-authorization-server/"])(
+    "keeps the page-like path %s private: sent to sign in when there is no session",
+    async (path) => {
+      signedOut();
+      const res = await proxy(req(path));
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toContain("/login");
+    },
+  );
+
   it("treats a lookalike of a public path as private", async () => {
     const res = await proxy(req("/login/"));
     expect(res.status).toBe(307);

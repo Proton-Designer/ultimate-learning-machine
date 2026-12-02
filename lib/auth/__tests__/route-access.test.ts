@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { classifyPath, isApiPath, isSignedOutOnly } from "../route-access";
 
+const OAUTH = [
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+  "/api/mcp/oauth/register",
+  "/api/mcp/oauth/token",
+  "/api/mcp/oauth/authorize",
+];
+
 describe("classifyPath: private unless listed", () => {
-  it.each(["/", "/login", "/signup", "/forgot-password", "/auth/confirm", "/api/self-mastery/ingestion/step", "/api/health"])("%s is public", (p) => {
+  it.each(["/", "/login", "/signup", "/forgot-password", "/auth/confirm", "/api/self-mastery/ingestion/step", "/api/health", ...OAUTH])("%s is public", (p) => {
     expect(classifyPath(p)).toBe("public");
   });
 
@@ -19,6 +27,23 @@ describe("classifyPath: private unless listed", () => {
     "/api/health/details",
     "/api/healthz",
     "/API/self-mastery/ingestion/step",
+    // the connector's sign-in paths are exact: the entry address and everything near them stay private
+    "/api/mcp",
+    "/api/mcp/",
+    "/api/mcp/oauth",
+    "/api/mcp/oauth/",
+    "/api/mcp/oauth/token/",
+    "/api/mcp/oauth/token/x",
+    "/api/mcp/oauth/authorize/x",
+    "/api/mcp/oauth/Register",
+    "/api/mcp/oauth/revoke",
+    "/.well-known",
+    "/.well-known/",
+    "/.well-known/oauth-authorization-server/",
+    "/.well-known/oauth-authorization-server/x",
+    "/.well-known/oauth-protected-resource.json",
+    "/.well-known/openid-configuration",
+    "/.well-known/anything",
     "/books/123",
   ])("%s is private", (p) => {
     expect(classifyPath(p)).toBe("private");
