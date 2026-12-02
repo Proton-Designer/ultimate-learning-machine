@@ -154,3 +154,50 @@ describe("ReaderLoader", () => {
     expect(updateSettings).toHaveBeenCalledWith({ wpm: 275 });
   });
 });
+
+describe("ReaderLoader: late answers never show under another book", () => {
+  const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const docOf = (title: string) => ({ ...SAMPLE_DOC, title });
+  beforeEach(() => {
+    prepare.mockReset();
+    loadDoc.mockReset();
+    resetBodyPinForTests();
+    localStorage.clear();
+    window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+  });
+
+  it("book A's document arriving after book B was opened is dropped", async () => {
+    let resolveA: (v: unknown) => void = () => {};
+    loadDoc.mockImplementation((a: { bookId: string }) => (a.bookId === A ? new Promise((r) => (resolveA = r)) : Promise.resolve({ ok: true, doc: docOf("Book B text"), fromCache: false })));
+    const { rerender } = render(<ReaderLoader {...base} bookId={A} title="Book A" />);
+    rerender(<ReaderLoader {...base} bookId={B} title="Book B" />);
+    await waitFor(() => expect(screen.getByTestId("reader-root")).toBeInTheDocument());
+    await act(async () => resolveA({ ok: true, doc: docOf("Book A text"), fromCache: false })); // A answers late
+    expect(screen.getByTestId("reader-root")).toBeInTheDocument();
+    expect(document.body.textContent).toContain("Book B");
+    expect(document.body.textContent).not.toContain("Book A");
+  });
+
+  it("while book B is still opening, book A's finished page is not shown under it", async () => {
+    loadDoc.mockImplementation((a: { bookId: string }) => (a.bookId === A ? Promise.resolve({ ok: true, doc: docOf("Book A text"), fromCache: false }) : new Promise(() => {})));
+    const { rerender } = render(<ReaderLoader {...base} bookId={A} title="Book A" />);
+    await waitFor(() => expect(screen.getByTestId("reader-root")).toBeInTheDocument());
+    rerender(<ReaderLoader {...base} bookId={B} title="Book B" />);
+    expect(screen.queryByTestId("reader-root")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Opening");
+    expect(document.body.textContent).not.toContain("Book A");
+  });
+
+  it("a book still being prepared: its late 'ready' does not refresh the page for the next book", async () => {
+    let finishA: (v: unknown) => void = () => {};
+    prepare.mockImplementation((id: string) => (id === A ? new Promise((r) => (finishA = r)) : Promise.resolve({ ok: false, message: "B failed" })));
+    const { rerender } = render(<ReaderLoader {...base} bookId={A} status="none" docUrl={null} title="Book A" />);
+    rerender(<ReaderLoader {...base} bookId={B} status="none" docUrl={null} title="Book B" />);
+    await screen.findByText("B failed");
+    refresh.mockClear();
+    await act(async () => finishA({ ok: true, preview: {} }));
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("B failed");
+  });
+});

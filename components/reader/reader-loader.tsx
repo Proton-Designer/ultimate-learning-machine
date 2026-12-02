@@ -40,6 +40,12 @@ type Phase = { kind: "loading" } | { kind: "preparing" } | { kind: "failed"; mes
  * been opened in the reader ("Preparing for reading…"), and wires the reader's position and settings to the server.
  */
 export function ReaderLoader(props: ReaderLoaderProps) {
+  // One loader per book: going from one book to another starts from nothing, so the first book's document, bookmark timers and
+  // pending answers can never show up under the second book.
+  return <ReaderLoaderForBook key={props.bookId} {...props} />;
+}
+
+function ReaderLoaderForBook(props: ReaderLoaderProps) {
   const { bookId, status, docUrl, docVersion } = props;
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>(status === "ready" ? { kind: "loading" } : status === "failed" ? { kind: "failed", message: "This book couldn't be prepared for reading." } : { kind: "preparing" });

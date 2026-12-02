@@ -146,4 +146,42 @@ describe("SelfMasteryLibrary", () => {
       }
     });
   });
+
+  describe("reading", () => {
+    it("'Import to read' is beside 'Add a book' on a full library and in the empty one (twice: header and empty state)", async () => {
+      getDueSummary.mockResolvedValue(summary);
+      getLibrary.mockResolvedValue([book({})]);
+      const full = render(await SelfMasteryLibrary());
+      expect(screen.getAllByTestId("import-to-read-trigger")).toHaveLength(1);
+      full.unmount();
+      getLibrary.mockResolvedValue([]);
+      render(await SelfMasteryLibrary());
+      expect(screen.getAllByTestId("import-to-read-trigger")).toHaveLength(2);
+    });
+
+    it("'Import to read' stays when processing is not running: reading needs no processing service", async () => {
+      ingestionAvailable.mockResolvedValue(false);
+      getDueSummary.mockResolvedValue(summary);
+      getLibrary.mockResolvedValue([book({})]);
+      render(await SelfMasteryLibrary());
+      expect(screen.queryByTestId("add-book-trigger")).toBeNull();
+      expect(screen.getAllByTestId("import-to-read-trigger")).toHaveLength(1);
+    });
+
+    it("a book that can be read has a Read link to /read/<id>; one that has been started says Continue with its percentage; one that cannot be read has none", async () => {
+      getDueSummary.mockResolvedValue(summary);
+      getLibrary.mockResolvedValue([
+        book({ id: "22222222-2222-4222-8222-222222222222", title: "Fresh", canRead: true, readProgress: null }),
+        book({ id: "33333333-3333-4333-8333-333333333333", title: "Started", canRead: true, readProgress: { pct: 42 } as never }),
+        book({ id: "44444444-4444-4444-8444-444444444444", title: "Not readable", canRead: false }),
+      ]);
+      render(await SelfMasteryLibrary());
+      const links = screen.getAllByTestId("read-book");
+      expect(links).toHaveLength(2);
+      expect(links[0]).toHaveAttribute("href", "/read/22222222-2222-4222-8222-222222222222");
+      expect(links[0]).toHaveTextContent("Read");
+      expect(links[1]).toHaveAttribute("href", "/read/33333333-3333-4333-8333-333333333333");
+      expect(links[1]).toHaveTextContent("Continue · 42%");
+    });
+  });
 });
