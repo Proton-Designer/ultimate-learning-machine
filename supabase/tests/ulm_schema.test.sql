@@ -1028,10 +1028,10 @@ begin
   perform ulm_test.expect_err($q$select public.purge_user_data('aaaaaaaa-0000-0000-0000-00000000000a', array['aaaaaaaa-0000-0000-0000-00000000000a/' || repeat('x', 1100)])$q$, '%not inside the account%');
   if (select count(*) from public.pending_storage_deletions where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> before then raise exception 'a refused purge changed the clean-up list'; end if;
   if exists (select 1 from public.pending_storage_deletions where storage_path like '%/stolen.pdf' or storage_path like '%/new.pdf') then raise exception 'a path of a refused purge was queued'; end if;
-  if not exists (select 1 from auth.users where id = 'aaaaaaaa-0000-0000-0000-00000000000a') then raise exception 'a refused purge removed the account'; end if;
   if not exists (select 1 from public.books where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') then raise exception 'a refused purge removed the data'; end if;
 end $$;
 commit;
+do $$ begin if not exists (select 1 from auth.users where id = 'aaaaaaaa-0000-0000-0000-00000000000a') then raise exception 'a refused purge removed the account'; end if; end $$;
 -- the server key purges A (no caller on the request), with the files it found in A's folder (one is already known from a book, one is new)
 begin;
 set local role service_role;
