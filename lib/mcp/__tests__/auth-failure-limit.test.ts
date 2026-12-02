@@ -59,11 +59,15 @@ describe("noteAuthFailure", () => {
     expect(other.limited).toBe(false);
   });
 
-  it("fails OPEN (plain 401 stays a 401) when the RPC errors or there is no IP -- this limit must never lock out on its own breakage", async () => {
+  it("fails OPEN (plain 401 stays a 401) when the RPC errors -- this limit must never lock out on its own breakage", async () => {
     expect(await noteAuthFailure(rpcClient({ data: null, error: { message: "boom" } }).client, request("203.0.113.9"))).toEqual({ limited: false });
+  });
+
+  it("a request with NO address is counted under ONE shared 'unknown address' bucket, not skipped (point 11)", async () => {
     const noIp = rpcClient({ data: { over_limit: true, retry_after_seconds: 5 }, error: null });
-    expect(await noteAuthFailure(noIp.client, request(null))).toEqual({ limited: false });
-    expect(noIp.rpc).not.toHaveBeenCalled();
+    expect(await noteAuthFailure(noIp.client, request(null))).toEqual({ limited: true, retryAfterSeconds: 5 });
+    const [, args] = noIp.rpc.mock.calls[0];
+    expect(args.p_key).toBe(`authfail:${hashRegistrationIp("unknown")}`);
   });
 });
 

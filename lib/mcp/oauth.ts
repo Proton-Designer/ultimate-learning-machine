@@ -92,6 +92,16 @@ export function hashRegistrationIp(ip: string | null): string | null {
   return createHmac("sha256", `ulm-mcp-registration-ip:${secret}`).update(ip, "utf8").digest("hex");
 }
 
+/**
+ * The hash both address limits (registration per hour, failed tries per minute) are counted under. A request with no address at all
+ * (no x-forwarded-for and no x-real-ip) is counted under ONE shared "unknown address" bucket, so a missing address is never a way
+ * around a limit. Only a missing app secret gives null (the connector is off then).
+ */
+export const UNKNOWN_ADDRESS = "unknown";
+export function requestIpHash(headers: Headers): string | null {
+  return hashRegistrationIp(clientIpFromHeaders(headers) ?? UNKNOWN_ADDRESS);
+}
+
 function randomToken(prefix: string): string {
   return prefix + randomBytes(32).toString("base64url");
 }
@@ -143,6 +153,9 @@ export const MAX_REDIRECT_URI_LENGTH = 2048;
 
 export function isValidRedirectUri(uri: string): boolean {
   if (uri.length > MAX_REDIRECT_URI_LENGTH) return false;
+  // The text itself must say "https://" or "http://" and then a host: a browser reads "https:///cb" or a backslash as something else
+  // than the text says, so the parsed address alone is not enough.
+  if (!/^https?:\/\/[^/\\?#\s]/i.test(uri) || /[\u0000-\u001f\u007f\\]/.test(uri)) return false;
   let parsed: URL;
   try {
     parsed = new URL(uri);

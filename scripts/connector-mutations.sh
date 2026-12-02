@@ -17,6 +17,8 @@ run_tests() {
 
 plant() { # name file old new
   local name="$1" file="$2" old="$3" new="$4"
+  # ONLY="a,b" runs just those plants (a re-run after fixing a plant's text); the clean run still goes first
+  if [ -n "${ONLY:-}" ] && [[ ",$ONLY," != *",$name,"* ]]; then return; fi
   n=$((n + 1))
   cp "$file" "$ORIG"
   if ! python3 - "$file" "$old" "$new" <<'PY'
@@ -77,11 +79,34 @@ fi
 plant redirect_prefix_at_authorize "$RA" 'if (!client.redirect_uris.includes(redirectUriParam)) {' 'if (!client.redirect_uris.some((u) => redirectUriParam.startsWith(u))) {'
 plant redirect_prefix_at_token "$O" 'if (row.redirect_uri !== params.redirectUri) {' 'if (!params.redirectUri.startsWith(row.redirect_uri)) {'
 plant redirect_check_removed_at_token "$O" 'if (row.redirect_uri !== params.redirectUri) {' 'if (false) {'
-plant redirect_any_scheme "$O" '    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]" || parsed.hostname === "::1";
+plant redirect_any_scheme "$O" '  if (!/^https?:\/\/[^/\\?#\s]/i.test(uri) || /[\u0000-\u001f\u007f\\]/.test(uri)) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return false;
   }
-  return false;' '    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]" || parsed.hostname === "::1";
+  // an address with a login in it or a fragment is never a callback address (RFC 6749 3.1.2: no fragment)
+  if (parsed.username || parsed.password || parsed.hash || uri.includes("#")) return false;
+  if (parsed.protocol === "https:") return true;
+  if (parsed.protocol === "http:") {
+    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]" || parsed.hostname === "::1";
   }
-  return true;'
+  return false;
+}' '  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return false;
+  }
+  // an address with a login in it or a fragment is never a callback address (RFC 6749 3.1.2: no fragment)
+  if (parsed.username || parsed.password || parsed.hash || uri.includes("#")) return false;
+  if (parsed.protocol === "https:") return true;
+  if (parsed.protocol === "http:") {
+    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]" || parsed.hostname === "::1";
+  }
+  return true;
+}'
 plant redirect_http_any_host "$O" '    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "[::1]" || parsed.hostname === "::1";' '    return true;'
 plant redirect_more_than_ten "$O" 'if (redirectUris.length > 10) {' 'if (false) {'
 # ---- 2. PKCE -------------------------------------------------------------------------------------------------------------------
@@ -137,7 +162,7 @@ plant failures_not_counted_at_token "$RT" '  if (error === "invalid_grant" || er
 plant failure_limit_huge "$AF" 'export const AUTH_FAILURE_LIMIT = 30;' 'export const AUTH_FAILURE_LIMIT = 30000;'
 plant registration_not_limited "$O" 'if ((recent ?? []).length >= MAX_REGISTRATIONS_PER_IP_PER_HOUR) {' 'if (false) {'
 plant registration_off_by_one "$O" 'if ((recent ?? []).length >= MAX_REGISTRATIONS_PER_IP_PER_HOUR) {' 'if ((recent ?? []).length > MAX_REGISTRATIONS_PER_IP_PER_HOUR) {'
-plant registration_address_not_hashed_in_route "$RR" 'ipHash: hashRegistrationIp(clientIpFromHeaders(request.headers)),' 'ipHash: null,'
+plant registration_address_not_hashed_in_route "$RR" 'ipHash: requestIpHash(request.headers),' 'ipHash: null,'
 # ---- 8b. open redirect, refresh client, no-store, body limits, consent honesty (lead points 1-5) ------------------------------
 plant open_redirect_scope_error "$RA" 'return { stage: "client_error", message: "The app asked for a permission ULM does not have." };' 'return { stage: "ok_redirect" } as never;'
 plant refresh_client_not_compared "$RT" '    if (!found || !timingSafeEqualStrings(found.clientId, refreshClientId)) return' '    if (!found) return'
@@ -147,7 +172,7 @@ plant token_answer_cached "$RT" '    }, { headers: NO_STORE });' '    });'
 plant token_error_cached "$RT" 'return NextResponse.json({ error, error_description: description }, { status, headers: NO_STORE });' 'return NextResponse.json({ error, error_description: description }, { status });'
 plant authorize_page_cached "$RA" 'headers: { "content-type": "text/html; charset=utf-8", ...NO_STORE }' 'headers: { "content-type": "text/html; charset=utf-8" }'
 plant authorize_redirect_cached "$RA" '  for (const [k, v] of Object.entries(NO_STORE)) response.headers.set(k, v);' ''
-plant register_answer_cached "$RR" 'return NextResponse.json(result.client, { status: 201, headers: NO_STORE });' 'return NextResponse.json(result.client, { status: 201 });'
+plant register_answer_cached "$RR" 'return NextResponse.json(result.client, { status: 201 , headers: NO_STORE });' 'return NextResponse.json(result.client, { status: 201 });'
 plant token_body_unlimited "$RT" 'const text = await readLimitedText(request, BODY_LIMIT_TOKEN);' 'const text = await request.text();'
 plant register_body_unlimited "$RR" 'const text = await readLimitedText(request, BODY_LIMIT_REGISTER);' 'const text: string | null = await request.text();'
 plant authorize_body_unlimited "$RA" 'const text = await readLimitedText(request, BODY_LIMIT_AUTHORIZE);' 'const text: string | null = await request.text();'
@@ -159,7 +184,15 @@ plant redirect_length_unlimited "$O" '  if (uri.length > MAX_REDIRECT_URI_LENGTH
 plant consent_no_account "$AP" '<strong>${escapeHtml(params.accountEmail ?? "your account")}</strong>' '<strong>your account</strong>'
 plant consent_scope_words_hidden "$AP" '${escapeHtml(SCOPE_PLAIN_WORDS[sc] ?? "An unknown permission")}' ''
 plant consent_no_viewport "$AP" '<meta name="viewport" content="width=device-width, initial-scale=1">' ''
-plant registration_unknown_address_unlimited "$RR" 'clientIpFromHeaders(request.headers) ?? "unknown"' 'clientIpFromHeaders(request.headers)'
+plant registration_unknown_address_unlimited "$O" 'return hashRegistrationIp(clientIpFromHeaders(headers) ?? UNKNOWN_ADDRESS);' 'return hashRegistrationIp(clientIpFromHeaders(headers));'
+plant register_ignores_shared_helper "$RR" 'ipHash: requestIpHash(request.headers),' 'ipHash: hashRegistrationIp(clientIpFromHeaders(request.headers)),'
+plant failed_tries_ignores_shared_helper "$AF" 'const ipHash = requestIpHash(request.headers);' 'const ipHash = hashRegistrationIp(clientIpFromHeaders(request.headers));'
+plant authorize_url_unlimited "$RA" '  if (request.url.length > MAX_AUTHORIZE_URL_LENGTH) return' '  if (false) return'
+plant redirect_empty_host_allowed "$O" "  if (!/^https?:\\/\\/[^/\\\\?#\\s]/i.test(uri) || /[\\u0000-\\u001f\\u007f\\\\]/.test(uri)) return false;" ''
+plant consent_site_not_first "$AP" '<div class="client-name"><strong>${escapeHtml(redirectHost)}</strong></div>' '<div class="client-name">${escapeHtml(params.clientName ?? "Unnamed app")}</div>'
+plant consent_not_checked_line "$AP" '<div class="client-detail">ULM has not checked this app.</div>' ''
+plant consent_calls_itself_missing "$AP" 'The app calls itself' 'The app is'
+plant token_refresh_scope_from_request "$RT" 'scope: grant.scopes.join(" ")' 'scope: String(form.get("scope") ?? grant.scopes.join(" "))'
 
 # ---- 9. nothing secret in logs ---------------------------------------------------------------------------------------------------
 plant log_new_access_token "$O" '  const newAccessToken = generateRawToken();' '  const newAccessToken = generateRawToken();
@@ -168,8 +201,8 @@ plant log_code "$O" '  const rawCode = randomToken(CODE_PREFIX);' '  const rawCo
   console.info(rawCode);'
 plant log_refresh_token "$O" '  const rawRefreshToken = randomToken(REFRESH_PREFIX);' '  const rawRefreshToken = randomToken(REFRESH_PREFIX);
   console.warn(rawRefreshToken);'
-plant log_caller_address "$AF" '  const ipHash = hashRegistrationIp(clientIpFromHeaders(request.headers));' '  const ipHash = hashRegistrationIp(clientIpFromHeaders(request.headers));
-  console.log(clientIpFromHeaders(request.headers));'
+plant log_caller_address "$AF" '  const ipHash = requestIpHash(request.headers);' '  const ipHash = requestIpHash(request.headers);
+  console.log(request.headers.get("x-forwarded-for"));'
 # ---- 10. off unless switched on, with a fixed public address -------------------------------------------------------------------
 plant switch_not_required "$EN" '  if ((env.ULM_CONNECTOR_ENABLED ?? "").trim() !== "true") return false;' ''
 plant switch_any_value "$EN" '.trim() !== "true") return false;' '.trim() === "") return false;'
