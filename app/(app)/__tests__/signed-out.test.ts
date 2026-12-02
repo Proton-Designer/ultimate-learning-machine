@@ -97,6 +97,12 @@ function argsFor(name: string): unknown[] {
     }
     case "saveReviewSettings":
       return [{}];
+    case "deleteMyAccount": {
+      const form = new FormData();
+      form.set("password", "pw-12345678");
+      form.set("confirmation", "DELETE MY ACCOUNT");
+      return [{}, form];
+    }
     case "updatePassword": {
       const form = new FormData();
       form.set("password", "longenoughpassword");
@@ -135,6 +141,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/library/search-actions.ts": () => import("@/app/(app)/library/search-actions"),
       "app/(app)/settings/api-key-actions.ts": () => import("@/app/(app)/settings/api-key-actions"),
       "app/(app)/settings/review-settings-actions.ts": () => import("@/app/(app)/settings/review-settings-actions"),
+      "app/(app)/settings/account-actions.ts": () => import("@/app/(app)/settings/account-actions"),
     };
 
     // A new "use server" file must be added to this test, so it cannot ship without being checked here.
