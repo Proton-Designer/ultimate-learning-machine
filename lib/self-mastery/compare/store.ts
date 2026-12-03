@@ -13,9 +13,9 @@ const PAGE = 1000;
 export type Comparisons = { available: false } | { available: true; byAnchor: Map<string, Comparison> };
 
 export async function loadComparisons(client: TypedClient, userId: string): Promise<Comparisons> {
-  const heads: { anchor_id: string; stance: string | null; compared_at: string | null }[] = [];
+  const heads: { anchor_id: string; stance: string | null; lesson_count: number | null; compared_at: string | null }[] = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await client.from("concept_comparisons").select("anchor_id, stance, compared_at").eq("user_id", userId).not("compared_at", "is", null).order("anchor_id").range(from, from + PAGE - 1);
+    const { data, error } = await client.from("concept_comparisons").select("anchor_id, stance, lesson_count, compared_at").eq("user_id", userId).not("compared_at", "is", null).order("anchor_id").range(from, from + PAGE - 1);
     if (isTableMissing(error)) return { available: false };
     if (error) throw error;
     heads.push(...(data ?? []));
@@ -31,7 +31,7 @@ export async function loadComparisons(client: TypedClient, userId: string): Prom
   const byAnchor = new Map<string, Comparison>();
   for (const h of heads) {
     const mine = reasons.get(h.anchor_id);
-    if (mine && h.compared_at && isStance(h.stance)) byAnchor.set(h.anchor_id, { stance: h.stance, comparedAt: h.compared_at, reasons: mine });
+    if (mine && h.compared_at && h.lesson_count && isStance(h.stance)) byAnchor.set(h.anchor_id, { stance: h.stance, comparedAt: h.compared_at, lessons: h.lesson_count, reasons: mine });
   }
   return { available: true, byAnchor };
 }

@@ -6,8 +6,10 @@
 --
 -- TABLES: book_prerequisites holds one row per person and book: when the links were found, which ideas were sent, how many links were left out because they
 -- would have made a circle, and the claim of a request now being made. lesson_prerequisites holds one row per link: lesson_id builds on needs_id.
--- concept_comparisons holds one row per compared idea, filed under one of its lessons (anchor_id, the smallest id): agree, partly or clash, and the claim.
--- comparison_reasons holds one short reason per lesson that was compared; a comparison is shown only while these are exactly the lessons of the idea.
+-- concept_comparisons holds one row per compared idea, filed under one of its lessons (anchor_id, the smallest id): agree, partly or clash, how many lessons
+-- were compared, and the claim. comparison_reasons holds one short reason per lesson that was compared. A comparison is shown only while the idea has exactly
+-- that many lessons and every one of them has its reason: a deleted lesson takes its reason with it, so without the number an old answer about three
+-- lessons would pass for one about the two that are left.
 --
 -- HOW IT IS SAVED: public.claim_prerequisites / claim_comparison mark that a request is being made, so two presses or two tabs send one request; a claim
 -- older than 2 minutes counts as abandoned. public.save_prerequisites / save_comparison replace the whole answer in ONE transaction, only for the holder of
@@ -19,7 +21,7 @@
 -- read nor change these tables. Signed-out people have no access.
 --
 -- DELETION: everything goes with the account; a book's links go with the book; a link goes with either of its lessons; a comparison goes with the lesson it is
--- filed under, a reason with its lesson (the comparison then no longer matches the idea and is not shown). Every foreign key here cascades.
+-- filed under, a reason with its lesson (fewer reasons than lessons compared: the comparison is not shown any more). Every foreign key here cascades.
 --
 -- Safe to apply twice. Changes no other table and no earlier file.
 
@@ -55,11 +57,13 @@ create table if not exists public.concept_comparisons (
   user_id uuid not null,
   anchor_id uuid not null,
   stance text,
+  lesson_count int,
   compared_at timestamptz,
   claim uuid,
   claimed_at timestamptz,
   constraint concept_comparisons_pkey primary key (user_id, anchor_id),
   constraint concept_comparisons_stance check (stance in ('agree', 'partly', 'clash')),
+  constraint concept_comparisons_lesson_count check (lesson_count >= 2),
   constraint concept_comparisons_user_id_fkey foreign key (user_id) references auth.users (id) on delete cascade,
   constraint concept_comparisons_anchor_fkey foreign key (user_id, anchor_id) references public.lessons (user_id, id) on delete cascade
 );
@@ -84,7 +88,7 @@ alter table public.comparison_reasons enable row level security;
 revoke all on public.book_prerequisites, public.lesson_prerequisites, public.concept_comparisons, public.comparison_reasons from anon, authenticated;
 grant select, insert, delete on public.book_prerequisites, public.lesson_prerequisites, public.concept_comparisons, public.comparison_reasons to authenticated;
 grant update (found_at, lesson_ids, dropped, claim, claimed_at) on public.book_prerequisites to authenticated;
-grant update (stance, compared_at, claim, claimed_at) on public.concept_comparisons to authenticated;
+grant update (stance, lesson_count, compared_at, claim, claimed_at) on public.concept_comparisons to authenticated;
 grant select, insert, update, delete on public.book_prerequisites, public.lesson_prerequisites, public.concept_comparisons, public.comparison_reasons to service_role;
 
 do $$
@@ -228,7 +232,7 @@ begin
   delete from public.comparison_reasons where user_id = caller and anchor_id = p_anchor;
   insert into public.comparison_reasons (user_id, anchor_id, lesson_id, reason)
     select caller, p_anchor, r.lesson_id, r.reason from jsonb_to_recordset(p_rows) as r(lesson_id uuid, reason text);
-  update public.concept_comparisons set stance = p_stance, compared_at = now(), claim = null, claimed_at = null where user_id = caller and anchor_id = p_anchor;
+  update public.concept_comparisons set stance = p_stance, lesson_count = n, compared_at = now(), claim = null, claimed_at = null where user_id = caller and anchor_id = p_anchor;
   return 'saved';
 end;
 $$;

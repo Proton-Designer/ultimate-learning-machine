@@ -504,10 +504,10 @@ isOneToOne: false
  Update: { "anchor_id"?: string,"lesson_id"?: string,"reason"?: string,"user_id"?: string }
  Relationships: [ { foreignKeyName: "comparison_reasons_head_fkey"; columns: ["user_id","anchor_id"]; isOneToOne: false; referencedRelation: "concept_comparisons"; referencedColumns: ["user_id","anchor_id"] }, { foreignKeyName: "comparison_reasons_lesson_fkey"; columns: ["user_id","lesson_id"]; isOneToOne: false; referencedRelation: "lessons"; referencedColumns: ["user_id","id"] } ]
  },"concept_comparisons": {
- Row: { "anchor_id": string,"claim": string | null,"claimed_at": string | null,"compared_at": string | null,"stance": string | null,"user_id": string }
+ Row: { "anchor_id": string,"claim": string | null,"claimed_at": string | null,"compared_at": string | null,"lesson_count": number | null,"stance": string | null,"user_id": string }
  ComputedFields: never
- Insert: { "anchor_id": string,"claim"?: string | null,"claimed_at"?: string | null,"compared_at"?: string | null,"stance"?: string | null,"user_id": string }
- Update: { "anchor_id"?: string,"claim"?: string | null,"claimed_at"?: string | null,"compared_at"?: string | null,"stance"?: string | null,"user_id"?: string }
+ Insert: { "anchor_id": string,"claim"?: string | null,"claimed_at"?: string | null,"compared_at"?: string | null,"lesson_count"?: number | null,"stance"?: string | null,"user_id": string }
+ Update: { "anchor_id"?: string,"claim"?: string | null,"claimed_at"?: string | null,"compared_at"?: string | null,"lesson_count"?: number | null,"stance"?: string | null,"user_id"?: string }
  Relationships: [ { foreignKeyName: "concept_comparisons_anchor_fkey"; columns: ["user_id","anchor_id"]; isOneToOne: false; referencedRelation: "lessons"; referencedColumns: ["user_id","id"] } ]
  },"lesson_prerequisites": {
  Row: { "book_id": string,"lesson_id": string,"needs_id": string,"user_id": string }

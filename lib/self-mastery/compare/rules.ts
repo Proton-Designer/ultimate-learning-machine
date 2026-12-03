@@ -55,12 +55,14 @@ export function readComparison(content: string, sent: readonly string[]): { stan
 export interface Comparison {
   stance: Stance;
   comparedAt: string;
+  /** How many lessons were compared. A deleted lesson takes its reason with it, so the reasons alone don't say. */
+  lessons: number;
   /** Lesson id -> the reason given about its book. */
   reasons: ReadonlyMap<string, string>;
 }
 
-/** The saved comparison of exactly these lessons, or null: one made before a lesson joined or left the idea is not shown. */
+/** The saved comparison of exactly these lessons, or null: one made before a lesson joined, left or was deleted from the idea is not shown. */
 export function comparisonOf(lessonIds: readonly string[], byAnchor: ReadonlyMap<string, Comparison>): Comparison | null {
   const found = byAnchor.get(anchorOf(lessonIds));
-  return found && found.reasons.size === lessonIds.length && lessonIds.every((id) => found.reasons.has(id)) ? found : null;
+  return found && found.lessons === lessonIds.length && lessonIds.every((id) => found.reasons.has(id)) ? found : null;
 }

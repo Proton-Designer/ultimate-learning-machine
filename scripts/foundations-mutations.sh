@@ -66,6 +66,7 @@ splant() { # name file old new : database test
 MIG=supabase/migrations/20261203001000_prerequisites_and_comparisons.sql
 FIND=lib/self-mastery/foundations/find.ts
 CMP=lib/self-mastery/compare/compare.ts
+CRULES=lib/self-mastery/compare/rules.ts
 FPANEL=components/self-mastery/foundations-panel.tsx
 CPANEL=components/self-mastery/concept-compare.tsx
 
@@ -88,7 +89,10 @@ plant compare_anyones_lessons "$CMP" '    .eq("user_id", userId)
 ' ''
 plant find_pressed_offline "$FPANEL" 'disabled={!online || busy}' 'disabled={busy}'
 plant compare_button_without_key "$CPANEL" ') : hasKey ? (' ') : true ? ('
+# a deleted lesson takes its reason with it: counting the reasons would show an old verdict over three books as one over the two left
+plant old_verdict_after_delete "$CRULES" 'found.lessons === lessonIds.length' 'found.reasons.size === lessonIds.length'
 
+splant db_old_verdict_after_delete "$CRULES" 'found.lessons === lessonIds.length' 'found.reasons.size === lessonIds.length'
 # ---- the app's own reads where no row rule applies (the server key) ----
 splant db_find_anyones_book "$FIND" '.eq("id", bookId).eq("user_id", userId).eq("status", "ready")' '.eq("id", bookId).eq("status", "ready")'
 splant db_compare_anyones_lessons "$CMP" '    .eq("user_id", userId)

@@ -38,7 +38,7 @@ describe("reading a comparison", () => {
 });
 
 describe("which saved comparison belongs to an idea", () => {
-  const saved: Comparison = { stance: "agree", comparedAt: "2026-12-03T10:00:00Z", reasons: new Map([["a", "r"], ["b", "r"]]) };
+  const saved: Comparison = { stance: "agree", comparedAt: "2026-12-03T10:00:00Z", lessons: 2, reasons: new Map([["a", "r"], ["b", "r"]]) };
   const all = new Map([["a", saved]]);
   it("only the one made of exactly its lessons, filed under the smallest id", () => {
     expect(anchorOf(["b", "a"])).toBe("a");
@@ -46,5 +46,9 @@ describe("which saved comparison belongs to an idea", () => {
     expect(comparisonOf(["a", "b", "c"], all)).toBeNull();
     expect(comparisonOf(["a", "c"], all)).toBeNull();
     expect(comparisonOf(["a"], all)).toBeNull();
+  });
+  it("an answer about three lessons is not one about the two that are left when the third was deleted with its reason", () => {
+    // as read after the deletion: two reasons remain, three lessons were compared
+    expect(comparisonOf(["a", "b"], new Map([["a", { ...saved, lessons: 3 }]]))).toBeNull();
   });
 });

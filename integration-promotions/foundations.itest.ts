@@ -45,6 +45,7 @@ let store: typeof import("@/lib/self-mastery/foundations/store");
 let finding: typeof import("@/lib/self-mastery/foundations/find");
 let compareStore: typeof import("@/lib/self-mastery/compare/store");
 let comparing: typeof import("@/lib/self-mastery/compare/compare");
+let rules: typeof import("@/lib/self-mastery/compare/rules");
 let feed: typeof import("@/lib/self-mastery/feed/build-feed");
 
 let place = 0;
@@ -84,6 +85,7 @@ beforeAll(async () => {
   finding = await import("@/lib/self-mastery/foundations/find");
   compareStore = await import("@/lib/self-mastery/compare/store");
   comparing = await import("@/lib/self-mastery/compare/compare");
+  rules = await import("@/lib/self-mastery/compare/rules");
   feed = await import("@/lib/self-mastery/feed/build-feed");
 });
 beforeEach(() => {
@@ -152,6 +154,31 @@ describe("do the books agree", () => {
     // a refused or dropped try keeps the earlier answer
     const after = await compareStore.loadComparisons(dbA, A);
     expect(after.available && after.byAnchor.get(anchor)!.stance).toBe("partly");
+  });
+});
+
+describe("a compared book that is deleted afterwards", () => {
+  it("takes the whole answer off the screen: what was said about three books is not said about the two left", async () => {
+    const three = [book(A, 1), book(A, 1), book(A, 1)];
+    const ids = three.map((b) => b.lessons[0]!);
+    const anchor = [...ids].sort()[0]!;
+    answer = partly;
+    await expect(comparing.compareBooks(dbA, A, ids)).resolves.toEqual({ status: "saved" });
+    const shown = async (lessons: string[]) => {
+      const saved = await compareStore.loadComparisons(dbA, A);
+      if (!saved.available) throw new Error("unavailable");
+      return rules.comparisonOf(lessons, saved.byAnchor)?.stance ?? null;
+    };
+    expect(await shown(ids)).toBe("partly");
+    // not the book the answer is filed under: that one takes the whole answer with it
+    const gone = three.find((b) => b.lessons[0] !== anchor)!;
+    psql(`delete from public.books where id = '${gone.id}'`);
+    expect(psql(`select lesson_count || ':' || (select count(*) from public.comparison_reasons r where r.anchor_id = c.anchor_id) from public.concept_comparisons c where anchor_id = '${anchor}'`)).toBe("3:2");
+    expect(await shown(ids.filter((i) => i !== gone.lessons[0]))).toBeNull();
+    // asked again about the two, it is shown again
+    const two = ids.filter((i) => i !== gone.lessons[0]);
+    await expect(comparing.compareBooks(dbA, A, two)).resolves.toEqual({ status: "saved" });
+    expect(await shown(two)).toBe("partly");
   });
 });
 

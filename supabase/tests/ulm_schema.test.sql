@@ -1106,7 +1106,7 @@ begin
   perform ulm_test.expect_err(format($q$select public.save_comparison(%L, %L, 'agree', %L::jsonb)$q$, l1, c1, jsonb_set(pair, '{1,reason}', to_jsonb(repeat('x', 301)))), '23514'); -- an endless reason
   if exists (select 1 from public.comparison_reasons) then raise exception 'comparison: a refused save left rows'; end if;
   if public.save_comparison(l1, c1, 'partly', pair) <> 'saved' then raise exception 'comparison: not saved'; end if;
-  if (select count(*) from public.comparison_reasons) <> 2 or (select count(*) from public.concept_comparisons where stance = 'partly' and claim is null and compared_at is not null) <> 1 then raise exception 'comparison: expected two reasons and no claim left'; end if;
+  if (select count(*) from public.comparison_reasons) <> 2 or (select count(*) from public.concept_comparisons where stance = 'partly' and lesson_count = 2 and claim is null and compared_at is not null) <> 1 then raise exception 'comparison: expected two reasons, the count of lessons compared and no claim left'; end if;
   if public.claim_comparison(l1, c2) <> 'claimed' or public.save_comparison(l1, c2, 'clash', pair) <> 'saved' then raise exception 'comparison: could not ask again'; end if;
   if (select count(*) from public.comparison_reasons) <> 2 or (select stance from public.concept_comparisons where anchor_id = l1) <> 'clash' then raise exception 'comparison: the earlier answer was not replaced'; end if;
   if public.claim_comparison(l1, c1) <> 'claimed' then raise exception 'comparison: no claim after a save'; end if;
