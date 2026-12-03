@@ -82,7 +82,7 @@ describe("fetchFeedLessons: only the person's own selected lessons of ready, vis
 });
 
 describe("fetchFeedQuizzes: cards that are due now, prompts only", () => {
-  it("asks the review queue for due cards and NO new ones, and keeps only the entries whose reason is due (not the warm-up cards)", async () => {
+  it("asks the review queue for due cards and NO new ones, and keeps the entries that are due cards: its first card (\"warm_up\", the strongest due card) and the \"due\" ones, never a \"new\" one", async () => {
     fetchQueueEntries.mockResolvedValueOnce([
       { cardId: "c1", bookId: "b", queuePosition: 1, reason: "warm_up" },
       { cardId: "c2", bookId: "b", queuePosition: 2, reason: "due" },
@@ -91,8 +91,11 @@ describe("fetchFeedQuizzes: cards that are due now, prompts only", () => {
     hydrateQueueCards.mockImplementationOnce(async (_c: unknown, entries: { cardId: string }[]) => entries.map((e) => ({ id: e.cardId, lessonId: `l-${e.cardId}`, bookId: "b", promptType: "free_recall", prompt: `Prompt ${e.cardId}`, reason: "due", queuePosition: 2 })));
     const out = await fetchFeedQuizzes({} as never);
     expect(fetchQueueEntries).toHaveBeenLastCalledWith(expect.anything(), { limitDue: FEED_MAX_QUIZZES, limitNew: 0 });
-    expect(hydrateQueueCards).toHaveBeenLastCalledWith(expect.anything(), [{ cardId: "c2", bookId: "b", queuePosition: 2, reason: "due" }]);
-    expect(out).toEqual([{ kind: "quiz", cardId: "c2", lessonId: "l-c2", prompt: "Prompt c2" }]);
+    expect(hydrateQueueCards).toHaveBeenLastCalledWith(expect.anything(), [
+      { cardId: "c1", bookId: "b", queuePosition: 1, reason: "warm_up" },
+      { cardId: "c2", bookId: "b", queuePosition: 2, reason: "due" },
+    ]);
+    expect(out.map((q) => q.cardId)).toEqual(["c1", "c2"]);
     expect(JSON.stringify(out)).not.toMatch(/answer/i);
   });
   it("no entries: no questions (the cards are not even fetched)", async () => {

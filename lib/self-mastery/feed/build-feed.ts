@@ -76,12 +76,13 @@ export async function fetchFeedLessons(client: TypedClient, userId: string): Pro
 }
 
 /**
- * Cards that are due now (not new ones, not the warm-up cards): the same queue the Review screen uses (get_session_queue), which already leaves out hidden
- * books and paused cards. Prompts only.
+ * Cards that are due now (never new ones): the same queue the Review screen uses (get_session_queue), which already leaves out hidden books and paused cards.
+ * The queue calls its first card "warm_up": that is the strongest of the cards that are due (an easy one to start with), so it is a due card too and is kept.
+ * Prompts only.
  */
 export async function fetchFeedQuizzes(client: TypedClient): Promise<FeedQuiz[]> {
   const entries = await fetchQueueEntries(client, { limitDue: FEED_MAX_QUIZZES, limitNew: 0 });
-  const due = entries.filter((e) => e.reason === "due").slice(0, FEED_MAX_QUIZZES);
+  const due = entries.filter((e) => e.reason === "due" || e.reason === "warm_up").slice(0, FEED_MAX_QUIZZES);
   const cards = await hydrateQueueCards(client, due);
   return cards.map((c) => ({ kind: "quiz", cardId: c.id, lessonId: c.lessonId, prompt: c.prompt }));
 }
