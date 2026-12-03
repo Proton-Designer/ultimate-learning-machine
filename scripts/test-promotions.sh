@@ -28,6 +28,9 @@ export ULM_PR_DB_CONTAINER="$DB" ULM_PR_REST_PORT="$PORT" ULM_PR_JWT_SECRET="$SE
 if [ -n "${ULM_PR_PODCAST_MUTATIONS:-}" ]; then
   scripts/podcast-mutations.sh
   r=$?
+elif [ -n "${ULM_PR_WEIGHTS_MUTATIONS:-}" ]; then
+  scripts/review-weights-mutations.sh
+  r=$?
 elif [ -n "${ULM_PR_TEST_MUTATIONS:-}" ]; then
   scripts/book-test-mutations.sh
   r=$?

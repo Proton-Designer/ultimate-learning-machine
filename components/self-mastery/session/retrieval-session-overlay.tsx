@@ -355,7 +355,8 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
         // grade time from the already-resolved session (see
         // fsrs-scheduler.ts's header comment for why this call site is
         // specifically immune to the mount-order trap ULM's own version had).
-        const scheduler = getScheduler(built.settings.desiredRetention);
+        // With the person's fitted weights, which came with the session: the server schedules with both.
+        const scheduler = getScheduler(built.settings.desiredRetention, built.fsrsWeights ?? undefined);
         const now = new Date();
         const { card: nextCard } = computeNextState(scheduler, toFsrsCard(currentState, now), rating, now);
 

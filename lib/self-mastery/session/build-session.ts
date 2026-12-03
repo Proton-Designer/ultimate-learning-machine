@@ -435,8 +435,10 @@ export async function buildTodaysSession(
   // The remaining four still run concurrently — none of them depends on
   // anything start_session creates.
   const session = await startTodaysSession(client, input.localDate);
-  const [settings, recentElapsedMs, totalDueCount, newIntroducedToday] = await Promise.all([
+  const [settings, fsrsWeights, recentElapsedMs, totalDueCount, newIntroducedToday] = await Promise.all([
     loadSessionSettings(client, input.userId),
+    // a failed read fails the session, as it fails a grade on the server: scheduling without the person's weights would give other dates
+    getUserFsrsWeights(client, input.userId),
     loadRecentElapsedMs(client, input.userId),
     countDueCards(client, input.userId, input.now),
     countNewCardsIntroduced(client, input.userId, input.localDate, input.timezone),
@@ -467,7 +469,7 @@ export async function buildTodaysSession(
   if (distinctBookIds.size > 1) observedMethods.push("interleave");
   await recordStudyMethods(client, session.id, observedMethods);
 
-  return { session, plan, settings, overflowDueCount };
+  return { session, plan, settings, fsrsWeights: fsrsWeights ?? null, overflowDueCount };
 }
 
 export interface SubmitCardReviewInput {

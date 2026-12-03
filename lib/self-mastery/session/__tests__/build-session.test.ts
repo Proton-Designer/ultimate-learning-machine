@@ -21,6 +21,7 @@ import {
   countNewCards,
 } from "../build-session";
 import { buildTodaysSession } from "../build-session";
+import { getUserFsrsWeights } from "@/lib/self-mastery/fsrs-tuning";
 import { MAX_SESSION_MINUTES } from "../queue-limits";
 import { cardRetrievability } from "@/lib/self-mastery/memory-strength";
 import type { QueueEntry } from "../types";
@@ -840,6 +841,29 @@ describe("buildTodaysSession: session capacity and the per-day new-card cap", ()
     const { client, queueCalls } = makeSessionClient(10);
     await buildTodaysSession(client, { userId: "u1", localDate: "2026-09-14", timezone: "UTC", now: new Date("2026-09-14T12:00:00Z") });
     expect(queueCalls[0]!.p_limit_due + queueCalls[0]!.p_limit_new).toBe(30);
+  });
+
+  describe("the person's fitted weights come with the session, for the screen to schedule with", () => {
+    const build = (client: Parameters<typeof buildTodaysSession>[0]) => buildTodaysSession(client, { userId: "u1", localDate: "2026-09-14", timezone: "UTC", now: new Date("2026-09-14T12:00:00Z") });
+
+    it("read for this person and handed over as they are", async () => {
+      const read = vi.mocked(getUserFsrsWeights);
+      read.mockClear();
+      const fitted = [0.123456789, 12.345678901, 0.000123456];
+      read.mockResolvedValueOnce([...fitted]);
+      const { client } = makeSessionClient(10);
+      expect((await build(client)).fsrsWeights).toEqual(fitted);
+      expect(read).toHaveBeenCalledExactlyOnceWith(client, "u1");
+    });
+
+    it("none fitted: null, the library's own", async () => {
+      expect((await build(makeSessionClient(10).client)).fsrsWeights).toBeNull();
+    });
+
+    it("a failed read fails the session, as it fails a grade on the server: never a silent fall back to other dates", async () => {
+      vi.mocked(getUserFsrsWeights).mockRejectedValueOnce(new Error("weights unreadable"));
+      await expect(build(makeSessionClient(10).client)).rejects.toThrow("weights unreadable");
+    });
   });
 
   // The database has no CHECK on session_target_minutes and users can edit their own settings row, so only this ceiling
