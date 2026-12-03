@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { ChevronDown, ChevronUp, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { runSave } from "@/lib/client/run-save";
 import { revealCardAnswer, gradeCard } from "@/app/(app)/personal/self-mastery-session-actions";
 import { startFeedSession } from "@/app/(app)/feed/actions";
 import type { FeedItem, FeedLesson, FeedQuiz } from "@/lib/self-mastery/feed/build-feed";
@@ -31,6 +32,12 @@ export const RATINGS = [
 type Rating = (typeof RATINGS)[number]["value"];
 
 const MAX_ELAPSED_MS = 10 * 60 * 1000;
+
+/** Milliseconds since the card was shown, at most ten minutes (a card left open in a background tab is not "10 hours of thinking"). */
+function elapsedSince(shownAt: number | null): number {
+  const now = Date.now();
+  return Math.max(0, Math.min(MAX_ELAPSED_MS, now - (shownAt ?? now)));
+}
 
 /** The feed: one idea per full-screen card, a question from a due card every few cards. Moving between cards does nothing but move; only an answer to a question is saved. */
 export function FeedScreen({ items }: { items: FeedItem[] }) {
@@ -175,7 +182,7 @@ function LessonCard({ lesson }: { lesson: FeedLesson }) {
   );
 }
 
-type QuizPhase = "asking" | "revealing" | "revealed" | "saving" | "saved";
+type QuizPhase = "asking" | "revealing" | "revealed" | "saving" | "saved" | "unsure";
 
 function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQuiz; online: boolean; getSessionId: () => Promise<string>; onNext: () => void; isLast: boolean }) {
   const [phase, setPhase] = useState<QuizPhase>("asking");
@@ -190,28 +197,52 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
   const reveal = async () => {
     setMessage(null);
     setPhase("revealing");
-    try {
-      setAnswer(await revealCardAnswer(quiz.cardId));
-      setPhase("revealed");
-    } catch {
+    // every call of a server action from a screen goes through runSave (a call that gets no answer ends, and a failure is told in plain words)
+    const out = await runSave(() => revealCardAnswer(quiz.cardId), {
+      failedMessage: "The answer could not be loaded. Nothing was saved. Try again.",
+      messages: { timeout: "The answer did not load in time. Nothing was saved. Try again.", unreachable: "ULM can't be reached right now. Nothing was saved. Try again in a moment." },
+    });
+    if (!out.ok) {
       setPhase("asking");
-      setMessage("The answer could not be loaded. Nothing was saved. Try again.");
+      setMessage(out.message);
+      return;
     }
+    setAnswer(out.value);
+    setPhase("revealed");
   };
 
   const rate = async (rating: Rating) => {
     setMessage(null);
     setPhase("saving");
-    try {
-      const sessionId = await getSessionId();
-      const elapsedMs = Math.max(0, Math.min(MAX_ELAPSED_MS, Date.now() - (shownAt.current ?? Date.now())));
-      const result = await gradeCard({ cardId: quiz.cardId, sessionId, rating, elapsedMs, answeredText: "", confidence: null });
-      setScheduledDays(result.scheduledDays);
+    const out = await runSave(
+      async () => {
+        const sessionId = await getSessionId();
+        return gradeCard({ cardId: quiz.cardId, sessionId, rating, elapsedMs: elapsedSince(shownAt.current), answeredText: "", confidence: null });
+      },
+      {
+        // never the raw error text (it can carry database words); the card stays as it was, so the person can try again
+        failedMessage: "Your answer could not be saved. The card is unchanged. Try again.",
+        messages: { timeout: "ULM didn't answer in time. Your answer may or may not have been saved. Check your Review screen before answering this card again." },
+        // an answer that arrives after all: the card is done
+        onLate: (late) => {
+          if (late.ok) {
+            setScheduledDays(late.value.scheduledDays);
+            setMessage(null);
+            setPhase("saved");
+          }
+        },
+      },
+    );
+    if (out.ok) {
+      setScheduledDays(out.value.scheduledDays);
       setPhase("saved");
-    } catch {
-      // never the raw error text (it can carry database words); the card stays as it was, so the person can try again
+    } else if (out.failure === "timeout") {
+      // the answer MAY have been saved: a second try could count it twice, so the card offers no second try
+      setPhase("unsure");
+      setMessage(out.message);
+    } else {
       setPhase("revealed");
-      setMessage("Your answer could not be saved. The card is unchanged. Try again.");
+      setMessage(out.message);
     }
   };
 
@@ -260,6 +291,12 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
             </Button>
           ) : null}
         </div>
+      ) : null}
+
+      {phase === "unsure" ? (
+        <Button asChild type="button" variant="outline">
+          <Link href="/review">Open Review</Link>
+        </Button>
       ) : null}
 
       <p role="status" aria-live="polite" className={cn("text-sm", message ? "text-destructive" : "sr-only")} data-testid="feed-message">

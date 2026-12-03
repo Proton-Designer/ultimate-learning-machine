@@ -210,6 +210,52 @@ describe("when something goes wrong, the person is told in plain words and loses
   });
 });
 
+describe("an answer that gets no reply: it may have been saved, so it is never offered twice", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  async function rateAndWait(timeoutMs: number) {
+    render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => q.getByTestId("feed-answer"));
+    vi.useFakeTimers();
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(timeoutMs);
+    });
+    return q;
+  }
+  it("after the time limit the card says it may or may not have been saved, points to Review, and has no rating buttons (a second try could count it twice)", async () => {
+    let resolveGrade: (v: { scheduledDays: number }) => void = () => undefined;
+    gradeCard.mockReturnValueOnce(new Promise((r) => (resolveGrade = r)));
+    const q = await rateAndWait(25_001);
+    expect(q.getByTestId("feed-message").textContent).toMatch(/may or may not have been saved/);
+    expect(q.queryByRole("button", { name: /Got it/ })).toBeNull();
+    expect(q.getByRole("link", { name: "Open Review" }).getAttribute("href")).toBe("/review");
+    expect(gradeCard).toHaveBeenCalledTimes(1);
+    // the reply arrives after all: the card is done after all
+    await act(async () => {
+      resolveGrade({ scheduledDays: 2 });
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(q.getByText(/Saved\. It counts like any other review/)).toBeTruthy();
+    expect(q.queryByTestId("feed-message")?.textContent).toBe("");
+  });
+  it("an answer to Show answer that does not come says nothing was saved and can be asked again", async () => {
+    revealCardAnswer.mockReturnValueOnce(new Promise(() => undefined));
+    render(<FeedScreen items={items} />);
+    vi.useFakeTimers();
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(25_001);
+    });
+    expect(q.getByTestId("feed-message").textContent).toBe("The answer did not load in time. Nothing was saved. Try again.");
+    expect((q.getByRole("button", { name: "Show answer" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe("offline", () => {
   it("the ideas can still be read; answering is switched off, with a note, and comes back online", async () => {
     render(<FeedScreen items={items} />);

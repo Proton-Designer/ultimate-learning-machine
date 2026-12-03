@@ -51,13 +51,15 @@ if [ "$MODE" = stack ]; then
   # the feed's reads against the real database (the unit plants cover each filter's text; here: the rows really left out)
   plant st_lessons_unselected_shown "$BF" '    .not("rank", "is", null)
 ' ''
-  plant st_lessons_hidden_book_shown "$BF" '    .is("books.deleted_at", null)
-' ''
+  # NOT planted here on purpose (equivalent on a real database): the `.is("books.deleted_at", null)` filter of the lessons (the embedded books rows are already cut by the
+  # books row rule, so the filter is a second layer; the unit plant lessons_hidden_filter_removed covers its text), and `limitNew: 0` alone / the reason filter alone (each is
+  # a second layer for the other; the combined plant below removes both).
   plant st_lessons_unfinished_book_shown "$BF" '    .eq("books.status", "ready")
 ' ''
   plant st_quiz_warm_up_dropped "$BF" 'e.reason === "due" || e.reason === "warm_up"' 'e.reason === "due"'
-  plant st_quiz_new_cards_shown "$BF" 'limitDue: FEED_MAX_QUIZZES, limitNew: 0' 'limitDue: FEED_MAX_QUIZZES, limitNew: 5'
-  plant st_quiz_new_entries_kept "$BF" 'e.reason === "due" || e.reason === "warm_up"' 'true'
+  plant st_quiz_new_cards_reach_the_feed "$BF" '{ limitDue: FEED_MAX_QUIZZES, limitNew: 0 });
+  const due = entries.filter((e) => e.reason === "due" || e.reason === "warm_up")' '{ limitDue: FEED_MAX_QUIZZES, limitNew: 5 });
+  const due = entries.filter(() => true)'
   echo "stack plants: $n planted, $bad not caught"
   [ $bad -eq 0 ]; exit $?
 fi
@@ -92,6 +94,10 @@ plant failed_save_raw_error "$FS" '    } catch {
       // never the raw error text' '    } catch (e) {
       setMessage(String(e));
       // never the raw error text'
+plant timeout_offers_second_try "$FS" '    } else if (out.failure === "timeout") {' '    } else if (false) {'
+plant late_answer_ignored "$FS" '          if (late.ok) {' '          if (false) {'
+plant timeout_message_says_not_saved "$FS" "Your answer may or may not have been saved." "Your answer was not saved."
+plant elapsed_helper_uncapped_zero "$FS" 'Math.max(0, Math.min(MAX_ELAPSED_MS, now - (shownAt ?? now)))' 'Math.min(MAX_ELAPSED_MS, now - (shownAt ?? now))'
 plant offline_show_answer_enabled "$FS" 'disabled={!online || phase === "revealing"}' 'disabled={phase === "revealing"}'
 plant offline_rating_enabled "$FS" 'disabled={!online || phase === "saving"}' 'disabled={phase === "saving"}'
 plant key_on_button_moves_feed "$FS" '    if (e.target !== e.currentTarget) return;
@@ -104,7 +110,7 @@ plant arrow_up_goes_down "$FS" '} else if (e.key === "ArrowUp" || e.key === "Pag
 plant rated_twice_allowed "$FS" '{phase === "revealed" || phase === "saving" ? (' '{phase === "revealed" || phase === "saving" || phase === "saved" ? ('
 plant answer_shown_before_asking "$FS" 'const [phase, setPhase] = useState<QuizPhase>("asking");' 'const [phase, setPhase] = useState<QuizPhase>("revealed");'
 plant empty_state_missing "$FS" '  if (items.length === 0) {' '  if (false) {'
-plant elapsed_not_capped "$FS" 'Math.min(MAX_ELAPSED_MS, Date.now() - (shownAt.current ?? Date.now()))' 'Date.now() - (shownAt.current ?? Date.now())'
+plant elapsed_not_capped "$FS" 'Math.max(0, Math.min(MAX_ELAPSED_MS, now - (shownAt ?? now)))' 'Math.max(0, now - (shownAt ?? now))'
 # ---- unit: the session, the page, the navigation ---------------------------------------------------------------------------------------
 plant session_date_from_browser_zone "$FA" 'profile?.timezone ?? "UTC"' '"UTC"'
 plant session_other_person_not_refused "$FA" '  if (session.userId !== userId) throw new Error("startFeedSession: the session is not this person'"'"'s");
