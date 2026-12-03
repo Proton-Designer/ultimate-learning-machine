@@ -176,6 +176,16 @@ function fakeText(json) {
     while (lines.length < 10) lines.push({ speaker: lines.length % 2 ? "B" : "A", text: filler });
     return JSON.stringify({ title: `Local fake conversation ${n}`, lines });
   }
+  // role-play practice: a made-up reply in the other part; made-up feedback that quotes the reader once truly and once not
+  if (typeof system === "string" && /playing the other side in a practice/i.test(system)) {
+    return JSON.stringify({ reply: "Local fake reply in the other part: I hear you, but why now? No real AI service was used." });
+  }
+  if (typeof system === "string" && /feedback on a practice conversation/i.test(system)) {
+    const sent = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/<conversation>\n(.*)\n<\/conversation>/)?.[1];
+    let mine = "";
+    try { mine = JSON.parse(sent ?? "[]").find((l) => l.who === "you")?.text ?? ""; } catch { /* not JSON */ }
+    return JSON.stringify({ well: [{ point: "Local fake: you opened plainly.", quote: mine.slice(0, 30) }, { point: "Local fake: a made-up quote.", quote: "words nobody wrote here" }], missed: [{ point: "Local fake: you did not ask what they need.", quote: "" }], try: "Local fake: ask one question before you argue. No real AI service was used." });
+  }
   // "more on this idea": a made-up full lesson in four parts, or one made-up text
   if (typeof system === "string" && /about_the_reader/.test(system)) {
     const line = "This is a made-up sentence for the local check, and no real AI service was used to write it. ";

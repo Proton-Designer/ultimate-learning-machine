@@ -111,6 +111,7 @@ export function ProvenanceDrillDown({
   quote,
   pageRef,
   sectionTitle,
+  timePlace,
   sourceChunkId,
   readerHref = null,
 }: {
@@ -119,6 +120,7 @@ export function ProvenanceDrillDown({
   quote: string;
   pageRef: number | null;
   sectionTitle: string | null;
+  timePlace?: string | null;
   sourceChunkId: string | null;
   // The book's reader page, or null when it cannot be read there: no link then.
   readerHref?: string | null;
@@ -132,7 +134,7 @@ export function ProvenanceDrillDown({
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">What we stored</p>
-            <ProvenanceQuote quote={quote} pageRef={pageRef} sectionTitle={sectionTitle} />
+            <ProvenanceQuote quote={quote} pageRef={pageRef} sectionTitle={sectionTitle} timePlace={timePlace} />
           </div>
           <div className="flex flex-col gap-2">
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">In context, from the book</p>

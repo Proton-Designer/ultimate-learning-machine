@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { placeInTranscript } from "@/lib/self-mastery/sources/timestamps";
 import { requireUser } from "@/lib/supabase/auth";
 import { averageRetrievability, type CardStateForStrength } from "./memory-strength";
 import { untypedFrom } from "./untyped-from";
@@ -21,6 +22,7 @@ interface BookRow {
   reader_word_count: number | null;
   reader_source_url: string | null;
   file_path: string | null;
+  reader_source: string | null;
 }
 
 interface LessonRow {
@@ -66,12 +68,21 @@ interface CardStateRow {
   learning_steps: number;
 }
 
+/** Ids travel in the address of a read, so a long list is asked for in groups. The first failed group fails the whole read, and no ids means no read. */
+const IDS_PER_READ = 100;
+async function readInGroups<T>(ids: string[], read: (group: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<{ data: T[]; error: unknown }> {
+  const groups = Array.from({ length: Math.ceil(ids.length / IDS_PER_READ) }, (_, i) => ids.slice(i * IDS_PER_READ, (i + 1) * IDS_PER_READ));
+  const answers = await Promise.all(groups.map((group) => read(group)));
+  const failed = answers.find((a) => a.error);
+  return failed ? { data: [], error: failed.error } : { data: answers.flatMap((a) => a.data ?? []), error: null };
+}
+
 export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | null> => {
   const { supabase, userId } = await requireUser();
   const now = new Date();
 
   const { data: book, error: bookError } = await untypedFrom(supabase, "books")
-    .select("id, title, author, status, stage, progress_pct, error_message, created_at, ready_at, ingestion_mode, reader_status, reader_word_count, reader_source_url, file_path")
+    .select("id, title, author, status, stage, progress_pct, error_message, created_at, ready_at, ingestion_mode, reader_status, reader_word_count, reader_source_url, file_path, reader_source")
     .eq("id", bookId)
     .eq("user_id", userId)
     .maybeSingle()
@@ -124,12 +135,11 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
   // card_states below. Skipped entirely when no lesson has a section_id —
   // an empty `.in()` list is a real, distinct query worth not sending.
   const sectionIds = [...new Set(lessons.map((l) => l.section_id).filter((id): id is string => id !== null))];
-  const { data: sectionRows, error: sectionsError } =
-    sectionIds.length > 0
-      ? await untypedFrom(supabase, "book_sections").select("id, title").in("id", sectionIds).returns<BookSectionRow[]>()
-      : { data: [] as BookSectionRow[], error: null };
+  const { data: sectionRows, error: sectionsError } = await readInGroups(sectionIds, (group) =>
+    untypedFrom(supabase, "book_sections").select("id, title").in("id", group).returns<BookSectionRow[]>(),
+  );
   if (sectionsError) throw sectionsError;
-  const sectionTitleById = new Map((sectionRows ?? []).map((s) => [s.id, s.title]));
+  const sectionTitleById = new Map(sectionRows.map((s) => [s.id, s.title]));
 
   // Real title only. Collapses to null for: no section_id, a section row
   // with no title, and the NO_REAL_STRUCTURE_SENTINEL -- never a guess, per
@@ -150,17 +160,16 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
   const cards = cardRows ?? [];
 
   const cardIds = cards.map((c) => c.id);
-  const { data: stateRows, error: statesError } =
-    cardIds.length > 0
-      ? await untypedFrom(supabase, "card_states")
-          .select("card_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, learning_steps")
-          .eq("user_id", userId)
-          .in("card_id", cardIds)
-          .returns<CardStateRow[]>()
-      : { data: [] as CardStateRow[], error: null };
+  const { data: stateRows, error: statesError } = await readInGroups(cardIds, (group) =>
+    untypedFrom(supabase, "card_states")
+      .select("card_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, learning_steps")
+      .eq("user_id", userId)
+      .in("card_id", group)
+      .returns<CardStateRow[]>(),
+  );
   if (statesError) throw statesError;
 
-  const stateByCardId = new Map((stateRows ?? []).map((s) => [s.card_id, s]));
+  const stateByCardId = new Map(stateRows.map((s) => [s.card_id, s]));
   const toCardStateForStrength = (row: CardStateRow | undefined): CardStateForStrength | null =>
     row
       ? {
@@ -191,6 +200,15 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
     cardsByLessonId.set(c.lesson_id, list);
   }
 
+  // A text file has no pages. Where it is a transcript with times, the time is the place: read from the stored passage around each quote.
+  const quotedChunks = book.reader_source === "text" ? [...new Set(lessons.map((l) => l.source_chunk_id).filter((id): id is string => id !== null))] : [];
+  const { data: chunkRows, error: chunksError } = await readInGroups(quotedChunks, (group) =>
+    untypedFrom(supabase, "source_chunks").select("id, text").eq("user_id", userId).in("id", group).returns<{ id: string; text: string }[]>(),
+  );
+  // only a small label hangs on this read: if it fails, the page is shown without times
+  if (chunksError) console.error("[book page] the passages for transcript times couldn't be read", chunksError);
+  const chunkText = new Map(chunkRows.map((c) => [c.id, c.text]));
+
   const detailLessons: BookDetailLesson[] = lessons.map((l) => {
     const lessonCards = cardsByLessonId.get(l.id) ?? [];
     const lessonCardStates = lessonCards.map((c) => toCardStateForStrength(stateByCardId.get(c.id)));
@@ -215,6 +233,7 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
       evidenceStrength: l.evidence_strength,
       provenanceQuote: l.provenance_quote,
       pageRef: l.page_ref,
+      timePlace: l.page_ref === null && l.source_chunk_id ? placeInTranscript(chunkText.get(l.source_chunk_id) ?? "", l.provenance_quote) : null,
       sourceChunkId: l.source_chunk_id,
       sectionTitle: resolveSectionTitle(l.section_id),
       memoryStrength: averageRetrievability(lessonCardStates, now),
