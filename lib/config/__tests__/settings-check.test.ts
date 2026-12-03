@@ -250,6 +250,10 @@ describe("the AI connector settings (14d): the switch, the public address and th
       expect(here, addr).toBe(publicOrigin({ ULM_PUBLIC_URL: addr }) !== null);
     }
   });
+  it("the sentence for a wrong address is the fixed one, and names no value", () => {
+    expect(PROBLEM_TEXT.not_the_app_address).toBe("must be the app's own https address with nothing after the host name (like https://ulm.example.com)");
+    expect(describeProblems(checkSettings({ ...GOOD, ...ON, ULM_PUBLIC_URL: "https://ulm.example.test/app" }))).toEqual(["ULM_PUBLIC_URL must be the app's own https address with nothing after the host name (like https://ulm.example.com)"]);
+  });
   it("no value, and no piece of one, of the three reaches the report", () => {
     const report = settingsReport({ ...GOOD, ULM_CONNECTOR_ENABLED: "true", ULM_PUBLIC_URL: "https://secret-host-9911.example.test/secretpath", SUPABASE_LEGACY_JWT_SECRET: "tiny-8844" });
     expect(report.ok).toBe(false);

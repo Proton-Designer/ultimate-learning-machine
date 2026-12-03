@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { endAllConnections, endConnection, hostsFromRedirectUris, listConnections, permissionWords, type ConnectionDeps } from "../connections";
+import { endAllConnections, endAllConnectionsSafely, endConnection, hostsFromRedirectUris, listConnections, permissionWords, type ConnectionDeps } from "../connections";
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const T1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
@@ -122,7 +122,7 @@ describe("endConnection", () => {
     const service = fake({ "mcp_oauth_refresh_tokens.delete": {} });
     const r = await endConnection(deps(person.client, service.client), T1);
     expect(r).toMatchObject({ ok: true, ended: 1 });
-    expect(r.message).toMatch(/^Ended\./);
+    expect(r.message).toBe("Ended. That app can no longer use your ULM account, and it cannot sign in again unless you connect it again.");
     const upd = person.calls.find((c) => c.op === "update")!;
     expect(upd.args[0]).toEqual([{ revoked_at: NOW.toISOString() }]);
     expect(upd.filters).toEqual(expect.arrayContaining([["eq", "id", T1], ["eq", "user_id", ME], ["is", "revoked_at", null]]));
@@ -226,5 +226,18 @@ describe("endAllConnections", () => {
   it("one connection is said in the singular", async () => {
     const person = fake({ "mcp_access_tokens.update": { data: [{ id: T1 }] }, "mcp_oauth_refresh_tokens.select": { count: 0 } });
     expect((await endAllConnections(deps(person.client, null))).message).toBe("Ended the one connection. That app can no longer use your ULM account.");
+  });
+});
+
+describe("endAllConnectionsSafely (the password change's call)", () => {
+  it("never throws: a database client that throws is a failure that says it did not work, not 'nothing to end'", async () => {
+    const throwing = { from: () => { throw new Error("down"); } } as unknown as SupabaseClient;
+    const r = await endAllConnectionsSafely(throwing, ME);
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/may still be connected/);
+  });
+  it("without the server key set up it still works for a person with nothing connected (no false alarm)", async () => {
+    const person = fake({ "mcp_access_tokens.update": { data: [] }, "mcp_access_tokens.select": { data: [] }, "mcp_oauth_refresh_tokens.select": { count: 0 } });
+    expect(await endAllConnectionsSafely(person.client, ME)).toEqual({ ok: true, ended: 0, message: "There was nothing to end." });
   });
 });
