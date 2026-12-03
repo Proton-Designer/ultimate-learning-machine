@@ -85,7 +85,7 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 19. `20261203001400_session_queue_new_order.sql` (the review queue starts new cards core ideas first and after the ideas they build on; until it is applied new cards come in the earlier order and everything else works; safe to run twice)
 20. `20261203001500_feed_seen_and_opens.sql` (the feed remembers which ideas you moved on from, and Settings counts which features you opened; until it is applied the feed works as before and Settings says counting isn't set up; safe to run twice)
 
-**Already applied to the real project: files 1 to 19. Do not run them again there. File 20 is not applied yet.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
+**Already applied to the real project: files 1 to 20. Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers
