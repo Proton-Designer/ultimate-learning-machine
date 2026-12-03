@@ -183,6 +183,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/library/[bookId]/example-actions.ts": () => import("@/app/(app)/library/[bookId]/example-actions"),
       "app/(app)/library/[bookId]/story-actions.ts": () => import("@/app/(app)/library/[bookId]/story-actions"),
       "app/(app)/library/[bookId]/angle-actions.ts": () => import("@/app/(app)/library/[bookId]/angle-actions"),
+      "app/(app)/library/[bookId]/more-ideas-actions.ts": () => import("@/app/(app)/library/[bookId]/more-ideas-actions"),
       "app/(app)/library/ask/actions.ts": () => import("@/app/(app)/library/ask/actions"),
       "app/(app)/library/shared/actions.ts": () => import("@/app/(app)/library/shared/actions"),
       "app/(app)/library/[bookId]/podcast/actions.ts": () => import("@/app/(app)/library/[bookId]/podcast/actions"),
