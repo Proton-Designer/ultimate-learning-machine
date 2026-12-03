@@ -103,6 +103,7 @@ describe("what each outcome says", () => {
     [{ status: "nothing" }, /Every idea in this book/],
     [ran({ written: 2, stopped: "limit", left: 3 }), /^Wrote 2 scenario questions\. Stopped: this would go over your monthly AI spending limit/],
     [ran({ stopped: "unavailable", left: 3 }), /^Your AI provider didn't answer/],
+    [ran({ written: 1, stopped: "not_sent", left: 3 }), /^Wrote 1 scenario question\. Stopped: ULM couldn't read your AI settings or spending record just now, so a request wasn't sent to your AI\. Try again\.$/],
     [ran({ stopped: "save_failed", left: 3 }), /^A question couldn't be saved/],
     [ran({ written: 3, rejected: 1, left: 4 }), /Wrote 3 scenario questions\. One answer from the AI didn't pass the checks and was not saved\. 4 ideas still without one\./],
     [ran({ rejected: 2, left: 2 }), /^2 answers from the AI didn't pass the checks and were not saved\. 2 ideas still without one\./],

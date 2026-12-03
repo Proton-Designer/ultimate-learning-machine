@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { finishRecall, markIdea, suggestRecallMarks } from "../library/[bookId]/recall/actions";
+import { acceptSuggestion, finishRecall, markIdea, suggestRecallMarks } from "../library/[bookId]/recall/actions";
 import { MAX_WRITTEN_CHARS } from "@/lib/self-mastery/recall/rules";
 
 const requireUser = vi.fn();
 const saveRecall = vi.fn();
 const setMark = vi.fn();
+const setMarkIfUnmarked = vi.fn();
 const suggestMarks = vi.fn();
 const revalidatePath = vi.fn();
 vi.mock("@/lib/supabase/auth", () => ({ requireUser: () => requireUser() }));
 vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePath(...a) }));
-vi.mock("@/lib/self-mastery/recall/store", async (original) => ({ ...(await original<object>()), saveRecall: (...a: unknown[]) => saveRecall(...a), setMark: (...a: unknown[]) => setMark(...a) }));
+vi.mock("@/lib/self-mastery/recall/store", async (original) => ({ ...(await original<object>()), saveRecall: (...a: unknown[]) => saveRecall(...a), setMark: (...a: unknown[]) => setMark(...a), setMarkIfUnmarked: (...a: unknown[]) => setMarkIfUnmarked(...a) }));
 vi.mock("@/lib/self-mastery/recall/suggest", () => ({ suggestMarks: (...a: unknown[]) => suggestMarks(...a) }));
 
 const B = "11111111-1111-4111-8111-111111111111";
@@ -29,7 +30,8 @@ describe("free recall actions", () => {
     await expect(finishRecall(B, R, "x")).rejects.toThrow("NEXT_REDIRECT");
     await expect(markIdea(R, L, "missed")).rejects.toThrow("NEXT_REDIRECT");
     await expect(suggestRecallMarks(B, R)).rejects.toThrow("NEXT_REDIRECT");
-    expect([saveRecall, setMark, suggestMarks].every((f) => f.mock.calls.length === 0)).toBe(true);
+    await expect(acceptSuggestion(R, L, "missed")).rejects.toThrow("NEXT_REDIRECT");
+    expect([saveRecall, setMark, setMarkIfUnmarked, suggestMarks].every((f) => f.mock.calls.length === 0)).toBe(true);
   });
 
   it("saves the cleaned text once, with the person's own session", async () => {
@@ -85,6 +87,22 @@ describe("free recall actions", () => {
     revalidatePath.mockClear();
     setMark.mockRejectedValue(new Error("down"));
     expect(await markIdea(R, L, "missed")).toEqual({ ok: false });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("accepting writes only where there is no mark, and answers with the mark the idea has; bad input writes nothing", async () => {
+    setMarkIfUnmarked.mockResolvedValue("partly");
+    expect(await acceptSuggestion(R, L, "missed")).toEqual({ ok: true, mark: "partly" });
+    expect(setMarkIfUnmarked).toHaveBeenCalledExactlyOnceWith("session", "u1", R, L, "missed");
+    expect(setMark).not.toHaveBeenCalled();
+    expect(revalidatePath).toHaveBeenCalledTimes(1);
+    expect(await acceptSuggestion(R, L, null as never)).toEqual({ ok: false });
+    expect(await acceptSuggestion("r", L, "missed")).toEqual({ ok: false });
+    expect(await acceptSuggestion(R, "l", "missed")).toEqual({ ok: false });
+    expect(setMarkIfUnmarked).toHaveBeenCalledTimes(1);
+    revalidatePath.mockClear();
+    setMarkIfUnmarked.mockRejectedValue(new Error("down"));
+    expect(await acceptSuggestion(R, L, "missed")).toEqual({ ok: false });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
