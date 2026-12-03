@@ -46,6 +46,9 @@ elif [ -n "${ULM_PR_TEST_MUTATIONS:-}" ]; then
 elif [ -n "${ULM_PR_SKILL_MUTATIONS:-}" ]; then
   scripts/skill-mutations.sh
   r=$?
+elif [ -n "${ULM_PR_ANGLE_MUTATIONS:-}" ]; then
+  scripts/angles-mutations.sh
+  r=$?
 elif [ -n "${ULM_PR_STORY_MUTATIONS:-}" ]; then
   scripts/story-mutations.sh
   r=$?

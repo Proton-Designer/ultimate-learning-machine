@@ -7,6 +7,7 @@ import { MemoryStrengthBar } from "./memory-strength-bar";
 import { LessonCard } from "./lesson-card";
 import { loadOwnExamples } from "@/lib/self-mastery/own-context/for-book";
 import { loadLessonStories } from "@/lib/self-mastery/stories/for-book";
+import { loadLessonAngles } from "@/lib/self-mastery/angles/for-book";
 import { OpenOriginalLink } from "./open-original-link";
 import { RetryBookButton } from "./retry-book-button";
 import { getBookDetail } from "@/lib/self-mastery/get-book-detail";
@@ -43,6 +44,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false }:
 
   const own = book.status === "ready" && book.lessons.length > 0 ? await loadOwnExamples(book.lessons.map((l) => l.id)) : null;
   const stories = book.status === "ready" && book.lessons.length > 0 ? await loadLessonStories(book.lessons.map((l) => l.id)) : null;
+  const angles = book.status === "ready" && book.lessons.length > 0 ? await loadLessonAngles(book.lessons.map((l) => l.id)) : null;
   // the person's AI ranking of this book's ideas: core first unless they ask for the list order
   const ranking = book.status === "ready" && book.lessons.length > 0 ? await loadRankingForBook(bookId, lessonIds) : null;
   const byRank = ranking?.byLesson ?? null;
@@ -168,7 +170,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false }:
           <div className="flex flex-col gap-4">
             {lessons.map((lesson) => (
               <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">
-                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} />
+                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} angles={angles?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} />
               </div>
             ))}
           </div>

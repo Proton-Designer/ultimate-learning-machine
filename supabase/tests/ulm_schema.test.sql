@@ -309,6 +309,8 @@ begin
   insert into public.user_context (user_id, role) values (auth.uid(), 'owner');
   insert into public.lesson_examples (user_id, lesson_id, example) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'for example');
   insert into public.lesson_stories (user_id, lesson_id, title, story) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'A story', 'Once.');
+  insert into public.lesson_angles (user_id, lesson_id, kind, content) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'analogy', '{"text":"Like."}');
+  perform ulm_test.expect_err($q$insert into public.lesson_angles (user_id, lesson_id, kind, content) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'poem', '{}')$q$, '23514'); -- any kind was accepted
   insert into public.podcast_episodes (user_id, lesson_id, lesson_ids, title, script) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', array['a4000000-0000-0000-0000-000000000001']::uuid[], 'A part', 'A: Once.');
   perform ulm_test.expect_err($q$insert into public.ai_feedback_notes (user_id, kind, card_id, attempt_text, feedback_text) values (auth.uid(), 'answer_feedback', 'a5000000-0000-0000-0000-000000000001', 'my answer', 'good')$q$, '42501'); -- user wrote an ai_feedback_note directly
   insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values (auth.uid(), repeat('a', 64), 'wxyz', array['read']);

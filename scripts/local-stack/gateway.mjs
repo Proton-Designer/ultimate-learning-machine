@@ -176,6 +176,12 @@ function fakeText(json) {
     while (lines.length < 10) lines.push({ speaker: lines.length % 2 ? "B" : "A", text: filler });
     return JSON.stringify({ title: `Local fake conversation ${n}`, lines });
   }
+  // "more on this idea": a made-up full lesson in four parts, or one made-up text
+  if (typeof system === "string" && /about_the_reader/.test(system)) {
+    const line = "This is a made-up sentence for the local check, and no real AI service was used to write it. ";
+    if (/in four parts/.test(system)) return JSON.stringify({ why: line.repeat(8), idea: line.repeat(8), example: line.repeat(8), use: line.repeat(8) });
+    return JSON.stringify({ text: line.repeat(6) });
+  }
   // "ask your library": one made-up statement that names a sent passage (and one that was not), one that names none
   if (typeof system === "string" && /numbered passages from their own books/i.test(system)) {
     return JSON.stringify({ claims: [{ text: "Local fake statement drawn from the first passage. No real AI service was used.", from: [1, 99] }, { text: "Local fake statement with no passage.", from: [] }] });
