@@ -34,9 +34,14 @@ const aboutLink = (
 );
 
 /** A lesson's "From your world": the saved example, or the button that asks the person's own AI for one. It never asks by itself. */
-export function OwnExample({ lessonId, lessonTitle, initial, hasProfile }: { lessonId: string; lessonTitle: string; initial: string | null; hasProfile: boolean }) {
+export function OwnExample({ lessonId, lessonTitle, initial, hasProfile, onShown }: { lessonId: string; lessonTitle: string; initial: string | null; hasProfile: boolean; onShown?: (example: string | null) => void }) {
   const online = useOnline();
   const [example, setExample] = useState(initial);
+  /** The example now on screen changed: the lesson's reading time counts it. */
+  const show = (next: string | null) => {
+    setExample(next);
+    onShown?.(next);
+  };
   const [busy, setBusy] = useState<"making" | "removing" | null>(null);
   const [words, setWords] = useState<string | null>(null);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
@@ -52,7 +57,7 @@ export function OwnExample({ lessonId, lessonTitle, initial, hasProfile }: { les
     const out = await runSave(() => makeOwnExample(lessonId), { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: NO_ANSWER, messages: { timeout: NO_ANSWER, unreachable: NO_ANSWER } });
     setBusy(null);
     if (!out.ok) setProblem({ failure: out.failure, message: out.message });
-    else if (out.value.status === "made") setExample(out.value.example);
+    else if (out.value.status === "made") show(out.value.example);
     else setWords(resultWords(out.value));
   }
 
@@ -65,7 +70,7 @@ export function OwnExample({ lessonId, lessonTitle, initial, hasProfile }: { les
     }, { failedMessage: "Couldn't remove it. Try again." });
     setBusy(null);
     if (!out.ok) setProblem({ failure: out.failure, message: out.message });
-    else setExample(null);
+    else show(null);
   }
 
   const makeButton = (label: string, name: string) => (

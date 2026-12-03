@@ -6,6 +6,7 @@ import { SessionEntryCard } from "@/components/self-mastery/session/session-entr
 import { CalibrationCard } from "@/components/self-mastery/calibration-card";
 import { getDueSummary } from "@/app/(app)/personal/self-mastery-session-actions";
 import { getCalibration } from "@/lib/self-mastery/get-calibration";
+import { getSureMisses } from "@/lib/self-mastery/get-sure-misses";
 import { CheckInList } from "@/components/promotions/verdict-card";
 import { getDueCheckIns } from "@/lib/promotions/read";
 
@@ -14,8 +15,8 @@ export const metadata = { title: "Review · ULM" };
 export default async function ReviewPage() {
   await requirePageUser();
   const dueSummary = await getDueSummary();
-  // A secondary card: if it cannot be read the page still works, with no card.
-  const calibration = dueSummary?.hasBooks ? await getCalibration().catch(() => null) : null;
+  // A secondary card: if a part of it cannot be read the page still works and the card says which part.
+  const [calibration, sure] = dueSummary?.hasBooks ? await Promise.all([getCalibration().catch(() => null), getSureMisses().catch(() => null)]) : [null, null];
   // what was tried and is ready to be answered; a failed read is said, never shown as "nothing due"
   const checkIns = await getDueCheckIns().catch(() => null);
 
@@ -40,7 +41,7 @@ export default async function ReviewPage() {
         </div>
       )}
       <CheckInList promotions={checkIns} />
-      {calibration ? <CalibrationCard verdict={calibration} /> : null}
+      {dueSummary?.hasBooks ? <CalibrationCard verdict={calibration} sure={sure} /> : null}
     </PageContainer>
   );
 }

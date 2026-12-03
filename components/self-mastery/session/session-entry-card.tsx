@@ -12,7 +12,7 @@ import { RetrievalSessionOverlay } from "./retrieval-session-overlay";
  * never calls start_session, so a user glancing at Home without tapping in
  * never creates a study_sessions row for it. Tapping in opens the same
  * overlay whether there's a real queue or the user is already caught up
- * (the "nothing due today" success state lives inside the overlay, not
+ * (the "no cards due today" success state lives inside the overlay, not
  * here, so this card's own copy never has to guess which one it is).
  */
 export function SessionEntryCard({
@@ -34,14 +34,14 @@ export function SessionEntryCard({
 
   // A genuinely empty library (never added a book) shows NOTHING on Home: the "Add a book to get started"
   // banner was removed. Library stays reachable from the nav; this is
-  // deliberately separate from "Nothing due today" below, which is for an EXISTING book with nothing
+  // deliberately separate from "No cards due today" below, which is for an EXISTING book with nothing
   // currently due. (Zero books is also never a failure signal: new accounts get no seeded deck.)
   if (!dueSummary.hasBooks) return null;
 
   // Three genuinely different states, not two -- "due" (real review debt),
   // "new cards to start" (a fresh/seeded deck nobody's touched yet, dueCount=0
   // for an honest reason, not because there's nothing to do), and actually
-  // caught up. Collapsing the second into "Nothing due today" reads as broken
+  // caught up. Collapsing the second into "No cards due today" reads as broken
   // on day one.
   //
   // The counts shown are what the session will TAKE (sessionDueCount /
@@ -50,8 +50,8 @@ export function SessionEntryCard({
   // "222 cards ready, ~8 min" was false twice over. The rest is a quiet
   // "more waiting" note. The new-card cap is per DAY (cards already started
   // today come off it), so "today" is honest here: new-only reads "5 new cards
-  // today", and once the allowance is spent with nothing due it says "Done for
-  // today" instead of the caught-up "Nothing due today".
+  // today", and once the allowance is spent with nothing due it says "Cards done
+  // for today" instead of the caught-up "No cards due today".
   const { sessionDueCount: due, sessionNewCount: fresh } = dueSummary;
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const min = `~${dueSummary.estimatedMinutes} min`;
@@ -63,11 +63,11 @@ export function SessionEntryCard({
         : fresh > 0
           ? `${plural(fresh, "new card")} today, ${min}`
           : dueSummary.newAllowanceSpent
-            ? "Done for today"
-            : "Nothing due today";
+            ? "Cards done for today"
+            : "No cards due today";
   const waiting = dueSummary.dueCount - due + (dueSummary.newCount - fresh);
   const hasSession = due > 0 || fresh > 0;
-  // Nothing for a session to take. Offering a button here only opened "Nothing due today", so there is none. When the only thing waiting is
+  // Nothing for a session to take. Offering a button here only opened "No cards due today", so there is none. When the only thing waiting is
   // new cards over the person's daily limit, the card says so and points at the setting (the limit itself is never raised from here).
   const overLimit = !hasSession ? dueSummary.newCount : 0;
 

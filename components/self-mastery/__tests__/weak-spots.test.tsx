@@ -27,7 +27,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 vi.mock("@/components/shell/page-header", () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
 
-const spot = (n: number, over: Partial<WeakSpot> = {}): WeakSpot => ({ lessonId: `l${n}`, title: `Idea ${n}`, bookId: "b1", bookTitle: "Pricing", misses: 2, sureMiss: false, lastMissAt: "2026-12-01T00:00:00Z", missedCardId: `c${n}`, wellSinceMiss: false, ...over });
+const spot = (n: number, over: Partial<WeakSpot> = {}): WeakSpot => ({ lessonId: `l${n}`, title: `Idea ${n}`, bookId: "b1", bookTitle: "Pricing", misses: 2, sureMiss: false, lastSureMissAt: null, lastMissAt: "2026-12-01T00:00:00Z", missedCardId: `c${n}`, wellSinceMiss: false, ...over });
 const card = (n: number, repsAtLoad: number) => ({ id: `c${n}`, lessonId: `l${n}`, bookId: "b1", promptType: "free_recall" as const, prompt: `Question ${n}?`, reason: "due" as const, queuePosition: n, repsAtLoad });
 const drillSession = (cards: ReturnType<typeof card>[]) => ({
   session: { id: "s1", userId: "u1", localDate: "2026-12-03", startedAt: "2026-12-03T10:00:00Z", endedAt: null, cardsReviewed: 0, newCardsIntroduced: 0 },

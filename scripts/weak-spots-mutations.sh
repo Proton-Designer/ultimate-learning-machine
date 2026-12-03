@@ -71,7 +71,7 @@ plant window_of_six $RULE 'newest.slice(0, LOOK_BACK)' 'newest.slice(0, LOOK_BAC
 plant window_of_four $RULE 'newest.slice(0, LOOK_BACK)' 'newest.slice(0, LOOK_BACK - 1)'
 plant one_miss_enough $RULE 'misses.length < MISSES_TO_LIST && !sureMiss' 'misses.length < 1 && !sureMiss'
 plant sure_ignored $RULE 'misses.length < MISSES_TO_LIST && !sureMiss' 'misses.length < MISSES_TO_LIST'
-plant sure_on_any_answer $RULE 'misses.some((a) => a.sure)' 'newest.some((a) => a.sure)'
+plant sure_on_any_answer $RULE 'misses.find((a) => a.sure)' 'newest.find((a) => a.sure)'
 plant same_day_takes_it_off $RULE 'day(a.at) > day(last.at)' 'day(a.at) >= day(last.at)'
 plant never_leaves $RULE 'if (wellAfter.some((a) => day(a.at) > day(last.at))) return null;' ''
 plant hard_is_well $RULE 'a.rating >= WELL_RATING' 'a.rating > MISS_RATING'
