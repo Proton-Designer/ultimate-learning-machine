@@ -329,6 +329,7 @@ insert into public.book_recalls (user_id, id, book_id, written) values (:A, 'ac0
 insert into public.book_recall_ideas (user_id, recall_id, lesson_id, mark) values (:A, 'ac000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'missed');
 insert into public.book_rankings (user_id, book_id, ranked_at, ideas) values (:A, 'a1000000-0000-0000-0000-000000000001', now(), 1);
 insert into public.lesson_importance (user_id, book_id, lesson_id, tier, reason) values (:A, 'a1000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'core', 'the rest hangs on it');
+insert into public.book_goals (user_id, book_id, goal) values (:A, 'a1000000-0000-0000-0000-000000000001', 'Charisma');
 insert into public.ingestion_jobs (book_id, user_id) values ('a1000000-0000-0000-0000-000000000001', :A);
 insert into public.ingestion_job_stage_attempts (job_id, user_id, stage) select id, user_id, 'queued' from public.ingestion_jobs where user_id = :A;
 insert into public.mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at)
@@ -999,6 +1000,35 @@ do $$ begin perform ulm_test.expect_err($q$select public.claim_ranking('f1000000
 commit;
 select public.purge_user_data('f0000000-0000-0000-0000-00000000000f');
 do $$ begin if exists (select 1 from public.book_rankings where user_id = 'f0000000-0000-0000-0000-00000000000f') or exists (select 1 from public.lesson_importance where user_id = 'f0000000-0000-0000-0000-00000000000f') then raise exception 'ranking: rows left after the account was purged'; end if; end $$;
+
+\echo == 5k. goals (file 20261203000900): a person of their own (F) sets one on their own book, not on another's; only the goal can change; a connector session sees none
+insert into auth.users (id, aud, role, email) values ('ffffffff-0000-0000-0000-00000000000f', 'authenticated', 'authenticated', 'goal@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"ffffffff-0000-0000-0000-00000000000f","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'ffffffff-0000-0000-0000-00000000000f', true);
+insert into public.books (id, title, status) values ('f1000000-0000-0000-0000-0000000000f1', 'Book for a goal', 'ready');
+do $$
+begin
+  insert into public.book_goals (user_id, book_id, goal) values (auth.uid(), 'f1000000-0000-0000-0000-0000000000f1', 'Charisma');
+  update public.book_goals set goal = 'Calm';
+  if (select count(*) from public.book_goals) <> 1 then raise exception 'goals: expected the own one only'; end if;
+  perform ulm_test.expect_err($q$insert into public.book_goals (user_id, book_id, goal) values (auth.uid(), 'a1000000-0000-0000-0000-000000000001', 'x')$q$, '23503'); -- a goal on another person's book
+  perform ulm_test.expect_err($q$insert into public.book_goals (user_id, book_id, goal) values ('aaaaaaaa-0000-0000-0000-00000000000a', 'a1000000-0000-0000-0000-000000000001', 'x')$q$, '42501'); -- a goal for another person
+  perform ulm_test.expect_err($q$update public.book_goals set book_id = 'a1000000-0000-0000-0000-000000000001'$q$, '42501'); -- a goal could be moved
+  perform ulm_test.expect_err($q$update public.book_goals set goal = '  '$q$, '23514'); -- an empty goal
+  perform ulm_test.expect_err($q$update public.book_goals set goal = repeat('x', 41)$q$, '23514'); -- an endless goal
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"ffffffff-0000-0000-0000-00000000000f","role":"authenticated","ulm_connector":true}', true), set_config('request.jwt.claim.sub', 'ffffffff-0000-0000-0000-00000000000f', true);
+do $$
+begin
+  if exists (select 1 from public.book_goals) then raise exception 'a connector session reads goals'; end if;
+  perform ulm_test.expect_err($q$insert into public.book_goals (user_id, book_id, goal) values (auth.uid(), 'f1000000-0000-0000-0000-0000000000f1', 'x')$q$, '42501'); -- a connector session set a goal
+end $$;
+commit;
+select public.purge_user_data('ffffffff-0000-0000-0000-00000000000f');
 
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$

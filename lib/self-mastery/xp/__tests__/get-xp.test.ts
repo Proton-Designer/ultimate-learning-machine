@@ -21,17 +21,17 @@ function fake(tables: Record<string, unknown[]>, fail?: string) {
 describe("loadXpRows", () => {
   it("reads only the person's own rows, only Good and Easy, remembered, adopted and passed", async () => {
     const { client, calls } = fake({
-      reviews: [{ card_id: "c1", reviewed_at: "t1" }],
-      book_recalls: [{ id: "r1", made_at: "t2" }],
+      reviews: [{ card_id: "c1", book_id: "b1", reviewed_at: "t1" }],
+      book_recalls: [{ id: "r1", book_id: "b2", made_at: "t2" }],
       book_recall_ideas: [{ recall_id: "r1", lesson_id: "l1" }, { recall_id: "gone", lesson_id: "l2" }],
-      lesson_promotions: [{ id: "p1", lesson_id: "l3" }],
+      lesson_promotions: [{ id: "p1", lesson_id: "l3", lessons: { book_id: "b3" } }],
       lesson_verdicts: [{ promotion_id: "p1", verdict_at: "t3" }, { promotion_id: "gone", verdict_at: "t3" }],
       book_tests: [{ book_id: "b1", finished_at: "t4" }, { book_id: "b2", finished_at: null }],
     });
     expect(await loadXpRows(client, "me")).toEqual({
-      recalls: [{ cardId: "c1", at: "t1" }],
-      remembered: [{ lessonId: "l1", at: "t2" }],
-      applied: [{ lessonId: "l3", at: "t3" }],
+      recalls: [{ cardId: "c1", bookId: "b1", at: "t1" }],
+      remembered: [{ lessonId: "l1", bookId: "b2", at: "t2" }],
+      applied: [{ lessonId: "l3", bookId: "b3", at: "t3" }],
       passed: [{ bookId: "b1", at: "t4" }],
     });
     for (const t of ["reviews", "book_recalls", "book_recall_ideas", "lesson_promotions", "lesson_verdicts", "book_tests"]) expect(calls[t]).toContainEqual(["eq", "user_id", "me"]);
