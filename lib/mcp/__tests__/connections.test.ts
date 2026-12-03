@@ -138,6 +138,21 @@ describe("endConnection", () => {
     expect(r).toEqual({ ok: true, ended: 0, message: "That connection was already ended." });
     expect(service.calls).toHaveLength(0);
   });
+  it("a revoke that changed nothing while the token is STILL live (refused by the row rules) is a failure and takes no renewal key away", async () => {
+    const person = fake({ "mcp_access_tokens.update": { data: [] }, "mcp_access_tokens.select": { data: [{ id: T1 }] }, "mcp_oauth_refresh_tokens.select": { count: 1 } });
+    const service = fake({});
+    const r = await endConnection(deps(person.client, service.client), T1);
+    expect(r).toMatchObject({ ok: false, ended: 0 });
+    expect(r.message).toMatch(/may still be connected/);
+    expect(service.calls).toHaveLength(0);
+    expect(person.calls.some((c) => c.table === "mcp_oauth_refresh_tokens")).toBe(false);
+  });
+  it("not being able to tell whether the token is still live (nothing changed) is a failure too", async () => {
+    const person = fake({ "mcp_access_tokens.update": { data: [] }, "mcp_access_tokens.select": { error: { message: "x" } } });
+    const service = fake({});
+    expect((await endConnection(deps(person.client, service.client), T1)).ok).toBe(false);
+    expect(service.calls).toHaveLength(0);
+  });
   it("an id that is not an id is refused before any database call", async () => {
     const person = fake({});
     for (const bad of ["", "abc", "1; drop table x", `${T1}%`, null as unknown as string, 5 as unknown as string]) {
@@ -183,6 +198,12 @@ describe("endAllConnections", () => {
     expect(upd.filters).toEqual([["eq", "user_id", ME], ["is", "revoked_at", null]]);
     const del = service.calls.find((c) => c.op === "delete")!;
     expect(del.filters).toEqual([["eq", "user_id", ME]]);
+  });
+  it("a revoke that changed nothing while live tokens remain is a failure and removes no renewal key", async () => {
+    const person = fake({ "mcp_access_tokens.update": { data: [] }, "mcp_access_tokens.select": { data: [{ id: T1 }] }, "mcp_oauth_refresh_tokens.select": { count: 2 } });
+    const service = fake({});
+    expect(await endAllConnections(deps(person.client, service.client))).toMatchObject({ ok: false, ended: 0 });
+    expect(service.calls).toHaveLength(0);
   });
   it("nothing to end: success, and the server key is never used (so a setup without the key is not a false alarm)", async () => {
     const person = fake({ "mcp_access_tokens.update": { data: [] }, "mcp_oauth_refresh_tokens.select": { count: 0 } });

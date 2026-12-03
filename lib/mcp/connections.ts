@@ -186,6 +186,15 @@ async function hasRenewalKeys(person: Person, userId: string, accessTokenId: str
   return (count ?? 0) > 0;
 }
 
+/** After a revoke that changed no row: is a live token of the person still there (so the revoke did not take)? Null = could not tell. */
+async function stillLive(person: Person, userId: string, tokenId: string | null): Promise<boolean | null> {
+  let q = person.from("mcp_access_tokens").select("id").eq("user_id", userId).is("revoked_at", null);
+  if (tokenId !== null) q = q.eq("id", tokenId);
+  const { data, error } = await q.limit(1);
+  if (error || !data) return null;
+  return data.length > 0;
+}
+
 /** End ONE of the person's connections. Idempotent: one that is already ended, or is not theirs, ends nothing and says so. */
 export async function endConnection(deps: ConnectionDeps, tokenId: string): Promise<EndResult> {
   const { person, service, userId } = deps;
@@ -199,6 +208,9 @@ export async function endConnection(deps: ConnectionDeps, tokenId: string): Prom
     .select("id");
   if (revoked.error) return { ok: false, ended: 0, message: COULD_NOT };
   const ended = (revoked.data ?? []).length;
+  // renewal keys are only cleared for a token that really is revoked: a refused revoke (no right to the row) changes no row, and must not
+  // be followed by taking its keys away
+  if (ended === 0 && (await stillLive(person, userId, tokenId)) !== false) return { ok: false, ended: 0, message: COULD_NOT };
 
   const has = await hasRenewalKeys(person, userId, tokenId);
   if (has === null) return { ok: false, ended, message: COULD_NOT };
@@ -220,6 +232,7 @@ export async function endAllConnections(deps: ConnectionDeps): Promise<EndResult
     .select("id");
   if (revoked.error) return { ok: false, ended: 0, message: COULD_NOT };
   const ended = (revoked.data ?? []).length;
+  if (ended === 0 && (await stillLive(person, userId, null)) !== false) return { ok: false, ended: 0, message: COULD_NOT };
 
   const has = await hasRenewalKeys(person, userId, null);
   if (has === null) return { ok: false, ended, message: COULD_NOT };
