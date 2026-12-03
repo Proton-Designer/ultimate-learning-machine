@@ -267,11 +267,11 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
             <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Answer</h3>
             <p className="text-base leading-relaxed" data-testid="feed-answer">{answer}</p>
           </section>
-          <fieldset className="flex flex-col gap-2" disabled={!online || phase === "saving"}>
+          <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-sm text-muted-foreground">How did you do?</legend>
             <div className="grid grid-cols-2 gap-2">
               {RATINGS.map((r) => (
-                <Button key={r.value} type="button" variant={r.value === 3 ? "default" : "outline"} onClick={() => rate(r.value)} title={r.hint} aria-label={`${r.label}: ${r.hint}`}>
+                <Button key={r.value} type="button" variant={r.value === 3 ? "default" : "outline"} disabled={!online || phase === "saving"} onClick={() => rate(r.value)} title={r.hint} aria-label={`${r.label}: ${r.hint}`}>
                   {r.label}
                 </Button>
               ))}

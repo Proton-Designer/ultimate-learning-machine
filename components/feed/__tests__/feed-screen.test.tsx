@@ -86,6 +86,12 @@ describe("moving between cards earns and saves nothing", () => {
     fireEvent.keyDown(region, { key: "ArrowDown" });
     expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 600 }));
     expect(screen.getByTestId("feed-position").textContent).toBe("2 / 4");
+    fireEvent.keyDown(region, { key: "ArrowUp" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("1 / 4");
+    fireEvent.keyDown(region, { key: "PageDown" });
+    fireEvent.keyDown(region, { key: "PageDown" });
+    fireEvent.keyDown(region, { key: "PageUp" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("2 / 4");
     fireEvent.keyDown(region, { key: "End" });
     expect(screen.getByTestId("feed-position").textContent).toBe("4 / 4");
     fireEvent.keyDown(region, { key: "ArrowDown" }); // already at the end: stays
@@ -267,6 +273,24 @@ describe("an answer that gets no reply: it may have been saved, so it is never o
     });
     expect(q.getByTestId("feed-message").textContent).toBe("The answer did not load in time. Nothing was saved. Try again.");
     expect((q.getByRole("button", { name: "Show answer" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("offline after the answer is shown", () => {
+  it("the rating buttons are switched off while offline (nothing is sent), and work again online", async () => {
+    render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => q.getByTestId("feed-answer"));
+    setOnline(false);
+    const gotIt = q.getByRole("button", { name: /Got it/ }) as HTMLButtonElement;
+    expect(gotIt.matches(":disabled")).toBe(true);
+    fireEvent.click(gotIt);
+    expect(gradeCard).not.toHaveBeenCalled();
+    expect(startFeedSession).not.toHaveBeenCalled();
+    expect(q.getByText("You are offline. Answering needs a connection.")).toBeTruthy();
+    setOnline(true);
+    expect((q.getByRole("button", { name: /Got it/ }) as HTMLButtonElement).matches(":disabled")).toBe(false);
   });
 });
 
