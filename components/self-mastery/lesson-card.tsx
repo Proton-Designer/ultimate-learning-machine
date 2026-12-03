@@ -11,6 +11,8 @@ import { LessonTries } from "@/components/promotions/lesson-tries";
 import { OwnExample } from "./own-example";
 import { LessonStory } from "./lesson-story";
 import type { Story } from "@/lib/self-mastery/stories/store";
+import { TIER_WORDS } from "@/lib/self-mastery/ranking/rules";
+import type { IdeaRank } from "@/lib/self-mastery/ranking/store";
 import type { LessonTry, PromotionOfLesson } from "@/lib/promotions/types";
 import type { BookDetailLesson, EvidenceStrength } from "@/lib/self-mastery/types";
 
@@ -38,13 +40,22 @@ export type LessonStoryState = { story: Story | null } | "failed" | null;
 // readerHref: the reader page of this book, or null when it cannot be read there (the source-passage dialog then offers no link).
 // The order is the reading order: why it works, the idea, an example (the book's words, then the person's world), how to use it.
 /** `promotion` "unknown": what is being tried could not be read, so nothing is offered (the page says why). */
-export function LessonCard({ lesson, readerHref = null, promotion = null, tries = [], own = null, story = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | "unknown" | null; tries?: LessonTry[]; own?: OwnExampleState; story?: LessonStoryState }) {
+export function LessonCard({ lesson, readerHref = null, promotion = null, tries = [], own = null, story = null, ranking = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | "unknown" | null; tries?: LessonTry[]; own?: OwnExampleState; story?: LessonStoryState ; ranking?: IdeaRank | "unranked" | null }) {
   const [drillDownOpen, setDrillDownOpen] = useState(false);
   const reviewedCount = lesson.cards.filter((c) => c.state !== "new").length;
 
   return (
     <div className="flex flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere]">
       <h3 className="text-base font-semibold text-foreground">{lesson.title}</h3>
+      {ranking === "unranked" ? (
+        <p className="-mt-3 text-xs text-muted-foreground" data-testid="lesson-ranking">
+          Added after the ranking: not ranked.
+        </p>
+      ) : ranking ? (
+        <p className="-mt-3 text-xs text-muted-foreground" data-testid="lesson-ranking">
+          <span className="font-medium text-foreground">{TIER_WORDS[ranking.tier]}</span> (your AI): {ranking.reason}
+        </p>
+      ) : null}
 
       {lesson.mechanism ? (
         <div className="flex gap-2.5">

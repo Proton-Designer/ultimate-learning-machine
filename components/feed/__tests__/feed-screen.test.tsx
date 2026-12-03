@@ -489,3 +489,14 @@ describe("a question: an answer of one's own, typed or spoken", () => {
     }
   });
 });
+
+describe("rankings that couldn't be read", () => {
+  it("are said above the feed; otherwise nothing is said about them", () => {
+    const first = render(<FeedScreen items={items} />);
+    expect(screen.queryByTestId("feed-rankings-failed")).toBeNull();
+    first.unmount();
+    render(<FeedScreen items={items} rankingsFailed />);
+    expect(screen.getByTestId("feed-rankings-failed")).toHaveTextContent("Your AI rankings couldn't be loaded just now: ideas are in the usual order.");
+    expect(screen.getAllByTestId("feed-lesson").length).toBeGreaterThan(0);
+  });
+});

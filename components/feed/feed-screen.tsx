@@ -43,7 +43,9 @@ function elapsedSince(shownAt: number | null): number {
 }
 
 /** The feed: one idea per full-screen card, a question from a due card every few cards. Moving between cards does nothing but move; only an answer to a question is saved. */
-export function FeedScreen({ items: loaded }: { items: FeedItem[] }) {
+export const RANKINGS_FAILED = "Your AI rankings couldn't be loaded just now: ideas are in the usual order.";
+
+export function FeedScreen({ items: loaded, rankingsFailed = false }: { items: FeedItem[]; rankingsFailed?: boolean }) {
   // the list stays as it was when the screen opened: saving an answer refreshes the page's data (the answered card is no longer due), and a list that
   // followed it would remove the card under the person's eyes, with its "Saved" words, and shift every card after it
   const [items] = useState(loaded);
@@ -117,6 +119,11 @@ export function FeedScreen({ items: loaded }: { items: FeedItem[] }) {
   return (
     <div className="relative mx-auto max-w-2xl">
       <h1 className="sr-only">Feed</h1>
+      {rankingsFailed ? (
+        <p role="status" className="mx-4 mt-3 text-sm text-muted-foreground" data-testid="feed-rankings-failed">
+          {RANKINGS_FAILED}
+        </p>
+      ) : null}
       {!online && (
         <p role="status" className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-sm" data-testid="feed-offline">
           <WifiOff className="size-4 shrink-0" aria-hidden />

@@ -1,3 +1,4 @@
+import { TIER_WORDS, type Tier } from "@/lib/self-mastery/ranking/rules";
 import { VECTOR_WORD_FLOOR, overlap, prepare, sameIdea, type Prepared } from "./similarity";
 import { pairKey, type Verdicts } from "./verdicts";
 
@@ -21,6 +22,10 @@ export interface LessonIdea {
   rank: number;
   vector: number[] | null;
   vectorModel: string | null;
+  /** The group the person's AI put this lesson in, when its book has been ranked (card F16). */
+  tier?: Tier;
+  /** Its book has been ranked: a lesson without a group was added afterwards. */
+  rankedBook?: boolean;
 }
 
 export interface ConceptSource {
@@ -50,7 +55,7 @@ export interface Concept {
   joinedBy: "words" | "meaning" | "ai" | null;
 }
 
-/** The share of a book's lesson list, from the top, that counts as core even when no other book has the idea. */
+/** The share of a book's lesson list, from the top, that counts as core when no other book has the idea and its book has no ranking. */
 export const CORE_SHARE = 0.2;
 
 interface Member {
@@ -182,11 +187,15 @@ function toConcept(g: Group): Concept & { bestPlace: number } {
   const lead = members[0]!;
   const bookCount = g.books.size;
   const nearTop = lead.position <= Math.ceil(lead.of * CORE_SHARE);
-  const core = bookCount > 1 || nearTop;
+  // the person's AI ranking of that book, when there is one, decides instead of the list place
+  const tier = lead.lesson.tier;
+  const core = bookCount > 1 || (tier ? tier === "core" : nearTop);
   // The words speak of the LIST, never of the book: the order behind it (lessons.rank) is not where an idea stands in the book, and in a book whose ideas
   // were all kept it was not a choice of what comes first either (merge.ts, clusterAndRank).
   const list = `the lesson list of ${lead.lesson.bookTitle}`;
-  const why = bookCount > 1 ? `Core: ${bookCount} of your books say it.` : nearTop ? `Core: near the top of ${list} (number ${lead.position} of ${lead.of}).` : `One book: number ${lead.position} of ${lead.of} on ${list}.`;
+  const byPlace = nearTop ? `Core: near the top of ${list} (number ${lead.position} of ${lead.of}).` : `One book: number ${lead.position} of ${lead.of} on ${list}.`;
+  const byAi = tier === "core" ? `Core: your AI ranked it core in ${lead.lesson.bookTitle}.` : tier ? `One book: your AI ranked it ${TIER_WORDS[tier].toLowerCase()} in ${lead.lesson.bookTitle}.` : null;
+  const why = bookCount > 1 ? `Core: ${bookCount} of your books say it.` : (byAi ?? `${byPlace}${lead.lesson.rankedBook ? " It was added after that book was ranked." : ""}`);
   return {
     id: lead.lesson.lessonId,
     name: lead.lesson.title,
@@ -210,13 +219,10 @@ function toConcept(g: Group): Concept & { bestPlace: number } {
   };
 }
 
-/**
- * Core ideas first: ideas in more books, then the ones nearest the top of their book's lesson list. That one order puts every core entry before every other one (an idea
- * of two books is core; among one-book ideas the core ones are exactly those nearest the top), so core needs no sort rule of its own.
- */
+/** Core ideas first: ideas in more books, then the other core ones, then the rest; within each, nearest the top of their book's lesson list first. */
 export function buildConcepts(lessons: readonly LessonIdea[], verdicts: Verdicts = NO_VERDICTS): Concept[] {
   return group(placed(lessons), verdicts)
     .map(toConcept)
-    .sort((a, b) => b.bookCount - a.bookCount || a.bestPlace - b.bestPlace || byText(a.name, b.name) || byText(a.id, b.id))
+    .sort((a, b) => b.bookCount - a.bookCount || Number(b.core) - Number(a.core) || a.bestPlace - b.bestPlace || byText(a.name, b.name) || byText(a.id, b.id))
     .map(({ bestPlace: _bestPlace, ...concept }) => concept);
 }

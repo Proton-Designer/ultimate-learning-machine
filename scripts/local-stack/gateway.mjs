@@ -184,6 +184,14 @@ function fakeText(json) {
   if (typeof system === "string" && /wrote from memory/i.test(system)) {
     return JSON.stringify({ ideas: [{ n: 1, group: "remembered" }, { n: 2, group: "missed" }] });
   }
+  // "rank this book's ideas": the last idea first and as core, then the others as core too (more than the limit, so the lowering can be seen), the last listed nice to know
+  if (typeof system === "string" && /sort the ideas of one book/i.test(system)) {
+    const sent = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/<ideas>\n(.*)\n<\/ideas>/)?.[1];
+    let numbers = [];
+    try { numbers = JSON.parse(sent ?? "[]").map((i) => i.n); } catch { /* not JSON */ }
+    const order = [...numbers.slice(-1), ...numbers.slice(0, -1)];
+    return JSON.stringify({ ideas: order.map((n, k) => ({ n, group: k < 3 ? "core" : k === order.length - 1 ? "nice" : "useful", reason: `Local fake reason for idea ${n}: no real AI service was used.` })) });
+  }
   // "how would both authors handle this?": a whole made-up answer that names two ideas of the first book, one of the second, and one that was never sent
   if (typeof system === "string" && /how the thinking of two books/i.test(system)) {
     return JSON.stringify({ a: { answer: "Local fake answer from the first book: you would start with one small block of time. No real AI service was used.", ideas: ["a1", "a2"] }, b: { answer: "Local fake answer from the second book: you would make the first step easy.", ideas: ["b1", "b99"] }, compare: "Local fake: both start small; they differ on how often." });

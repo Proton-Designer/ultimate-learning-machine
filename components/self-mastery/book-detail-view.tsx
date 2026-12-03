@@ -19,6 +19,9 @@ import { ScenarioWriter } from "./scenario-writer";
 import { countLessonsWithoutScenario } from "@/lib/self-mastery/count-missing-scenarios";
 import { loadBookTest } from "@/lib/self-mastery/book-test/for-book";
 import { BookTestCard } from "./book-test-card";
+import { RankingPanel } from "./ranking-panel";
+import { loadRankingForBook } from "@/lib/self-mastery/ranking/for-book";
+import { coreFirst } from "@/lib/self-mastery/ranking/rules";
 
 export const TRYING_FAILED = "What you're trying couldn't be loaded just now, so \"Try this\" isn't offered. Reload to try again.";
 export const TRIES_FAILED = "Your earlier check-in answers couldn't be loaded just now. Reload to try again.";
@@ -26,7 +29,7 @@ export const TRIES_FAILED = "Your earlier check-in answers couldn't be loaded ju
 // No "Start studying" button on this page: the review session is entered from the library and the review page and mixes
 // lessons across books. This page owns the per-book detail (lessons, mechanism / action_template, provenance, memory strength).
 // `libraryHref` is where the back link goes.
-export async function BookDetailView({ bookId, libraryHref }: { bookId: string; libraryHref: string }) {
+export async function BookDetailView({ bookId, libraryHref, listOrder = false }: { bookId: string; libraryHref: string; listOrder?: boolean }) {
   const book = await getBookDetail(bookId);
   if (!book) notFound();
 
@@ -38,6 +41,10 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
 
   const own = book.status === "ready" && book.lessons.length > 0 ? await loadOwnExamples(book.lessons.map((l) => l.id)) : null;
   const stories = book.status === "ready" && book.lessons.length > 0 ? await loadLessonStories(book.lessons.map((l) => l.id)) : null;
+  // the person's AI ranking of this book's ideas: core first unless they ask for the list order
+  const ranking = book.status === "ready" && book.lessons.length > 0 ? await loadRankingForBook(bookId, lessonIds) : null;
+  const byRank = ranking?.byLesson ?? null;
+  const lessons = byRank && !listOrder ? coreFirst(book.lessons, (l) => byRank.get(l.id)?.tier) : book.lessons;
   const finalTest = book.status === "ready" && book.lessons.length > 0 ? await loadBookTest(bookId) : null;
   // lessons that have no scenario question yet; when this cannot be read the offer is simply not shown
   const withoutScenario = book.status === "ready" && book.lessons.length > 0 ? await countLessonsWithoutScenario(bookId).catch(() => 0) : 0;
@@ -143,6 +150,7 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
             </span>
           </Link>
           <ScenarioWriter bookId={bookId} missing={withoutScenario} />
+          {ranking ? <RankingPanel bookId={bookId} view={ranking.view} listOrder={listOrder} /> : null}
           {promotions === null ? (
             <p className="text-sm text-muted-foreground" role="status" data-testid="trying-failed">
               {TRYING_FAILED}
@@ -154,9 +162,9 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
             </p>
           ) : null}
           <div className="flex flex-col gap-4">
-            {book.lessons.map((lesson) => (
+            {lessons.map((lesson) => (
               <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">
-                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} />
+                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} />
               </div>
             ))}
           </div>
