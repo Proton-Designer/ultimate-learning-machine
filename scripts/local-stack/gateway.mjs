@@ -184,7 +184,7 @@ function fakeText(json) {
   if (typeof system === "string" && /wrote from memory/i.test(system)) {
     return JSON.stringify({ ideas: [{ n: 1, group: "remembered" }, { n: 2, group: "missed" }] });
   }
-  // "rank this book's ideas": the last idea first and as core, then the others as core too (more than the limit, so the lowering can be seen), the last listed nice to know
+  // "rank this book's ideas": the last idea first, the first three listed called core (more than the limit on a book of ten ideas or fewer, so the lowering can be seen), the last listed nice to know
   if (typeof system === "string" && /sort the ideas of one book/i.test(system)) {
     const sent = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/<ideas>\n(.*)\n<\/ideas>/)?.[1];
     let numbers = [];
