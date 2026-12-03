@@ -129,7 +129,7 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, tries 
       ) : null}
 
       {angles ? <LessonAngles lessonId={lesson.id} lessonTitle={lesson.title} state={angles} /> : null}
-      {own && own !== "failed" && own.hasProfile && lesson.cards.some((c) => c.promptType === "application" && c.state === "new") ? <ScenarioMine lessonId={lesson.id} lessonTitle={lesson.title} /> : null}
+      {own && own !== "failed" && own.hasProfile && lesson.cards.some((c) => c.promptType === "application" && c.state === "new" && !c.paused) ? <ScenarioMine lessonId={lesson.id} lessonTitle={lesson.title} /> : null}
       <LessonPractice lessonId={lesson.id} lessonTitle={lesson.title} />
 
       {promotion === "unknown" ? null : <PromoteLessonSheet lessonId={lesson.id} lessonTitle={lesson.title} actionTemplate={lesson.actionTemplate} existingPromotion={promotion} />}

@@ -17,7 +17,7 @@ type TypedClient = SupabaseClient<Database>;
 export const FEATURE = "scenario_questions";
 export const TIMEOUT_MS = 30_000;
 
-export type MineResult = { status: "rewritten" | "no_profile" | "gone" | "answered" | "no_key" } | { status: "limit" | "failed"; message: string };
+export type MineResult = { status: "rewritten" | "no_profile" | "gone" | "answered" | "paused" | "no_key" } | { status: "limit" | "failed"; message: string };
 
 const COULD_NOT_LOOK = "Your lesson couldn't be read just now. Nothing was sent.";
 
@@ -40,9 +40,10 @@ export async function rewriteScenario(client: TypedClient, userId: string, lesso
     .maybeSingle();
   if (lesson.error) return { status: "failed", message: COULD_NOT_LOOK };
   if (!lesson.data?.core_claim?.trim()) return { status: "gone" };
-  const found = await client.from("cards").select("id").eq("lesson_id", lessonId).eq("user_id", userId).eq("prompt_type", "application").is("suspended_at", null).order("id", { ascending: true }).limit(1).maybeSingle();
+  const found = await client.from("cards").select("id, suspended_at").eq("lesson_id", lessonId).eq("user_id", userId).eq("prompt_type", "application").order("suspended_at", { ascending: true, nullsFirst: true }).order("id", { ascending: true }).limit(1).maybeSingle();
   if (found.error) return { status: "failed", message: COULD_NOT_LOOK };
   if (!found.data) return { status: "gone" };
+  if (found.data.suspended_at !== null) return { status: "paused" };
   const cardId = found.data.id;
   const before = await stateOf(client, userId, cardId);
   if (before === "failed") return { status: "failed", message: COULD_NOT_LOOK };

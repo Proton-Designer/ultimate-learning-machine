@@ -84,8 +84,9 @@ describe("one scenario question in the person's own work, as two people", () => 
   });
   it("another person's idea (even asked for under their id), one begun, a paused one, one not in the book, one in a binned book: nothing sent, nothing changed", async () => {
     const before = others();
-    for (const [user, l] of [[A, id("b", 10)], [B, id("b", 10)], [A, id("a", 12)], [A, id("a", 13)], [A, id("a", 20)]] as const) expect(await mine.rewriteScenario(dbA, user, l)).toEqual({ status: "gone" });
+    for (const [user, l] of [[A, id("b", 10)], [B, id("b", 10)], [A, id("a", 13)], [A, id("a", 20)]] as const) expect(await mine.rewriteScenario(dbA, user, l)).toEqual({ status: "gone" });
     expect(await mine.rewriteScenario(dbA, A, id("a", 11))).toEqual({ status: "answered" });
+    expect(await mine.rewriteScenario(dbA, A, id("a", 12))).toEqual({ status: "paused" });
     expect(await mine.rewriteScenario(client({ role: "anon" }), B, id("b", 10))).toMatchObject({ status: "failed" });
     expect(sent).toEqual([]);
     expect(others()).toBe(before);

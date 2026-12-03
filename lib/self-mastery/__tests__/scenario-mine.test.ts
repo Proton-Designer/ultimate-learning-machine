@@ -26,7 +26,7 @@ function db(over: Record<string, unknown> = {}, states: unknown[] = [{ data: { s
       for (const step of ["eq", "is"]) chain[step] = (c: string, v: unknown) => (call.where.push([c, v]), chain);
       chain["maybeSingle"] = async () => {
         if (table === "lessons") return over["lesson"] ?? { data: LESSON, error: null };
-        if (table === "cards" && verb === "select") return over["card"] ?? { data: { id: "k" }, error: null };
+        if (table === "cards" && verb === "select") return over["card"] ?? { data: { id: "k", suspended_at: null }, error: null };
         return states[Math.min(look++, states.length - 1)];
       };
       return chain;
@@ -54,6 +54,7 @@ describe("one scenario question in the person's own work", () => {
   it.each<[string, () => ReturnType<typeof db>, unknown]>([
     ["no such idea", () => db({ lesson: { data: null, error: null } }), { status: "gone" }],
     ["no scenario question", () => db({ card: { data: null, error: null } }), { status: "gone" }],
+    ["a paused scenario question", () => db({ card: { data: { id: "k", suspended_at: "2026-12-01T00:00:00Z" }, error: null } }), { status: "paused" }],
     ["already answered", () => db({}, [state("learning")]), { status: "answered" }],
     ["no place in review", () => db({}, [{ data: null, error: null }]), { status: "gone" }],
     ["a failed read of the idea", () => db({ lesson: { data: null, error: {} } }), { status: "failed", message: expect.stringContaining("Nothing was sent") }],

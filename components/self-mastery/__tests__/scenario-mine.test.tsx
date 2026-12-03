@@ -23,7 +23,7 @@ describe("set its scenario in my work", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe(wordsFor({ status: "rewritten" })));
     expect(press).toHaveBeenCalledWith("l");
   });
-  it.each(["answered", "gone", "no_profile"] as const)("%s is said", async (status) => {
+  it.each(["answered", "paused", "gone", "no_profile"] as const)("%s is said", async (status) => {
     press.mockResolvedValue({ status });
     render(<ScenarioMine lessonId="l" lessonTitle="Space it" />);
     fireEvent.click(button());

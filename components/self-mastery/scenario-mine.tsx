@@ -14,6 +14,7 @@ export const NO_ANSWER = "ULM didn't answer in time, so we can't tell whether th
 export function wordsFor(result: MineResult): string {
   if (result.status === "rewritten") return "Rewritten. You'll see it when it comes up in review.";
   if (result.status === "answered") return "You've already answered this scenario question, so it keeps its words.";
+  if (result.status === "paused") return "This idea's questions are paused, so its scenario question keeps its words. Nothing was sent.";
   if (result.status === "gone") return "This idea has no scenario question to rewrite any more. Reload the page.";
   if (result.status === "no_profile") return "There is nothing under About you in Settings, so nothing was sent.";
   if (result.status === "no_key") return "This needs your own AI key. You can add one in Settings. Nothing was sent.";

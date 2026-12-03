@@ -54,6 +54,7 @@ interface CardRow {
   id: string;
   lesson_id: string;
   prompt_type: "free_recall" | "application" | "cloze" | "why";
+  suspended_at: string | null;
 }
 
 interface CardStateRow {
@@ -152,7 +153,7 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
   };
 
   const { data: cardRows, error: cardsError } = await untypedFrom(supabase, "cards")
-    .select("id, lesson_id, prompt_type")
+    .select("id, lesson_id, prompt_type, suspended_at")
     .eq("book_id", bookId)
     .eq("user_id", userId)
     .returns<CardRow[]>();
@@ -217,6 +218,7 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
       return {
         cardId: c.id,
         promptType: c.prompt_type,
+        paused: c.suspended_at != null,
         state: row?.state ?? "new",
         stability: row?.stability ?? null,
         lastReviewAt: row?.last_review_at ?? null,
