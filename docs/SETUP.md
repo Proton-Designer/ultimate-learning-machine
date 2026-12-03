@@ -76,6 +76,7 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 10. `20261203000400_book_tests.sql` (the final test of a book; until it is applied no final test is offered and everything else works; safe to run twice)
 11. `20261203000500_podcast_episodes.sql` (the parts of a book's podcast; until it is applied the Podcast page says it is not set up and everything else works; safe to run twice)
 12. `20261203000600_book_recalls.sql` (free recall of a book; safe to run twice)
+13. `20261203000900_book_goals.sql` (**NEW, NOT applied to the real project yet**: a goal per book; until it is applied the goal isn't offered and everything else works; safe to run twice)
 
 **Already applied to the real project: files 1 to 12. Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.

@@ -7,7 +7,7 @@ import { getOfflinePack } from "@/app/(app)/settings/offline-actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { offlineSupported, readPack, removePack, savePack } from "@/lib/offline/browser";
 
-export const OFFLINE_ABOUT = "Keeps up to 24 ideas, 20 stories and 20 due cards in this browser. With no internet, open ULM in this browser to use them.";
+export const OFFLINE_ABOUT = "Keeps up to 24 ideas, 20 stories and 20 due cards with their answers in this browser. With no internet, open ULM in this browser to use them.";
 export const OFFLINE_LIMITS = "Practice without internet isn't saved and doesn't change your reviews. Anyone who can use this browser can read what is kept; signing out removes it.";
 export const OFFLINE_CANNOT = "This browser can't keep things for use without internet.";
 const FAILED = "Couldn't download it. Nothing was changed. Try again.";

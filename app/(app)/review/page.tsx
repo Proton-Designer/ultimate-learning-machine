@@ -9,7 +9,8 @@ import { getCalibration } from "@/lib/self-mastery/get-calibration";
 import { getSureMisses } from "@/lib/self-mastery/get-sure-misses";
 import { getStreak } from "@/lib/self-mastery/streak/get-streak";
 import { StreakCard } from "@/components/self-mastery/streak-card";
-import { getXp } from "@/lib/self-mastery/xp/get-xp";
+import { GoalPoints } from "@/components/self-mastery/goal-points";
+import { getGoalPoints, getXp } from "@/lib/self-mastery/xp/get-xp";
 import { XpCard } from "@/components/self-mastery/xp-card";
 import { CheckInList } from "@/components/promotions/verdict-card";
 import { getDueCheckIns } from "@/lib/promotions/read";
@@ -23,7 +24,7 @@ export default async function ReviewPage() {
   const [calibration, sure] = dueSummary?.hasBooks ? await Promise.all([getCalibration().catch(() => null), getSureMisses().catch(() => null)]) : [null, null];
   // what was tried and is ready to be answered; a failed read is said, never shown as "nothing due"
   const checkIns = await getDueCheckIns().catch(() => null);
-  const [xp, streak] = dueSummary?.hasBooks ? await Promise.all([getXp().catch(() => null), getStreak().catch(() => null)]) : [null, null];
+  const [xp, streak, goals] = dueSummary?.hasBooks ? await Promise.all([getXp().catch(() => null), getStreak().catch(() => null), getGoalPoints().catch(() => "failed" as const)]) : [null, null, null];
 
   return (
     <PageContainer className="max-w-2xl">
@@ -48,6 +49,7 @@ export default async function ReviewPage() {
       <CheckInList promotions={checkIns} />
       {dueSummary?.hasBooks ? <StreakCard streak={streak} /> : null}
       {dueSummary?.hasBooks ? <XpCard xp={xp} /> : null}
+      {dueSummary?.hasBooks ? <GoalPoints goals={goals} /> : null}
       {dueSummary?.hasBooks ? <CalibrationCard verdict={calibration} sure={sure} /> : null}
     </PageContainer>
   );
