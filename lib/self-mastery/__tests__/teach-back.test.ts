@@ -26,7 +26,10 @@ function okResult(content: string): GatewayChatResult {
   return { ok: true, content, attempts: 1, keySource: "server" };
 }
 function noKeyResult(): GatewayChatResult {
-  return { ok: false, message: "AI features aren't enabled for this account." };
+  return { ok: false, message: "AI features aren't enabled for this account.", noKey: true };
+}
+function notSentResult(): GatewayChatResult {
+  return { ok: false, message: "Couldn't read your AI preference: db words" };
 }
 function genuineFailureResult(): GatewayChatResult {
   return { ok: false, message: "DeepSeek took too long to respond.", attempts: 3 };
@@ -76,6 +79,10 @@ describe("evaluateTeachBack (P2-18)", () => {
 
     gatewayChatSpy.mockResolvedValue(monthlyCapBlockedResult());
     expect(await evaluateTeachBack(makeSupabase(), USER_ID, "lesson-1", "An explanation.")).toEqual({ status: "limit" });
+
+    // the settings or the spend record could not be read: nothing was sent, and that is not "no key"
+    gatewayChatSpy.mockResolvedValue(notSentResult());
+    expect(await evaluateTeachBack(makeSupabase(), USER_ID, "lesson-1", "An explanation.")).toEqual({ status: "not_sent" });
   });
 
   it("returns parse_failed on non-JSON content, never throws", async () => {

@@ -10,6 +10,7 @@ vi.mock("@/lib/self-mastery/own-context/example", () => ({ MAX_LESSON_FIELD_CHAR
 vi.mock("../store", () => ({ loadStories: (...a: unknown[]) => loadStories(...a), saveStory: (...a: unknown[]) => saveStory(...a) }));
 
 import { FEATURE, MAX_STORY_CHARS, MAX_STORY_WORDS, MAX_TITLE_CHARS, MIN_STORY_WORDS, SYSTEM_PROMPT, makeStory, questionFor, readStory } from "../story";
+import { NOT_SENT } from "@/lib/ai/not-sent";
 
 const LESSON = { title: "Space your practice", core_claim: "Spread study over days.", mechanism: "Forgetting a little helps.", action_template: "Come back tomorrow.", provenance_quote: "Spacing wins." };
 const words = (n: number, w = "word") => Array.from({ length: n }, () => w).join(" ");
@@ -48,7 +49,8 @@ describe("one press, one request", () => {
   it.each([
     ["no key", { ok: false, noKey: true }, { status: "blocked", blocker: "no_key" }],
     ["the monthly limit", { ok: false, monthlyCapBlocked: true, message: "Budget reached." }, { status: "limit", message: "Budget reached." }],
-    ["a provider failure, never its words", { ok: false, message: "401 sk-secret" }, { status: "failed", message: "Your AI provider didn't answer. Nothing was changed." }],
+    ["a provider failure, never its words", { ok: false, message: "401 sk-secret", attempts: 1 }, { status: "failed", message: "Your AI provider didn't answer. Nothing was changed." }],
+    ["nothing sent: the settings could not be read", { ok: false, message: "Couldn't read your AI preference: db words" }, { status: "failed", message: `${NOT_SENT} Nothing was changed.` }],
     ["an unreadable answer", { ok: true, content: "once upon a time" }, { status: "failed", message: "Your AI's answer couldn't be used as a story. Nothing was changed." }],
     ["an empty answer", { ok: true, content: "" }, { status: "failed", message: "Your AI's answer couldn't be used as a story. Nothing was changed." }],
   ])("%s: nothing is saved", async (_label, reply, result) => {

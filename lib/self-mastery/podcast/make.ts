@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { gatewayChat } from "@/lib/ai/gateway";
+import { NOT_SENT, notSent } from "@/lib/ai/not-sent";
 import type { Database } from "@/lib/supabase/database.types";
 import { MAX_LESSON_FIELD_CHARS } from "@/lib/self-mastery/own-context/example";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
@@ -93,6 +94,7 @@ export async function makePart(client: TypedClient, userId: string, bookId: stri
   if (!reply.ok) {
     if (reply.monthlyCapBlocked) return { status: "limit", message: reply.message ?? "You've reached your AI budget this month." };
     if (reply.noKey) return { status: "blocked", blocker: "no_key" };
+    if (notSent(reply)) return { status: "failed", message: `${NOT_SENT} Nothing was changed.` };
     return { status: "failed", message: "Your AI provider didn't answer. Nothing was changed." };
   }
   const episode = reply.content ? readEpisode(reply.content, fallbackTitle) : null;

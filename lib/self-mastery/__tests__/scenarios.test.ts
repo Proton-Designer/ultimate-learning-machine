@@ -172,7 +172,8 @@ describe("writing", () => {
   it.each<[string, Row, string]>([
     ["no key", { ok: false, noKey: true }, "no_key"],
     ["spending limit", { ok: false, monthlyCapBlocked: true }, "limit"],
-    ["provider failed", { ok: false }, "unavailable"],
+    ["provider failed", { ok: false, attempts: 1 }, "unavailable"],
+    ["nothing sent", { ok: false }, "not_sent"],
   ])("%s stops the run at once and keeps what was written", async (_n, bad, stopped) => {
     const db = database(seed(3));
     gateway.chat.mockResolvedValueOnce(reply()).mockResolvedValueOnce(bad);

@@ -9,6 +9,7 @@ vi.mock("@/lib/ai/gateway", () => ({ gatewayChat: (...a: unknown[]) => gatewayCh
 vi.mock("../store", () => ({ loadAbout: (...a: unknown[]) => loadAbout(...a), loadExamples: (...a: unknown[]) => loadExamples(...a), saveExample: (...a: unknown[]) => saveExample(...a) }));
 
 import { FEATURE, MAX_EXAMPLE_CHARS, MAX_LESSON_FIELD_CHARS, SYSTEM_PROMPT, makeExample, questionFor, readExample } from "../example";
+import { NOT_SENT } from "@/lib/ai/not-sent";
 
 const LESSON = { book_id: "book-1", title: "Anchor the price", core_claim: "The first number sets the scale.", mechanism: "People adjust from it.", action_template: "Name the high option first.", provenance_quote: "The first number wins." };
 const ABOUT = { role: "Owner", businesses: "A cleaning company", goals: "Raise prices" };
@@ -97,9 +98,14 @@ describe("what can go wrong with the AI", () => {
     expect(await run()).toEqual({ status: "limit", message: "You've reached your AI budget." });
   });
   it("a provider failure never shows the provider's words", async () => {
-    gatewayChat.mockResolvedValue({ ok: false, message: "401 sk-secret rejected" });
+    gatewayChat.mockResolvedValue({ ok: false, message: "401 sk-secret rejected", attempts: 1 });
     const out = await run();
     expect(out).toEqual({ status: "failed", message: "Your AI provider didn't answer. Nothing was changed." });
+    expect(saveExample).not.toHaveBeenCalled();
+  });
+  it("nothing sent (the settings or the spend record could not be read) is not blamed on the provider", async () => {
+    gatewayChat.mockResolvedValue({ ok: false, message: "Couldn't read your AI preference: db words" });
+    expect(await run()).toEqual({ status: "failed", message: `${NOT_SENT} Nothing was changed.` });
     expect(saveExample).not.toHaveBeenCalled();
   });
   it.each(["", "not json", '{"other":1}', '{"example":"   "}', '{"example":7}'])("an unusable answer %j saves nothing", async (content) => {

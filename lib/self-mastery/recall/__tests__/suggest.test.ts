@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AI_MAX_IDEAS } from "../rules";
 import { FEATURE, questionFor, readSuggestions, suggestMarks, SYSTEM_PROMPT, TIMEOUT_MS } from "../suggest";
+import { NOT_SENT } from "@/lib/ai/not-sent";
 
 const gatewayChat = vi.fn();
 const loadRecall = vi.fn();
@@ -69,8 +70,10 @@ describe("AI suggests the groups", () => {
     expect(await ask()).toEqual({ status: "blocked", blocker: "no_key" });
     gatewayChat.mockResolvedValue({ ok: false, monthlyCapBlocked: true, message: "You've reached your AI budget." });
     expect(await ask()).toEqual({ status: "limit", message: "You've reached your AI budget." });
-    gatewayChat.mockResolvedValue({ ok: false, message: "401 sk-secret rejected" });
+    gatewayChat.mockResolvedValue({ ok: false, message: "401 sk-secret rejected", attempts: 1 });
     expect(await ask()).toEqual({ status: "failed", message: "Your AI provider didn't answer. Nothing was changed." });
+    gatewayChat.mockResolvedValue({ ok: false, message: "Couldn't read your AI preference: db words" });
+    expect(await ask()).toEqual({ status: "failed", message: `${NOT_SENT} Nothing was changed.` });
   });
 
   it.each(["", "not json", "{}", '{"ideas":[]}', '{"ideas":[{"n":9,"group":"missed"}]}', '{"ideas":[{"n":1,"group":"forgotten"}]}'])("an answer with no group in it (%j) is told as that", async (content) => {

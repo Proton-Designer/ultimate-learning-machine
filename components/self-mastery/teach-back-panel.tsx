@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { NOT_SENT } from "@/lib/ai/not-sent";
 import { runSave, SLOW_SAVE_TIMEOUT_MS, type SaveProblem } from "@/lib/client/run-save";
 import { SignInLink } from "@/components/ui/save-problem";
 import { SpeakAnswer } from "@/components/shared/speak-answer";
@@ -17,6 +18,7 @@ const OUTCOME_MESSAGE: Record<string, string> = {
   too_short: "Write a bit more — at least a couple of sentences of your own explanation.",
   no_key: "Add an AI key in Settings to use this.",
   limit: "You've reached your AI spending limit for this month. This works again when the month turns over.",
+  not_sent: `${NOT_SENT} Your explanation is still here: try again.`,
   unavailable: "AI evaluation isn't available right now — try again shortly.",
   parse_failed: "Couldn't evaluate that — try again, or pick a different lesson.",
   failed: "That didn't go through. Your explanation is still here: try again.",
