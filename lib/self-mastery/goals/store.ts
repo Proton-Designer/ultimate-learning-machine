@@ -17,8 +17,25 @@ export async function listGoals(client: TypedClient, userId: string): Promise<Go
   return { available: true, goals: (found.data ?? []).filter((g) => there.has(g.book_id)).map((g) => ({ bookId: g.book_id, goal: g.goal })) };
 }
 
-/** Sets (a text) or removes (null) the goal of one of the person's own books. Throws when it was not saved. */
+/**
+ * Sets (a text) or removes (null) the goal of one of the person's own books. Throws when it was not saved. Changing comes first and adding second, never as one
+ * "upsert": that would ask for the right to change every column, and only the goal may be changed.
+ */
 export async function setGoal(client: TypedClient, userId: string, bookId: string, goal: string | null): Promise<void> {
-  const { error } = goal === null ? await client.from("book_goals").delete().eq("user_id", userId).eq("book_id", bookId) : await client.from("book_goals").upsert({ user_id: userId, book_id: bookId, goal }, { onConflict: "user_id,book_id" });
-  if (error) throw error;
+  if (goal === null) {
+    const { error } = await client.from("book_goals").delete().eq("user_id", userId).eq("book_id", bookId);
+    if (error) throw error;
+    return;
+  }
+  const change = async () => {
+    const { data, error } = await client.from("book_goals").update({ goal }).eq("user_id", userId).eq("book_id", bookId).select("book_id");
+    if (error) throw error;
+    return (data ?? []).length === 1;
+  };
+  if (await change()) return;
+  const { error } = await client.from("book_goals").insert({ user_id: userId, book_id: bookId, goal });
+  if (!error) return;
+  // added by another tab a moment ago: then it can be changed
+  if (error.code === "23505" && (await change())) return;
+  throw error;
 }
