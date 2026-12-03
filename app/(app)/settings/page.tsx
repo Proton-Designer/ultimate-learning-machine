@@ -32,8 +32,8 @@ function Section({ id, title, children, anchor }: { id: string; title: string; c
 /** Account, review options, notifications, AI keys and connected AI apps. Every section reads only the signed-in person's own data. */
 /** The connections with their dates said on the server, in the person's own time zone. */
 async function loadConnections(): Promise<ConnectionsInitial> {
-  const [state, profile] = await Promise.all([getMyConnections().catch(() => ({ ok: false as const })), getProfile().catch(() => null)]);
-  if (!state.ok) return { ok: false };
+  const [state, profile] = await Promise.all([Promise.resolve().then(() => getMyConnections()).catch(() => ({ ok: false as const })), Promise.resolve().then(() => getProfile()).catch(() => null)]);
+  if (!state?.ok) return { ok: false };
   const timeZone = (profile as { timezone?: string } | null)?.timezone || "UTC";
   const now = new Date();
   return {
@@ -49,7 +49,7 @@ async function loadConnections(): Promise<ConnectionsInitial> {
   };
 }
 
-export default async function SettingsPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function SettingsPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const user = await requirePageUser();
   const params = (await searchParams) ?? {};
   const [keyStatuses, reviewSettings, notificationState, connections] = await Promise.all([getApiKeyStatuses(), getReviewSettings(), getNotificationState(), loadConnections()]);

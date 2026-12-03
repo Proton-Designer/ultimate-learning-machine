@@ -18,6 +18,8 @@ const getNotificationState = vi.fn();
 vi.mock("@/app/(app)/settings/api-key-actions", () => ({ getApiKeyStatuses: () => getApiKeyStatuses(), saveApiKey: vi.fn(), removeApiKey: vi.fn(), testStoredKey: vi.fn() }));
 vi.mock("@/app/(app)/settings/notification-actions", () => ({ getNotificationState: () => getNotificationState(), savePushSubscription: vi.fn(), removePushSubscription: vi.fn() }));
 vi.mock("@/app/(app)/settings/review-settings-actions", () => ({ getReviewSettings: () => getReviewSettings(), saveReviewSettings: vi.fn() }));
+const getMyConnections = vi.fn();
+vi.mock("@/app/(app)/settings/connection-actions", () => ({ getMyConnections: () => getMyConnections(), endMyConnection: vi.fn(), endAllMyConnections: vi.fn() }));
 const getCalibration = vi.fn();
 vi.mock("@/lib/self-mastery/get-calibration", () => ({ getCalibration: () => getCalibration() }));
 vi.mock("@/components/self-mastery/session/retrieval-session-overlay", () => ({ RetrievalSessionOverlay: () => null }));
@@ -123,6 +125,7 @@ describe("pages", () => {
   it("settings shows whose account it is, the review options and the AI keys, each from the signed-in person's own data", async () => {
     getApiKeyStatuses.mockResolvedValue([{ provider: "deepseek", last4: "9876", label: null, addedAt: "2026-12-01T00:00:00Z" }]);
     getReviewSettings.mockResolvedValue({ dailyNewLimit: 12, sessionTargetMinutes: 15 });
+    getMyConnections.mockResolvedValue({ ok: true, connections: [] });
     const { default: Settings } = await import("../settings/page");
     render(await Settings());
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
@@ -136,7 +139,41 @@ describe("pages", () => {
     expect(document.body.textContent).not.toMatch(/lifeos|life os|self-mastery/i);
   });
 
+  it("settings has a Connected AI apps section: the person's connections with their words, from the person's own data", async () => {
+    getMyConnections.mockResolvedValue({ ok: true, connections: [{ id: "c1", appName: "Claude", host: "claude.ai", permissions: ["Read your books, lessons, cards and review history"], createdAt: "2026-12-01T10:00:00Z", lastUsedAt: null }] });
+    const { default: Settings } = await import("../settings/page");
+    render(await Settings());
+    expect(screen.getByRole("heading", { name: "Connected AI apps" })).toBeInTheDocument();
+    expect(screen.getByTestId("connection-name")).toHaveTextContent("Claude");
+    expect(screen.getByTestId("connection-host")).toHaveTextContent("From claude.ai");
+    expect(screen.getByTestId("connection-when")).toHaveTextContent("Connected 1 Dec 2026 · never used");
+    expect(screen.getByTestId("connector-off")).toBeInTheDocument(); // no connector settings in this test: off
+    expect(screen.queryByTestId("connections-password-notice")).toBeNull();
+    expect(document.querySelector("section#connected-apps")).not.toBeNull(); // the address the password-change warning points to
+  });
+
+  it("settings: a connections list that cannot be read says so (never 'no connections'); a failed end-all after a password change shows the warning", async () => {
+    getMyConnections.mockResolvedValue({ ok: false });
+    const { default: Settings } = await import("../settings/page");
+    render(await Settings({ searchParams: Promise.resolve({ connections: "failed" }) }));
+    expect(screen.getByTestId("connections-load-failed")).toBeInTheDocument();
+    expect(screen.queryByTestId("connections-none")).toBeNull();
+    expect(screen.getByTestId("connections-password-notice")).toBeInTheDocument();
+  });
+
+  it("settings: no connections is said plainly, and a rejected read does not break the page", async () => {
+    getMyConnections.mockResolvedValue({ ok: true, connections: [] });
+    const { default: Settings } = await import("../settings/page");
+    const first = render(await Settings());
+    expect(screen.getByTestId("connections-none")).toBeInTheDocument();
+    first.unmount();
+    getMyConnections.mockRejectedValue(new Error("down"));
+    render(await Settings());
+    expect(screen.getByTestId("connections-load-failed")).toBeInTheDocument();
+  });
+
   it("settings still renders with no key stored: every provider is offered, none connected", async () => {
+    getMyConnections.mockResolvedValue({ ok: true, connections: [] });
     const { default: Settings } = await import("../settings/page");
     render(await Settings());
     expect(screen.getAllByText("not connected").length).toBeGreaterThan(0);

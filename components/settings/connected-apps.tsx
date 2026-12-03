@@ -35,39 +35,30 @@ export function ConnectedApps({ initial, connectorOn, passwordNotice = false }: 
   const [message, setMessage] = useState<Message | null>(null);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
 
-  async function run(call: () => Promise<{ ok: boolean; ended: number; message: string }>, onDone: (r: { ok: boolean; ended: number; message: string }) => void) {
+  async function run(target: { kind: "one"; item: ConnectionItem } | { kind: "all" }) {
     setBusy(true);
     setMessage(null);
     setProblem(null);
-    const outcome = await runSave(call, { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: NOT_CONFIRMED, messages: { timeout: NOT_CONFIRMED, unreachable: NOT_CONFIRMED } });
+    const outcome = await runSave(() => (target.kind === "all" ? endAllMyConnections() : endMyConnection(target.item.id)), {
+      timeoutMs: SLOW_SAVE_TIMEOUT_MS,
+      failedMessage: NOT_CONFIRMED,
+      messages: { timeout: NOT_CONFIRMED, unreachable: NOT_CONFIRMED },
+    });
     setBusy(false);
     setAsking(null);
     if (!outcome.ok) {
       setProblem({ failure: outcome.failure, message: outcome.message });
       return;
     }
-    onDone(outcome.value);
-  }
-
-  function endOne(item: ConnectionItem) {
-    void run(
-      () => endMyConnection(item.id),
-      (r) => {
-        // the token was cut off (ended >= 0 and ok, or ended >= 1 with a clean-up problem): it is not a live connection any more
-        if (r.ok || r.ended > 0) setItems((all) => all.filter((x) => x.id !== item.id));
-        setMessage({ kind: r.ok ? "ok" : "problem", text: r.ok ? `${item.appName}: ${r.message}` : r.message });
-      },
-    );
-  }
-
-  function endAll() {
-    void run(
-      () => endAllMyConnections(),
-      (r) => {
-        if (r.ok) setItems([]);
-        setMessage({ kind: r.ok ? "ok" : "problem", text: r.message });
-      },
-    );
+    const r = outcome.value;
+    if (target.kind === "all") {
+      if (r.ok) setItems([]);
+      setMessage({ kind: r.ok ? "ok" : "problem", text: r.message });
+      return;
+    }
+    // the token was cut off (ended >= 0 and ok, or ended >= 1 with a clean-up problem): it is not a live connection any more
+    if (r.ok || r.ended > 0) setItems((all) => all.filter((x) => x.id !== target.item.id));
+    setMessage({ kind: r.ok ? "ok" : "problem", text: r.ok ? `${target.item.appName}: ${r.message}` : r.message });
   }
 
   return (
@@ -128,7 +119,7 @@ export function ConnectedApps({ initial, connectorOn, passwordNotice = false }: 
                     End {item.appName}&apos;s access? It stops working at once, and it can only come back if you connect it again.
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="destructive" disabled={busy} onClick={() => endOne(item)}>
+                    <Button type="button" variant="destructive" disabled={busy} onClick={() => void run({ kind: "one", item })}>
                       {busy ? "Ending…" : "Yes, end it"}
                     </Button>
                     <Button type="button" variant="outline" disabled={busy} onClick={() => setAsking(null)}>
@@ -153,7 +144,7 @@ export function ConnectedApps({ initial, connectorOn, passwordNotice = false }: 
           <div role="group" aria-label="End all connections?" className="flex flex-col gap-2 rounded-md bg-muted/50 p-3">
             <p className="text-sm">End all {items.length} connections? Every app stops working at once, and each can only come back if you connect it again.</p>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="destructive" disabled={busy} onClick={endAll}>
+              <Button type="button" variant="destructive" disabled={busy} onClick={() => void run({ kind: "all" })}>
                 {busy ? "Ending…" : "Yes, end all"}
               </Button>
               <Button type="button" variant="outline" disabled={busy} onClick={() => setAsking(null)}>

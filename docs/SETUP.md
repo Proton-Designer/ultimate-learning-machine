@@ -38,7 +38,14 @@ Change a setting later and you must restart the app; the three that start with `
   - `VAPID_SUBJECT`: `mailto:you@example.com` or the https address of your app. It names you to the push services.
   - `CRON_SECRET`: a third secret you make (at least 32 characters, not the same as the other two). The "cards are due" timer (database file `20261202000200_due_card_timer.sql`) proves it may call `/api/notifications/due` with it; put the same value in the database vault as `cron_secret`. Without it the app refuses that call. The settings check (`npm run check:settings`, and at start-up in production) names a problem when only some of the three VAPID settings are set, when a key or the subject has the wrong shape, when `CRON_SECRET` is under 32 characters, or when it is the same as another secret; it never prints a value.
 
-**Names in `.env.example` that the app does not read yet (leave them out):** `SUPABASE_LEGACY_JWT_SECRET`, `AI_SHARED_KEY_POLICY`, `AI_SHARED_KEY_ALLOWED_USER_IDS`.
+- The AI connector (lets an AI app such as Claude read your ULM, only after you say yes on a consent screen). It is OFF unless you switch it on. Leave all three out and it stays off; Settings then says so. To turn it on set all three:
+  - `ULM_CONNECTOR_ENABLED`: exactly `true` to switch it on (`false` or left out = off).
+  - `ULM_PUBLIC_URL`: the app's own public address, `https://` plus the host name and nothing after it (for example `https://ulm.example.com`). The connector tells AI apps to sign in at this address and trusts no other, so a wrong one counts as missing and the connector stays off.
+  - `SUPABASE_LEGACY_JWT_SECRET`: the project's legacy JWT secret (Supabase dashboard, Project Settings, API, JWT Settings). At least 32 characters. It signs the short session the connector uses to read ONLY your own rows, so keep it as secret as the server key, and never set it to the same value as another secret here. If Supabase retires the legacy secret the connector stops working (nothing else does).
+  The settings check (`npm run check:settings`, and at start-up in production) names a problem when the switch is not exactly `true` or `false`, when the switch is on and the address or the key is missing, when the address has anything after the host name or is not `https://` (`http://localhost` is accepted only on your own computer), or when the key is under 32 characters or the same as another secret. It never prints a value.
+- **The host must overwrite `X-Forwarded-For`.** The connector counts failed sign-in tries and app registrations per visitor address, and it reads that address from the `X-Forwarded-For` header. If your host passes along whatever the visitor sends, a visitor can write any address there and never reach the limit. The host (or the proxy in front of the app) must REPLACE the header with the real address of the visitor, not add to it. Check this before switching the connector on; the limit is only as honest as that header.
+
+**Names in `.env.example` that the app does not read yet (leave them out):** `AI_SHARED_KEY_POLICY`, `AI_SHARED_KEY_ALLOWED_USER_IDS`.
 
 **Never set `NODE_ENV` by hand.** `npm run dev`, `npm run build` and `npm run start` set it correctly. A hand-set value switches on the wrong behaviour (for example, the start-up settings check only runs when the app is in production mode).
 
@@ -59,9 +66,11 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 
 1. `20261202000000_ulm_schema.sql`
 2. `20261202000100_key_check_limit.sql`
-3. `20261202000200_due_card_timer.sql` (**NEW, NOT applied to the real project yet**: it adds the timer for the "cards are due" notifications, see section 5, and the database rule that one person can have at most 10 notification devices)
+3. `20261202000200_due_card_timer.sql` (the timer for the "cards are due" notifications, see section 5, and the database rule that one person can have at most 10 notification devices)
+4. `20261202000300_connector_session_guard.sql` (the AI connector's sign-in tables cannot be written by a connector session)
+5. `20261202000400_connector_session_guard_more.sql` (**NEW, NOT applied to the real project yet**: a connector session also cannot change a person's AI key, AI choice, settings, profile or notification devices, and cannot read the AI key rows or the notification addresses)
 
-**Already applied to the real project: 20261202000000 and 20261202000100 (not the third). Do not run those two again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them for a new empty project (for example a practice one).
+**Already applied to the real project: files 1 to 4 (20261202000000, 20261202000100, 20261202000200 and 20261202000300). Do not run those four again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them all, in order, for a new empty project (for example a practice one). File 5 is the only one still to apply to the real project; when it is applied, change this paragraph to say files 1 to 5.
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers
@@ -81,7 +90,7 @@ select vault.create_secret('<the ingestion secret>', 'self_mastery_ingestion_sec
 **What happens without them: nothing runs.** The timer quietly does nothing, no error is shown, and uploaded books wait forever. If the app's setting is missing the app answers the timer with "not configured" (503); if the two texts differ it answers 401; in both cases books also wait. A secret that already exists cannot be created a second time: change it on the Vault page of the dashboard instead.
 The app must be reachable from the internet at `app_url` for the timer to reach it.
 
-**The second timer ("cards are due" notifications) comes from the third database file, 20261202000200 (not applied to the real project yet).** Every 15 minutes it calls `<your app address>/api/notifications/due` and proves who it is with a third secret, in the vault under exactly this name:
+**The second timer ("cards are due" notifications) comes from the third database file, 20261202000200 (applied to the real project).** Every 15 minutes it calls `<your app address>/api/notifications/due` and proves who it is with a third secret, in the vault under exactly this name:
 
 - `cron_secret`: **exactly the same text** as the app's `CRON_SECRET` setting. At least 32 characters, and **not the same** as `SELF_MASTERY_INGESTION_SECRET` or `API_KEY_ENCRYPTION_SECRET`. (`app_url` is the same one as above.)
 
