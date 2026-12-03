@@ -87,8 +87,14 @@
   --accent-success: #4caf7d;
 }
 
-* {
-  border-color: var(--border);
+/*
+ * The border colour for anything that draws a border without naming one. In the base layer, so that a Tailwind border colour class on a component wins:
+ * outside any layer, this rule beat every one of them.
+ */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 }
 
 body {

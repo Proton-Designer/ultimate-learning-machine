@@ -107,7 +107,7 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, own = 
       </div>
 
       {lesson.cards.length > 0 ? (
-        <div className="flex flex-col gap-2 border-t border-border/40 pt-3">
+        <div className="flex flex-col gap-2 border-t border-border pt-3">
           <MemoryStrengthBar
             value={lesson.memoryStrength}
             label="This lesson"
@@ -121,7 +121,7 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, own = 
             {lesson.cards.map((c) => (
               <li
                 key={c.cardId}
-                className="rounded-full border border-border/50 px-2 py-0.5 text-[11px] text-muted-foreground"
+                className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground"
                 title={c.promptType}
               >
                 {CARD_STATE_LABEL[c.state] ?? c.state}

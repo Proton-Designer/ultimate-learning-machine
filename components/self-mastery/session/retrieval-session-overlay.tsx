@@ -505,7 +505,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
               submit_review failure) -- real, but must not strand the rest
               of the session over one card. */}
           {notice && phase !== "error" && (
-            <div role="status" data-testid="grade-queued-notice" className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-border/50 bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+            <div role="status" data-testid="grade-queued-notice" className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
               <span>
                 {notice.text}
                 {notice.signedOut ? (
@@ -654,7 +654,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
                     {/* Only what actually landed before this paint: no key, a provider error, a reached limit or an
                         abandoned request render nothing here. A hint, never a preselection. */}
                     {aiFeedback && (
-                      <div className="rounded-lg border border-border/40 bg-muted/30 p-3 text-sm">
+                      <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
                         <p>{aiFeedback.feedback}</p>
                         {aiFeedback.suggestedRating && <p className="mt-1 text-xs text-muted-foreground">AI suggests: {RATING_LABEL[aiFeedback.suggestedRating]}</p>}
                       </div>
@@ -665,7 +665,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
                       </p>
                     )}
                     {agentFeedback && agentFeedback.notes.length > 0 && (
-                      <div data-testid="agent-feedback-notes" className="flex flex-col gap-2 rounded-lg border border-border/40 bg-muted/30 p-3 text-sm">
+                      <div data-testid="agent-feedback-notes" className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm">
                         <p className="text-xs font-medium text-muted-foreground">Feedback from your agent on an earlier answer</p>
                         {agentFeedback.notes.map((n) => (
                           <div key={n.id} className="flex flex-col gap-0.5">

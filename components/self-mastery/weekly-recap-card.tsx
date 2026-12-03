@@ -14,7 +14,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function WeeklyRecapCard({ recap }: { recap: WeeklyRecap | null }) {
   if (!recap) {
     return (
-      <section data-testid="weekly-recap-card" aria-label="Last week" className="rounded-xl border border-border/40 p-4 text-sm text-muted-foreground">
+      <section data-testid="weekly-recap-card" aria-label="Last week" className="rounded-xl border border-border p-4 text-sm text-muted-foreground">
         <p role="status">Last week&apos;s recap isn&apos;t available right now. Try again in a moment.</p>
       </section>
     );
@@ -22,7 +22,7 @@ export function WeeklyRecapCard({ recap }: { recap: WeeklyRecap | null }) {
   const range = `${dayLabel(recap.weekStart)} – ${dayLabel(recap.weekEnd)}`;
   if (recap.kind === "too_little") {
     return (
-      <section data-testid="weekly-recap-card" aria-label="Last week" className="flex flex-col gap-1 rounded-xl border border-border/40 p-4">
+      <section data-testid="weekly-recap-card" aria-label="Last week" className="flex flex-col gap-1 rounded-xl border border-border p-4">
         <h2 className="text-sm font-medium">Last week · {range}</h2>
         <p data-testid="weekly-recap-too-little" className="text-sm text-muted-foreground">
           {recap.reviews === 0
@@ -39,7 +39,7 @@ export function WeeklyRecapCard({ recap }: { recap: WeeklyRecap | null }) {
         ? "About the same as the week before."
         : `${recap.trend === "up" ? "Up" : "Down"} ${Math.abs(recap.changePoints)} ${Math.abs(recap.changePoints) === 1 ? "point" : "points"} from the week before.`;
   return (
-    <section data-testid="weekly-recap-card" aria-label="Last week" className="flex flex-col gap-2 rounded-xl border border-border/40 p-4">
+    <section data-testid="weekly-recap-card" aria-label="Last week" className="flex flex-col gap-2 rounded-xl border border-border p-4">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-sm font-medium">Last week · {range}</h2>
         <span data-testid="weekly-recap-remembered" className="font-mono text-sm font-semibold tabular-nums">

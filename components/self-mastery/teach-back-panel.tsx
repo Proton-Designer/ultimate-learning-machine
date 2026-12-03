@@ -98,7 +98,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
             onClick={() => pickBook(b.id)}
             aria-pressed={bookId === b.id}
             className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
-              bookId === b.id ? "border-foreground bg-foreground text-background" : "border-border/50 text-muted-foreground hover:border-border hover:text-foreground"
+              bookId === b.id ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:border-border hover:text-foreground"
             }`}
           >
             {b.title}
@@ -122,7 +122,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
               onClick={() => pickLesson(l.id)}
               aria-pressed={lessonId === l.id}
               className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
-                lessonId === l.id ? "border-foreground bg-foreground text-background" : "border-border/50 text-muted-foreground hover:border-border hover:text-foreground"
+                lessonId === l.id ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:border-border hover:text-foreground"
               }`}
             >
               {l.title}
@@ -145,7 +145,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
             type="button"
             disabled={isPending || explanation.trim().length === 0}
             onClick={handleSubmit}
-            className="self-start rounded-md border border-border/50 px-3 py-1.5 text-xs hover:border-border disabled:opacity-50"
+            className="self-start rounded-md border border-border px-3 py-1.5 text-xs hover:border-border disabled:opacity-50"
           >
             {isPending ? "Evaluating…" : "Submit"}
           </button>
@@ -158,7 +158,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
         </p>
       )}
       {lessonId && agentFeedback && agentFeedback.notes.length > 0 && (
-        <div data-testid="agent-feedback-notes" className="flex flex-col gap-2 rounded-lg border border-border/40 p-3 text-xs">
+        <div data-testid="agent-feedback-notes" className="flex flex-col gap-2 rounded-lg border border-border p-3 text-xs">
           <span className="font-medium">Feedback from your agent on an earlier explanation</span>
           {agentFeedback.notes.map((n) => (
             <div key={n.id} className="flex flex-col gap-1">
@@ -199,7 +199,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
         </p>
       )}
       {result && result.outcome === "evaluated" && (
-        <div className="flex flex-col gap-2 rounded-lg border border-border/40 p-3 text-xs">
+        <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-xs">
           <div>
             <span className="font-medium">Gap feedback</span>
             <p className="mt-1 text-muted-foreground">{result.gapFeedback}</p>

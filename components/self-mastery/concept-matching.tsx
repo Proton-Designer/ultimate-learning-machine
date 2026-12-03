@@ -84,7 +84,7 @@ export function ConceptMatching() {
   return (
     <div className="flex min-w-0 flex-col items-start gap-2" data-testid="concept-matching">
       {phase.at === "asking" ? (
-        <div role="group" aria-label="Find matching ideas?" className="flex max-w-xl flex-col gap-2 rounded-xl border border-border/60 p-3">
+        <div role="group" aria-label="Find matching ideas?" className="flex max-w-xl flex-col gap-2 rounded-xl border border-border p-3">
           <p className="text-sm">{planWords(phase.plan)}</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" disabled={!online} onClick={() => void start()}>
