@@ -35,17 +35,25 @@ export function remainingNewAllowance(dailyNewLimit: number, newIntroducedToday:
   return Math.max(0, dailyNewLimit - newIntroducedToday);
 }
 
-/** Splits total capacity between due and new cards: due first (up to `totalDueCount`, never more), new gets what's left, capped by the user's own `dailyNewLimit`. Excess due cards are simply not requested — they stay due, roll to tomorrow, nothing is "dropped". */
-export function allocateQueueLimits(capacity: number, totalDueCount: number, dailyNewLimit: number): QueueLimits {
-  const limitDue = Math.min(capacity, totalDueCount);
-  const limitNew = Math.max(0, Math.min(dailyNewLimit, capacity - limitDue));
+/** On a heavy day this many places are kept for new cards, so a session is "due reviews plus a few new concepts" and not due reviews alone. */
+export const NEW_KEPT = 3;
+
+/**
+ * Splits a session's places between due and new cards. Due cards come first and new ones get what is left, except that up to NEW_KEPT places are kept for new
+ * cards: never more than are waiting, never more than is left of today's new-card allowance (`newAllowance`), and one place always stays for a due card.
+ * Due cards that don't fit are simply not requested: they stay due and roll over.
+ */
+export function allocateQueueLimits(capacity: number, totalDueCount: number, newAllowance: number, newWaiting: number): QueueLimits {
+  const kept = Math.max(0, Math.min(NEW_KEPT, newAllowance, newWaiting, capacity - 1));
+  const limitDue = Math.min(capacity - kept, totalDueCount);
+  const limitNew = Math.max(0, Math.min(newAllowance, capacity - limitDue));
   return { limitDue, limitNew };
 }
 
 export interface SessionPreview {
   /** Due cards the session will take (the rest stay due and roll over). */
   sessionDue: number;
-  /** New cards the session will take: what capacity has left after due, capped by `dailyNewLimit` and by how many exist. */
+  /** New cards the session will take: what capacity has left after due (at least the places kept for them), capped by `dailyNewLimit` and by how many exist. */
   sessionNew: number;
   dueWaiting: number;
   newWaiting: number;
@@ -69,7 +77,7 @@ export function previewSession(input: {
   medianMs: number;
 }): SessionPreview {
   const capacity = estimateSessionCapacity(input.targetMinutes, input.medianMs);
-  const { limitDue, limitNew } = allocateQueueLimits(capacity, input.dueCount, remainingNewAllowance(input.dailyNewLimit, input.newIntroducedToday));
+  const { limitDue, limitNew } = allocateQueueLimits(capacity, input.dueCount, remainingNewAllowance(input.dailyNewLimit, input.newIntroducedToday), input.newCount);
   const sessionNew = Math.min(limitNew, input.newCount);
   const cards = limitDue + sessionNew;
   return {
