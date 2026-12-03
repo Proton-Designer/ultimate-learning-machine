@@ -23,7 +23,7 @@ describe("Settings > About you", () => {
   it("says who sees it and when it is sent; nothing to clear at first", () => {
     render(<AboutYouSettings initial={empty} />);
     expect(screen.getByTestId("about-you")).toHaveTextContent("Only you can see it. It is sent to your own AI provider only when you ask for an example");
-    expect(screen.getByTestId("about-you")).toHaveTextContent("or for scenario questions on a book.");
+    expect(screen.getByTestId("about-you")).toHaveTextContent("or for scenario questions on a book or a lesson. What was already written stays until you ask for it again;");
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
     expect(saveAboutYou).not.toHaveBeenCalled();
   });

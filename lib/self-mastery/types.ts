@@ -96,6 +96,8 @@ export interface LibraryBook {
 export interface LessonCardState {
   cardId: string;
   promptType: "free_recall" | "application" | "cloze" | "why";
+  /** Paused cards (an adopted idea's, say) are never asked in review. */
+  paused?: boolean;
   state: FsrsCardState;
   stability: number | null;
   lastReviewAt: string | null;
