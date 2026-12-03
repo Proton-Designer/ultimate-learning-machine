@@ -51,11 +51,19 @@ describe("starting a final test", () => {
 describe("answering", () => {
   it("saves the person's own rating; the other pages are refreshed only after the last answer", async () => {
     expect(await answerBookTest(ID, CARD, 3, "  mine  ", 1500.7)).toEqual({ status: "saved", finished: false });
-    expect(saveTestAnswer).toHaveBeenCalledWith(supabase, "user-1", { testId: ID, cardId: CARD, rating: 3, answeredText: "mine", elapsedMs: 1501 });
+    expect(saveTestAnswer).toHaveBeenCalledWith(supabase, "user-1", { testId: ID, cardId: CARD, rating: 3, answeredText: "mine", elapsedMs: 1501, confidence: null });
     expect(revalidatePath).not.toHaveBeenCalled();
     saveTestAnswer.mockResolvedValue({ status: "already", finished: true });
     expect(await answerBookTest(ID, CARD, 3, "", 1)).toEqual({ status: "saved", finished: true });
     expect(revalidatePath).toHaveBeenCalledWith("/library/[bookId]/test", "page");
+  });
+  it("how sure is passed on as one of the three words or nothing (a screen from before the question sends none)", async () => {
+    for (const sure of ["sure", "think_so", "guessing", null] as const) await answerBookTest(ID, CARD, 3, "", 1, sure);
+    await answerBookTest(ID, CARD, 3, "", 1);
+    expect(saveTestAnswer.mock.calls.map((c) => (c[2] as { confidence: unknown }).confidence)).toEqual(["sure", "think_so", "guessing", null, null]);
+    saveTestAnswer.mockClear();
+    for (const sure of ["certain", "", "SURE", 1]) expect(await answerBookTest(ID, CARD, 3, "", 1, sure as never)).toEqual({ status: "gone" });
+    expect(saveTestAnswer).not.toHaveBeenCalled();
   });
   it("what the browser sends is bounded and checked", async () => {
     await answerBookTest(ID, CARD, 1, "x".repeat(9000), -5);

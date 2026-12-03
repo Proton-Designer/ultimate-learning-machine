@@ -205,6 +205,7 @@ describe("a question: think, show the answer, say how it went", () => {
     const q = within(quizCard(0));
     expect(q.queryByTestId("feed-answer")).toBeNull();
     expect(q.queryByRole("button", { name: /Got it/ })).toBeNull();
+    fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => expect(q.getByTestId("feed-answer").textContent).toBe("Because forgetting makes the next recall stronger."));
     expect(revealCardAnswer).toHaveBeenCalledTimes(1);
@@ -220,13 +221,14 @@ describe("a question: think, show the answer, say how it went", () => {
   it("rating opens today's session once and saves ONE review through the review path (gradeCard), then says so and when the card returns", async () => {
     render(<FeedScreen items={items} />);
     const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => q.getByTestId("feed-answer"));
     fireEvent.click(q.getByRole("button", { name: /Got it/ }));
     await waitFor(() => expect(q.getByText(/Saved\. It counts like any other review/)).toBeTruthy());
     expect(startFeedSession).toHaveBeenCalledTimes(1);
     expect(gradeCard).toHaveBeenCalledTimes(1);
-    expect(gradeCard).toHaveBeenCalledWith({ cardId: "c1", sessionId: "session-1", rating: 3, elapsedMs: expect.any(Number), answeredText: "", confidence: null });
+    expect(gradeCard).toHaveBeenCalledWith({ cardId: "c1", sessionId: "session-1", rating: 3, elapsedMs: expect.any(Number), answeredText: "", confidence: "sure" });
     expect(q.getByText("This card will come back in 3 days.")).toBeTruthy();
     expect(q.queryByRole("button", { name: /Got it/ })).toBeNull(); // cannot be rated twice
   });
@@ -234,6 +236,7 @@ describe("a question: think, show the answer, say how it went", () => {
     for (const [label, value] of [["Missed it", 1], ["Hard", 2], ["Got it", 3], ["Easy", 4]] as const) {
       gradeCard.mockClear();
       const { unmount } = render(<FeedScreen items={[items[2]]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Sure" }));
       fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
       await waitFor(() => screen.getByTestId("feed-answer"));
       fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${label}:`) }));
@@ -246,6 +249,7 @@ describe("a question: think, show the answer, say how it went", () => {
     render(<FeedScreen items={items} />);
     for (const n of [0, 1]) {
       const q = within(quizCard(n));
+      fireEvent.click(q.getByRole("button", { name: "Sure" }));
       fireEvent.click(q.getByRole("button", { name: "Show answer" }));
       await waitFor(() => q.getByTestId("feed-answer"));
       fireEvent.click(q.getByRole("button", { name: /Easy/ }));
@@ -258,6 +262,7 @@ describe("a question: think, show the answer, say how it went", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       render(<FeedScreen items={[items[2]]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Sure" }));
       fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
       await waitFor(() => screen.getByTestId("feed-answer"));
       vi.setSystemTime(Date.now() + 25 * 60 * 1000); // the card was left open for a long while
@@ -271,6 +276,7 @@ describe("a question: think, show the answer, say how it went", () => {
   it("a day or less to come back is said as today", async () => {
     gradeCard.mockResolvedValueOnce({ scheduledDays: 0 });
     render(<FeedScreen items={[items[2]]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sure" }));
     fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
     await waitFor(() => screen.getByTestId("feed-answer"));
     fireEvent.click(screen.getByRole("button", { name: /Hard/ }));
@@ -280,6 +286,7 @@ describe("a question: think, show the answer, say how it went", () => {
 
 async function revealFirst() {
   const q = within(quizCard(0));
+  fireEvent.click(q.getByRole("button", { name: "Sure" }));
   fireEvent.click(q.getByRole("button", { name: "Show answer" }));
   await waitFor(() => q.getByTestId("feed-answer"));
   return q;
@@ -343,6 +350,7 @@ describe("when something goes wrong, the person is told in plain words and loses
     signedInBrowser = false;
     render(<FeedScreen items={items} />);
     const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe("You were signed out. Nothing was saved."));
     expect(q.getByRole("link", { name: "Sign in" })).toBeTruthy();
@@ -375,6 +383,7 @@ describe("when something goes wrong, the person is told in plain words and loses
     revealCardAnswer.mockRejectedValueOnce(new Error("server"));
     render(<FeedScreen items={items} />);
     const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe("The answer could not be loaded. Nothing was saved. Try again."));
     expect((q.getByRole("button", { name: "Show answer" }) as HTMLButtonElement).disabled).toBe(false);
@@ -388,6 +397,7 @@ describe("an answer that gets no reply: it may have been saved, so it is never o
   async function rateAndWait(timeoutMs: number) {
     render(<FeedScreen items={items} />);
     const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => q.getByTestId("feed-answer"));
     vi.useFakeTimers();
@@ -418,6 +428,7 @@ describe("an answer that gets no reply: it may have been saved, so it is never o
     render(<FeedScreen items={items} />);
     vi.useFakeTimers();
     const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(25_001);
@@ -431,6 +442,7 @@ describe("the list stays put while the page's data refreshes", () => {
   it("after a save the page may send a list without the answered card; the screen keeps its cards and the Saved words", async () => {
     const { rerender } = render(<FeedScreen items={items} />);
     const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => q.getByTestId("feed-answer"));
     fireEvent.click(q.getByRole("button", { name: /Got it/ }));
@@ -449,6 +461,7 @@ describe("offline after the answer is shown", () => {
   it("the rating buttons are switched off while offline (nothing is sent), and work again online", async () => {
     render(<FeedScreen items={items} />);
     const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => q.getByTestId("feed-answer"));
     setOnline(false);
@@ -466,10 +479,12 @@ describe("offline after the answer is shown", () => {
 describe("offline", () => {
   it("the ideas can still be read; answering is switched off, with a note, and comes back online", async () => {
     render(<FeedScreen items={items} />);
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Sure" }));
     setOnline(false);
     expect(screen.getByTestId("feed-offline").textContent).toMatch(/You are offline/);
     expect(screen.getByRole("heading", { name: "Space your practice" })).toBeTruthy();
     expect((within(quizCard(0)).getByRole("button", { name: "Show answer" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Sure" }));
     fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Show answer" }));
     expect(revealCardAnswer).not.toHaveBeenCalled();
     setOnline(true);
@@ -497,6 +512,7 @@ describe("a question: an answer of one's own, typed or spoken", () => {
     expect(revealCardAnswer).not.toHaveBeenCalled();
     expect(gradeCard).not.toHaveBeenCalled();
     expect(startFeedSession).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sure" }));
     fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
     expect(heard().log).toEqual(["start", "abort"]);
     await waitFor(() => screen.getByTestId("feed-answer"));
@@ -513,6 +529,7 @@ describe("a question: an answer of one's own, typed or spoken", () => {
     revealCardAnswer.mockReturnValueOnce(new Promise((_r, j) => (fail = j)));
     render(<FeedScreen items={[items[2]]} />);
     fireEvent.change(mine(0), { target: { value: "kept" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sure" }));
     fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
     expect(mine(0).disabled).toBe(true);
     expect(speak(0).disabled).toBe(true);
@@ -557,6 +574,7 @@ describe("a question: an answer of one's own, typed or spoken", () => {
       vi.setSystemTime(Date.now() + 60_000);
       fireEvent.click(speak(0));
       act(() => heard().hear("slow"));
+      fireEvent.click(screen.getByRole("button", { name: "Sure" }));
       fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
       await waitFor(() => screen.getByTestId("feed-answer"));
       fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
@@ -589,6 +607,48 @@ describe("foundations that couldn't be read", () => {
   });
 });
 
+describe("how sure, before the answer", () => {
+  const button = (n: number, name: string) => within(quizCard(n)).getByRole("button", { name }) as HTMLButtonElement;
+  const SAY = "Say how sure you are to see the answer.";
+
+  it("the answer waits until it is said: Show answer and the choices are off, nothing is fetched; saying it for one question opens only that one", async () => {
+    feedChoices.mockReset().mockResolvedValue(["Wrong one", "Right one"]);
+    render(<FeedScreen items={items} />);
+    expect(within(quizCard(0)).getByText(SAY)).toBeInTheDocument();
+    for (const name of ["Sure", "Think so", "Guessing"]) expect(button(0, name)).toHaveAttribute("aria-pressed", "false");
+    expect(button(0, "Show answer")).toBeDisabled();
+    fireEvent.click(button(0, "Give me choices"));
+    const choice = await within(quizCard(0)).findByRole("button", { name: "Right one" });
+    expect(choice).toBeDisabled();
+    fireEvent.click(choice);
+    fireEvent.click(button(0, "Show answer"));
+    expect(revealCardAnswer).not.toHaveBeenCalled();
+    fireEvent.click(button(0, "Guessing"));
+    expect(button(0, "Guessing")).toHaveAttribute("aria-pressed", "true");
+    expect(within(quizCard(0)).queryByText(SAY)).not.toBeInTheDocument();
+    expect(choice).toBeEnabled();
+    expect(button(0, "Show answer")).toBeEnabled();
+    expect(button(1, "Show answer")).toBeDisabled();
+    expect(revealCardAnswer).not.toHaveBeenCalled(); // saying it shows nothing by itself
+    expect(gradeCard).not.toHaveBeenCalled();
+  });
+  it.each([["Sure", "sure"], ["Think so", "think_so"], ["Guessing", "guessing"]] as const)("%s is saved with the rating, and cannot be changed once the answer shows; a try that sent nothing keeps it", async (name, value) => {
+    startFeedSession.mockRejectedValueOnce(new Error("rls"));
+    render(<FeedScreen items={[items[2]!]} />);
+    fireEvent.click(button(0, name === "Sure" ? "Guessing" : "Sure")); // changed their mind before looking
+    fireEvent.click(button(0, name));
+    fireEvent.click(button(0, "Show answer"));
+    await waitFor(() => screen.getByTestId("feed-answer"));
+    expect(screen.queryByRole("group", { name: "How sure are you?" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => expect(screen.getByTestId("feed-message")).toHaveTextContent("Nothing was sent."));
+    expect(gradeCard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => expect(gradeCard).toHaveBeenCalledTimes(1));
+    expect(gradeCard.mock.calls[0][0].confidence).toBe(value);
+  });
+});
+
 describe("one-tap choices", () => {
   const RIGHT = "Because forgetting makes the next recall stronger.";
   beforeEach(() => {
@@ -597,7 +657,9 @@ describe("one-tap choices", () => {
   const ask = async () => {
     render(<FeedScreen items={items} />);
     fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Give me choices" }));
-    return within(await within(quizCard(0)).findByRole("group", { name: "Choose one answer" }));
+    const group = within(await within(quizCard(0)).findByRole("group", { name: "Choose one answer" }));
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Sure" }));
+    return group;
   };
 
   it("none are asked for until the press, and a tap shows the answer without rating the card", async () => {
@@ -621,6 +683,7 @@ describe("one-tap choices", () => {
   });
   it("without a tap nothing is said about a choice", async () => {
     await ask();
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Sure" }));
     fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Show answer" }));
     await within(quizCard(0)).findByTestId("feed-answer");
     expect(within(quizCard(0)).queryByTestId("feed-tapped")).not.toBeInTheDocument();
@@ -630,6 +693,7 @@ describe("one-tap choices", () => {
     const group = await ask();
     fireEvent.click(group.getByRole("button", { name: "Wrong one" }));
     await waitFor(() => expect(within(quizCard(0)).getByTestId("feed-message")).not.toBeEmptyDOMElement());
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Sure" }));
     fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Show answer" }));
     await within(quizCard(0)).findByTestId("feed-answer");
     expect(within(quizCard(0)).queryByTestId("feed-tapped")).not.toBeInTheDocument();
@@ -642,6 +706,7 @@ describe("one-tap choices", () => {
     feedChoices.mockRejectedValueOnce(new Error("x"));
     fireEvent.click(within(quizCard(1)).getByRole("button", { name: "Give me choices" }));
     await waitFor(() => expect(within(quizCard(1)).getByTestId("feed-message")).toHaveTextContent(/choices could not be loaded|went wrong|try again/i));
+    fireEvent.click(within(quizCard(1)).getByRole("button", { name: "Sure" }));
     expect(within(quizCard(1)).getByRole("button", { name: "Show answer" })).toBeEnabled();
   });
 });

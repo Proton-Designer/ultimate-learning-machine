@@ -20,6 +20,7 @@ const SECRET = process.env.ULM_PR_JWT_SECRET ?? "";
 const A = "aaaaaaaa-6666-0000-0000-00000000000a";
 const B = "bbbbbbbb-6666-0000-0000-00000000000b";
 const FILE = "supabase/migrations/20261203000400_book_tests.sql";
+const SURE_FILE = "supabase/migrations/20261203001600_test_answer_confidence.sql";
 
 function psql(sql: string): string {
   return execFileSync("docker", ["exec", CONTAINER, "psql", "-U", "postgres", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -562,6 +563,7 @@ describe("deletion, and the file itself", () => {
         union all select proname || ':' || prosecdef::text || ':' || has_function_privilege('anon', oid, 'execute')::text from pg_proc where proname like '%book_test%') t`);
     const before = [counts(), rules()];
     execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-X", "-q", "-v", "ON_ERROR_STOP=1"], { input: readFileSync(FILE), stdio: ["pipe", "pipe", "pipe"] });
+    execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-X", "-q", "-v", "ON_ERROR_STOP=1"], { input: readFileSync(SURE_FILE), stdio: ["pipe", "pipe", "pipe"] });
     expect([counts(), rules()]).toEqual(before);
     expect(before[1]).toBe(
       "answer_book_test:true:false,book_test_ideas:false:false,book_test_overview:false:false,book_test_questions.book_test_questions_no_connector:RESTRICTIVE:ALL,book_test_questions.book_test_questions_own_row:PERMISSIVE:SELECT,book_test_questions:authenticated:SELECT,book_tests.book_tests_no_connector:RESTRICTIVE:ALL,book_tests.book_tests_own_row:PERMISSIVE:SELECT,book_tests:authenticated:SELECT,start_book_test:true:false",
@@ -579,5 +581,64 @@ describe("deletion, and the file itself", () => {
     expect(psql(`select count(*) from public.book_tests where book_id = '${mine.id}'`)).toBe("0");
     psql(`select public.purge_user_data('${A}'::uuid)`);
     expect(psql(`select (select count(*) from public.book_tests where user_id = '${A}') || ':' || (select count(*) from public.book_test_questions where user_id = '${A}') || ':' || (select count(*) from public.book_tests where user_id = '${B}')`)).toBe("0:0:1");
+  });
+});
+
+describe("how sure the person said they were (database file 20261203001600)", () => {
+  const sureOf = (card: string) => psql(`select coalesce(string_agg(coalesce(confidence::text, '-'), ',' order by reviewed_at), '') from public.reviews where card_id = '${card}'`);
+  const say = (testId: string, cardId: string, confidence: "sure" | "think_so" | "guessing" | null) => answers.saveTestAnswer(dbA, A, { testId, cardId, rating: 3, elapsedMs: 5, answeredText: "", confidence });
+  const raw = (db: SupabaseClient<Database>, testId: string, cardId: string, confidence: string) =>
+    db.rpc("answer_book_test", { p_test_id: testId, p_card_id: cardId, p_rating: 3, p_elapsed_ms: 1, p_answered_text: "", p_next_state: {}, p_confidence: confidence as "sure" });
+  const apply = (sql: string | Buffer) => execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-X", "-q", "-v", "ON_ERROR_STOP=1"], { input: sql, stdio: ["pipe", "pipe", "pipe"] });
+  /** PostgREST reads the functions anew a moment after it is told to. */
+  async function until(missing: boolean, testId: string, cardId: string) {
+    psql("notify pgrst, 'reload schema'");
+    for (let i = 0; i < 100; i++) {
+      if (((await raw(anon, testId, cardId, "sure")).error?.code === "PGRST202") === missing) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error("PostgREST never read the functions anew");
+  }
+
+  it("is saved with that one review, nothing when nothing was said; a second press changes nothing", async () => {
+    const b = book(A, 5, 5);
+    const test = await started(dbA, b.id);
+    const [one, two, three] = asked(test) as [string, string, string];
+    await say(test, one, "sure");
+    await say(test, two, "guessing");
+    await say(test, three, null);
+    expect([one, two, three].map(sureOf)).toEqual(["sure", "guessing", "-"]);
+    expect(await say(test, one, "guessing")).toMatchObject({ status: "already" });
+    expect(sureOf(one)).toBe("sure");
+  });
+
+  it("with it too: not for another person, a connector session or a signed-out visitor, and no word of one's own", async () => {
+    const b = book(A, 3, 3);
+    const test = await started(dbA, b.id);
+    const card = asked(test)[0]!;
+    expect((await raw(dbB, test, card, "sure")).error?.message).toMatch(/test not found/);
+    expect((await raw(connectorA, test, card, "sure")).error).toMatchObject({ code: "42501", message: expect.stringMatching(/not for connector sessions/) });
+    expect((await raw(anon, test, card, "sure")).error?.code).toBe("42501");
+    expect((await raw(dbA, test, card, "certain")).error?.code).toBe("22P02");
+    expect(sureOf(card)).toBe("");
+    expect(psql(`select count(*) from public.book_test_questions where test_id = '${test}' and rating is not null`)).toBe("0");
+  });
+
+  it("a database without the file: the answer is saved without it and the test goes on", async () => {
+    const b = book(A, 3, 3);
+    const test = await started(dbA, b.id);
+    const [one, two] = asked(test) as [string, string];
+    try {
+      apply(readFileSync(FILE));
+      apply("drop function public.answer_book_test(uuid, uuid, smallint, integer, text, jsonb, public.confidence_level)");
+      await until(true, test, one);
+      expect(await say(test, one, "sure")).toEqual({ status: "recorded", finished: false });
+      expect(sureOf(one)).toBe("-");
+    } finally {
+      apply(readFileSync(SURE_FILE));
+      await until(false, test, one);
+    }
+    expect(await say(test, two, "think_so")).toEqual({ status: "recorded", finished: false });
+    expect(sureOf(two)).toBe("think_so");
   });
 });

@@ -1138,7 +1138,7 @@ isOneToOne: false
           }
           Functions: {
             "answer_book_test":
-{ Args: { "p_answered_text": string,"p_card_id": string,"p_elapsed_ms": number,"p_next_state": Json,"p_rating": number,"p_test_id": string }; Returns: Json },
+{ Args: { "p_answered_text": string,"p_card_id": string,"p_elapsed_ms": number,"p_next_state": Json,"p_rating": number,"p_test_id": string }; Returns: Json } | { Args: { "p_answered_text": string,"p_card_id": string,"p_confidence": Database["public"]['Enums']["confidence_level"],"p_elapsed_ms": number,"p_next_state": Json,"p_rating": number,"p_test_id": string }; Returns: Json },
 "book_test_ideas":
 { Args: { "p_book_id": string }; Returns: { "learned": boolean,"lesson_id": string }[] },
 "book_test_overview":

@@ -10,6 +10,7 @@ import { requireUser } from "@/lib/supabase/auth";
 
 const Id = z.string().uuid();
 const Rating = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
+const Sure = z.enum(["sure", "think_so", "guessing"]).nullable();
 const MAX_ELAPSED_MS = 3_600_000;
 
 const refresh = () => {
@@ -40,15 +41,17 @@ export async function startBookTest(bookId: string): Promise<StartResult> {
 
 export type AnswerResult = { status: "saved"; finished: boolean } | { status: "gone" | "failed" };
 
-export async function answerBookTest(testId: string, cardId: string, rating: number, answeredText: string, elapsedMs: number): Promise<AnswerResult> {
+/** `confidence` is what the person said before seeing the answer; a screen opened before this was asked sends none. */
+export async function answerBookTest(testId: string, cardId: string, rating: number, answeredText: string, elapsedMs: number, confidence: string | null = null): Promise<AnswerResult> {
   const { supabase, userId } = await requireUser();
   const test = Id.safeParse(testId);
   const card = Id.safeParse(cardId);
   const grade = Rating.safeParse(rating);
-  if (!test.success || !card.success || !grade.success) return { status: "gone" };
+  const sure = Sure.safeParse(confidence);
+  if (!test.success || !card.success || !grade.success || !sure.success) return { status: "gone" };
   const elapsed = Number.isFinite(elapsedMs) ? Math.min(Math.max(Math.round(elapsedMs), 0), MAX_ELAPSED_MS) : 0;
   try {
-    const saved = await saveTestAnswer(supabase, userId, { testId: test.data, cardId: card.data, rating: grade.data, answeredText: textInput(answeredText, ANSWER_MAX_CHARS), elapsedMs: elapsed });
+    const saved = await saveTestAnswer(supabase, userId, { testId: test.data, cardId: card.data, rating: grade.data, answeredText: textInput(answeredText, ANSWER_MAX_CHARS), elapsedMs: elapsed, confidence: sure.data });
     // only the last answer changes what the other pages say; refreshing earlier would reload the running test under the person
     if (saved.finished) refresh();
     return { status: "saved", finished: saved.finished };

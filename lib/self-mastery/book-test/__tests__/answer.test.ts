@@ -41,6 +41,32 @@ describe("saving one answer of a test", () => {
     expect(args).toMatchObject({ p_test_id: "t", p_card_id: "c", p_rating: 3, p_elapsed_ms: 10, p_answered_text: "mine", p_next_state: { reps: 3, state: "review" } });
     expect(Date.parse((args.p_next_state as { due_at: string }).due_at)).toBeGreaterThan(now().getTime());
   });
+  it("hands over how sure the person said they were; nothing said sends the six values a database from before file 001600 knows", async () => {
+    await saveTestAnswer(client, "u", { ...input, confidence: "guessing" }, now);
+    await saveTestAnswer(client, "u", { ...input, confidence: null }, now);
+    await saveTestAnswer(client, "u", input, now);
+    const sent = rpc.mock.calls.map((c) => c[1] as Record<string, unknown>);
+    expect(sent[0]).toMatchObject({ p_confidence: "guessing" });
+    expect(sent.slice(1).map((a) => Object.keys(a).sort())).toEqual(Array(2).fill(["p_answered_text", "p_card_id", "p_elapsed_ms", "p_next_state", "p_rating", "p_test_id"]));
+  });
+  it("a database without the file: saved without how sure, so the test goes on", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202", message: "Could not find the function" } });
+    expect(await saveTestAnswer(client, "u", { ...input, confidence: "sure" }, now)).toEqual({ status: "recorded", finished: false });
+    expect(rpc.mock.calls.map((c) => "p_confidence" in (c[1] as object))).toEqual([true, false]);
+  });
+  it("only a missing function drops it: other failures keep it or are thrown", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: new Error("submit_review: reps must increase by exactly 1 (was 3, proposed 3)") });
+    await saveTestAnswer(client, "u", { ...input, confidence: "sure" }, now);
+    expect(rpc.mock.calls.map((c) => (c[1] as { p_confidence?: string }).p_confidence)).toEqual(["sure", "sure"]);
+    rpc.mockClear();
+    rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "answer_book_test: not for connector sessions" } });
+    await expect(saveTestAnswer(client, "u", { ...input, confidence: "sure" }, now)).rejects.toMatchObject({ code: "42501" });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    rpc.mockClear();
+    rpc.mockResolvedValue({ data: null, error: { code: "PGRST202", message: "Could not find the function" } });
+    await expect(saveTestAnswer(client, "u", input, now)).rejects.toMatchObject({ code: "PGRST202" });
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
   it("uses the person's own fitted weights, read for this person", async () => {
     const weights = generatorParameters().w.map((w, i) => (i === 0 ? w + 0.5 : w));
     getUserFsrsWeights.mockResolvedValue(weights);

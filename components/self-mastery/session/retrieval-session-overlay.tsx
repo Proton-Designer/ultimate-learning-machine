@@ -37,12 +37,11 @@ import type { FeedbackState } from "@/lib/self-mastery/feedback-notes";
 import type { LessonContext } from "@/lib/self-mastery/session/build-session";
 import type { BuiltSession, SessionCard } from "@/lib/self-mastery/session/types";
 import { studyMethodLabel } from "@/lib/self-mastery/study-methods";
+import { ConfidenceStep, type Confidence } from "../confidence-step";
 
-type Confidence = "sure" | "think_so" | "guessing";
 type Rating = 1 | 2 | 3 | 4;
 
 const RATING_LABEL: Record<Rating, string> = { 1: "Again", 2: "Hard", 3: "Good", 4: "Easy" };
-const CONFIDENCE_LABEL: Record<Confidence, string> = { sure: "Sure", think_so: "Think so", guessing: "Guessing" };
 
 type Phase = "loading" | "error" | "empty" | "card" | "revealed" | "self_explain" | "finishing" | "complete";
 
@@ -601,19 +600,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
 
                 {phase === "card" && (
                   <>
-                    <div className="flex justify-center gap-2">
-                      {(["sure", "think_so", "guessing"] as const).map((c) => (
-                        <Button
-                          key={c}
-                          type="button"
-                          variant={confidence === c ? "secondary" : "outline"}
-                          size="sm"
-                          onClick={() => setConfidence(c)}
-                        >
-                          {CONFIDENCE_LABEL[c]}
-                        </Button>
-                      ))}
-                    </div>
+                    <ConfidenceStep value={confidence} onChange={setConfidence} />
                     <Button type="button" size="lg" disabled={isSubmitting} onClick={handleReveal}>
                       Reveal answer
                     </Button>
