@@ -111,12 +111,14 @@ describe("the list", () => {
     const wrong = await conns.listConnections(deps(pA, B));
     expect(wrong.ok && wrong.connections).toEqual([]);
   });
-  it("leaves out an ended connection and an expired one", async () => {
+  it("leaves out an ended connection and an expired one that has no renewal key", async () => {
     const live = await issuePair(A, claudeId);
     const ended = await issuePair(A, claudeId);
     const old = await issuePair(A, gptId, ["read"], new Date(Date.now() + 1_000).toISOString());
     psql(`update public.mcp_access_tokens set revoked_at = now() where id = '${ended.accessId}'`);
     psql(`update public.mcp_access_tokens set expires_at = now() - interval '1 minute', created_at = now() - interval '2 minutes' where id = '${old.accessId}'`);
+    // run out AND no unused renewal key: no way back in (with an unused key it is listed as dormant, tested below)
+    psql(`delete from public.mcp_oauth_refresh_tokens where access_token_id = '${old.accessId}'`);
     const r = await conns.listConnections(deps(pA, A));
     expect(r.ok && r.connections.map((c) => c.id)).toEqual([live.accessId]);
   });

@@ -346,8 +346,11 @@ export async function endAllConnections(deps: ConnectionDeps): Promise<EndResult
     if (n === null) return { ok: false, ended, message: COULD_NOT };
     ended += n;
     if (n === 0) {
-      if ((await stillLive(person, userId, null)) !== false) return { ok: false, ended, message: COULD_NOT };
-      break;
+      const live = await stillLive(person, userId, null);
+      if (live === null) return { ok: false, ended, message: COULD_NOT };
+      if (!live) break;
+      // live, yet nothing changed: a renewal that finished while the revoke waited for the old row (it revokes that row itself, and its new
+      // token is only seen next round), or a revoke the database refuses, which the round limit ends as a failure
     }
   }
 

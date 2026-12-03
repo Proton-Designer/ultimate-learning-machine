@@ -261,6 +261,35 @@ describe("endAllConnections", () => {
     expect(liveIds(s.tables)).toEqual([]);
     expect(keyIds(s.tables)).toEqual(["k3"]);
   });
+  it("a renewal that commits while the revoke is waiting for it (the revoke changes nothing, yet the new token is live) is ended too, not reported as a failure", async () => {
+    let done = false;
+    let renewedNow: (() => void) | null = null;
+    const one = world({ mcp_access_tokens: [token(T(1))], mcp_oauth_refresh_tokens: [key("k1", T(1))] });
+    // as the database does it: the waiting statement finds the old row already revoked by the renewal, and cannot see the renewal's new row
+    const s = setup(one, {
+      person: {
+        before: (c, t) => {
+          if (!done && c.table === "mcp_access_tokens" && c.op === "update") {
+            done = true;
+            t.mcp_access_tokens![0]!.revoked_at = RENEWED;
+            renewedNow = () => {
+              t.mcp_oauth_refresh_tokens![0]!.rotated_at = RENEWED;
+              t.mcp_access_tokens!.push(token(T(5), ME, { created_at: RENEWED }));
+              t.mcp_oauth_refresh_tokens!.push(key("k5", T(5), ME, { created_at: RENEWED }));
+            };
+          }
+        },
+        after: () => {
+          renewedNow?.();
+          renewedNow = null;
+        },
+      },
+    });
+    const r = await endAllConnections(s.deps);
+    expect(r).toMatchObject({ ok: true, ended: 1 });
+    expect(liveIds(s.tables)).toEqual([]);
+    expect(keyIds(s.tables)).toEqual([]);
+  });
   it("a token that appears AFTER the keys were removed (a renewal committed in between) is revoked by the last pass", async () => {
     let done = false;
     const s = setup(mine(), { service: { after: (c, t) => { if (!done && c.table === "mcp_oauth_refresh_tokens" && c.op === "delete") { done = true; t.mcp_access_tokens!.push(token(T(8))); } } } });
@@ -289,6 +318,11 @@ describe("endAllConnections", () => {
   it("a refused revoke (still live afterwards) is a failure and removes no key", async () => {
     const s = setup(mine(), { person: { before: (c) => { if (c.op === "update") c.filters.push(["eq", "id", "nobody"]); } } });
     expect(await endAllConnections(s.deps)).toMatchObject({ ok: false, ended: 0 });
+    expect(keyIds(s.tables)).toEqual(["k1", "k2", "k3"]);
+  });
+  it("when the tokens cannot be looked at after the revoke, the answer is not ok and no renewal key is removed", async () => {
+    const s = setup(mine(), { person: { fail: ["mcp_access_tokens.select"] } });
+    expect((await endAllConnections(s.deps)).ok).toBe(false);
     expect(keyIds(s.tables)).toEqual(["k1", "k2", "k3"]);
   });
   it.each(["mcp_access_tokens.update", "mcp_oauth_refresh_tokens.select"])("when %s fails the answer is not ok", async (f) => {
