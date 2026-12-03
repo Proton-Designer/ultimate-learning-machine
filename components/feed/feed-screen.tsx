@@ -10,7 +10,8 @@ import { SignInLink } from "@/components/ui/save-problem";
 import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
 import { revealCardAnswer, gradeCard } from "@/app/(app)/personal/self-mastery-session-actions";
-import { startFeedSession } from "@/app/(app)/feed/actions";
+import { feedChoices, startFeedSession } from "@/app/(app)/feed/actions";
+import { sameAnswer } from "@/lib/self-mastery/feed/choices";
 import type { FeedItem, FeedLesson, FeedQuiz } from "@/lib/self-mastery/feed/build-feed";
 
 function subscribeOnline(callback: () => void) {
@@ -200,10 +201,33 @@ function QuizCard({ quiz, active, online, getSessionId, onNext, isLast }: { quiz
   const [message, setMessage] = useState<string | null>(null);
   const [scheduledDays, setScheduledDays] = useState<number | null>(null);
   const [signedOut, setSignedOut] = useState(false);
+  /** One-tap choices, only after the person asked for them; "none" = too few other answers to choose from. */
+  const [choices, setChoices] = useState<string[] | "none" | null>(null);
+  const [loadingChoices, setLoadingChoices] = useState(false);
+  const [tapped, setTapped] = useState<string | null>(null);
   const shownAt = useRef<number | null>(null);
   useEffect(() => {
     shownAt.current = Date.now();
   }, []);
+
+  const askChoices = async () => {
+    setMessage(null);
+    setSignedOut(false);
+    setLoadingChoices(true);
+    const failed = "The choices could not be loaded. You can still show the answer.";
+    const out = await runSave(() => feedChoices(quiz.cardId), { failedMessage: failed, messages: { timeout: failed, unreachable: failed, signedOut: "You were signed out. Nothing was saved." } });
+    setLoadingChoices(false);
+    if (out.ok) setChoices(out.value ?? "none");
+    else {
+      setMessage(out.message);
+      setSignedOut(out.failure === "signed_out");
+    }
+  };
+
+  const tap = (choice: string) => {
+    setTapped(choice);
+    void reveal();
+  };
 
   const reveal = async () => {
     setMessage(null);
@@ -220,6 +244,7 @@ function QuizCard({ quiz, active, online, getSessionId, onNext, isLast }: { quiz
     });
     if (!out.ok) {
       setPhase("asking");
+      setTapped(null);
       setMessage(out.message);
       setSignedOut(out.failure === "signed_out");
       return;
@@ -305,7 +330,22 @@ function QuizCard({ quiz, active, online, getSessionId, onNext, isLast }: { quiz
           {mine.length >= ANSWER_BOX_MAX ? <p className="text-xs text-muted-foreground">{boxFullWords(ANSWER_BOX_MAX)}</p> : null}
           {/* heard only on the card in view and only before its answer is asked for */}
           <SpeakAnswer value={mine} onChange={setMine} max={ANSWER_BOX_MAX} stop={!active || phase !== "asking"} />
-          <Button type="button" onClick={reveal} disabled={!online || phase === "revealing"}>
+          {Array.isArray(choices) ? (
+            <div role="group" aria-label="Choose one answer" className="flex flex-col gap-2">
+              {choices.map((c) => (
+                <Button key={c} type="button" variant="outline" disabled={!online || phase === "revealing"} onClick={() => tap(c)} className="h-auto min-h-11 justify-start whitespace-normal py-2 text-left">
+                  {c}
+                </Button>
+              ))}
+            </div>
+          ) : choices === "none" ? (
+            <p className="text-sm text-muted-foreground">There aren&apos;t enough other answers of this kind in your library to choose from.</p>
+          ) : (
+            <Button type="button" variant="outline" onClick={askChoices} disabled={!online || phase === "revealing" || loadingChoices}>
+              {loadingChoices ? "Loading…" : "Give me choices"}
+            </Button>
+          )}
+          <Button type="button" onClick={reveal} disabled={!online || phase === "revealing" || loadingChoices}>
             {phase === "revealing" ? "Loading…" : "Show answer"}
           </Button>
           {!online ? <p className="text-sm text-muted-foreground">You are offline. Answering needs a connection.</p> : null}
@@ -318,6 +358,12 @@ function QuizCard({ quiz, active, online, getSessionId, onNext, isLast }: { quiz
             <section>
               <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">You wrote</h3>
               <p className="whitespace-pre-wrap text-base leading-relaxed" data-testid="feed-mine">{mine}</p>
+            </section>
+          ) : null}
+          {tapped !== null ? (
+            <section data-testid="feed-tapped">
+              <p className="text-base font-medium">{sameAnswer(tapped, answer) ? "Right." : "Not this one."}</p>
+              {sameAnswer(tapped, answer) ? null : <p className="text-sm text-muted-foreground">You chose: {tapped}</p>}
             </section>
           ) : null}
           <section>
