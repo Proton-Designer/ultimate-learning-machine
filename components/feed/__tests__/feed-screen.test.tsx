@@ -66,6 +66,46 @@ describe("what the feed shows", () => {
     expect(screen.getByTestId("feed-position")).toHaveTextContent("4 / 4");
     vi.unstubAllGlobals();
   });
+  // seen in a real browser: while the smooth scroll runs, its first frames are still nearest the card being left
+  const frame = (top: number) => {
+    const scroller = screen.getByTestId("feed-scroller");
+    scroller.scrollTop = top;
+    fireEvent.scroll(scroller);
+  };
+  const noting = () => {
+    const fetch = vi.fn().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", fetch);
+    return () => fetch.mock.calls.map((c) => c[1].body);
+  };
+  it("one press of Next while the scroll is still under way notes only the idea left, and the position doesn't go back", () => {
+    const bodies = noting();
+    render(<FeedScreen items={items} />);
+    fireEvent.click(screen.getByRole("button", { name: "Next card" }));
+    for (const top of [40, 200]) {
+      frame(top);
+      expect(screen.getByTestId("feed-position")).toHaveTextContent("2 / 4");
+    }
+    for (const top of [420, 600]) frame(top);
+    expect(screen.getByTestId("feed-position")).toHaveTextContent("2 / 4");
+    expect(bodies()).toEqual(['{"lessons":["l1"]}']);
+    frame(0); // arrived, so scrolling by hand is followed again
+    expect(screen.getByTestId("feed-position")).toHaveTextContent("1 / 4");
+    vi.unstubAllGlobals();
+  });
+  it.each(["touchStart", "pointerDown", "wheel"] as const)("a hand on the feed during that scroll (%s) takes over: the position follows the screen at once", (kind) => {
+    render(<FeedScreen items={items} />);
+    fireEvent.click(screen.getByRole("button", { name: "Next card" }));
+    fireEvent[kind](screen.getByTestId("feed-scroller"));
+    frame(40);
+    expect(screen.getByTestId("feed-position")).toHaveTextContent("1 / 4");
+  });
+  it("a move to where the screen already is leaves later scrolling followed", () => {
+    render(<FeedScreen items={items} />);
+    const region = screen.getByRole("region", { name: "Feed" });
+    fireEvent.keyDown(region, { key: "Home" }); // already on the first card: nothing will scroll
+    frame(600);
+    expect(screen.getByTestId("feed-position")).toHaveTextContent("2 / 4");
+  });
   it("a shortened idea says so and links to the whole one", () => {
     render(<FeedScreen items={[{ kind: "lesson", id: "l9", title: "T", why: "First.", action: null, bookTitle: "B", bookId: "b9", shortened: true }, items[1]]} />);
     expect(screen.getByTestId("feed-lesson-short")).toHaveTextContent("Shortened for the feed.");

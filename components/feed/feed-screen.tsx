@@ -88,12 +88,20 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
     return sessionPromise.current;
   }, []);
 
+  /** The card a button or a key is scrolling to, until the screen gets there. The first frames of a smooth scroll are still nearest the card being left: following them would send the position back and note the card arrived at. A hand on the feed ends it. */
+  const heading = useRef<number | null>(null);
+  const takeOver = () => {
+    heading.current = null;
+  };
+
   const goTo = useCallback(
     (next: number) => {
       const el = scroller.current;
       if (!el) return;
       const clamped = Math.max(0, Math.min(items.length - 1, next));
-      el.scrollTo({ top: clamped * el.clientHeight, behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      const top = clamped * el.clientHeight;
+      heading.current = Math.abs(el.scrollTop - top) < 1 ? null : clamped; // already there: nothing will scroll
+      el.scrollTo({ top, behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       setIndex(clamped);
     },
     [items.length],
@@ -102,10 +110,14 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
   const onScroll = useCallback(() => {
     const el = scroller.current;
     if (!el || el.clientHeight === 0) return;
-    setIndex(Math.round(el.scrollTop / el.clientHeight));
+    const at = Math.round(el.scrollTop / el.clientHeight);
+    if (heading.current !== null && at !== heading.current) return;
+    heading.current = null;
+    setIndex(at);
   }, []);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    takeOver(); // a key that scrolls by itself (the space bar) is a hand on the feed too
     // arrow and page keys move between cards; keys meant for a button or a link inside a card are left alone
     if (e.target !== e.currentTarget) return;
     if (e.key === "ArrowDown" || e.key === "PageDown") {
@@ -161,6 +173,9 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
         aria-label="Feed"
         tabIndex={0}
         onScroll={onScroll}
+        onTouchStart={takeOver}
+        onPointerDown={takeOver}
+        onWheel={takeOver}
         onKeyDown={onKeyDown}
         className="h-[calc(100dvh-9rem)] snap-y snap-mandatory overflow-y-auto overscroll-contain scroll-smooth outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:scroll-auto sm:h-[calc(100dvh-6rem)]"
         data-testid="feed-scroller"
