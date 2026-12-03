@@ -2,14 +2,25 @@ import { requirePageUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 import { fetchConceptMap } from "@/lib/self-mastery/concepts/fetch-concepts";
 import { ConceptMapView } from "@/components/self-mastery/concept-map";
+import type { SkillState } from "@/components/self-mastery/skill-tree";
+import { parseStepKey } from "@/lib/self-mastery/skill/concept-steps";
+import { loadProgress } from "@/lib/self-mastery/skill/load";
 
 export const metadata = { title: "Concept map · ULM" };
 /** "Find matching ideas" makes several AI requests in one action; the run itself stops starting new ones after 25 s. */
 export const maxDuration = 60;
 
-/** The concept map: every idea from the person's books in one list, shared ideas once. Reading only; opening it makes no AI call. */
-export default async function ConceptsPage() {
+/** The concept map: every idea from the person's books in one list, shared ideas once, each with how far it has come. Reading only; opening it makes no AI call. */
+export default async function ConceptsPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const user = await requirePageUser();
-  const map = await fetchConceptMap(await createClient(), user.id);
-  return <ConceptMapView map={map} />;
+  const params = (await searchParams) ?? {};
+  const client = await createClient();
+  const map = await fetchConceptMap(client, user.id);
+  const lessonIds = map.concepts.flatMap((c) => c.sources.map((s) => s.lessonId));
+  // a failed read of the progress must not take the map down, and must not read as "nothing yet"
+  const skill: SkillState = await loadProgress(client, user.id, lessonIds, new Date()).then(
+    (byLesson): SkillState => ({ status: "ok", byLesson }),
+    (): SkillState => ({ status: "failed" }),
+  );
+  return <ConceptMapView map={map} skill={skill} filter={parseStepKey(params.step)} />;
 }

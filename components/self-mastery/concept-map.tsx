@@ -3,6 +3,9 @@ import { ArrowLeft, Network } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { ConceptMatching, SplitButton } from "./concept-matching";
+import { ConceptStep, FAILED_WORDS, SkillSummary, type SkillState } from "./skill-tree";
+import { conceptProgress } from "@/lib/self-mastery/skill/concept-steps";
+import { STEPS, type LessonProgress, type StepKey } from "@/lib/self-mastery/skill/steps";
 import type { Concept, ConceptSource } from "@/lib/self-mastery/concepts/build-concepts";
 import type { ConceptMap } from "@/lib/self-mastery/concepts/fetch-concepts";
 
@@ -37,7 +40,7 @@ function Source({ source, name }: { source: ConceptSource; name: string }) {
   );
 }
 
-function Entry({ concept }: { concept: Concept }) {
+function Entry({ concept, byLesson }: { concept: Concept; byLesson: ReadonlyMap<string, LessonProgress> | null }) {
   return (
     <li className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border/60 bg-card p-4 sm:p-5" data-testid="concept">
       <div className="flex min-w-0 flex-col gap-1">
@@ -53,6 +56,7 @@ function Entry({ concept }: { concept: Concept }) {
           </p>
         ) : null}
       </div>
+      {byLesson ? <ConceptStep concept={concept} byLesson={byLesson} /> : null}
       <ul className="flex min-w-0 flex-col gap-3" aria-label={`Where “${concept.name}” comes from`}>
         {concept.sources.map((s) => (
           <Source key={s.lessonId} source={s} name={concept.name} />
@@ -63,7 +67,7 @@ function Entry({ concept }: { concept: Concept }) {
   );
 }
 
-function Group({ title, concepts }: { title: string; concepts: Concept[] }) {
+function Group({ title, concepts, byLesson }: { title: string; concepts: Concept[]; byLesson: ReadonlyMap<string, LessonProgress> | null }) {
   if (concepts.length === 0) return null;
   return (
     <section className="flex flex-col gap-3" aria-label={title}>
@@ -72,14 +76,17 @@ function Group({ title, concepts }: { title: string; concepts: Concept[] }) {
       </h2>
       <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {concepts.map((c) => (
-          <Entry key={c.id} concept={c} />
+          <Entry key={c.id} concept={c} byLesson={byLesson} />
         ))}
       </ul>
     </section>
   );
 }
 
-export function ConceptMapView({ map }: { map: ConceptMap }) {
+export function ConceptMapView({ map, skill = null, filter = null }: { map: ConceptMap; skill?: SkillState | null; filter?: StepKey | null }) {
+  const byLesson = skill?.status === "ok" ? skill.byLesson : null;
+  // without progress there is nothing to filter by: everything is shown
+  const shown = byLesson && filter ? map.concepts.filter((c) => STEPS[conceptProgress(c, byLesson)?.step ?? 0].key === filter) : map.concepts;
   const note = groupingNote(map);
   const merged = map.concepts.filter((c) => c.bookCount > 1).length;
   return (
@@ -117,8 +124,19 @@ export function ConceptMapView({ map }: { map: ConceptMap }) {
         </div>
       ) : (
         <>
-          <Group title="Core ideas" concepts={map.concepts.filter((c) => c.core)} />
-          <Group title="Also worth knowing" concepts={map.concepts.filter((c) => !c.core)} />
+          {skill?.status === "failed" ? (
+            <p role="status" className="text-sm" data-testid="skill-failed">
+              {FAILED_WORDS}
+            </p>
+          ) : null}
+          {byLesson ? <SkillSummary concepts={map.concepts} byLesson={byLesson} filter={filter} /> : null}
+          {shown.length === 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="skill-none">
+              No ideas are at this step right now.
+            </p>
+          ) : null}
+          <Group title="Core ideas" concepts={shown.filter((c) => c.core)} byLesson={byLesson} />
+          <Group title="Also worth knowing" concepts={shown.filter((c) => !c.core)} byLesson={byLesson} />
         </>
       )}
     </PageContainer>
