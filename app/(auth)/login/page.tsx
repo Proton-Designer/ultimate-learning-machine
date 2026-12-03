@@ -27,10 +27,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <Field id="password" label="Password" type="password" autoComplete="current-password" />
       </AuthForm>
       <div className="flex justify-between text-sm">
-        <Link href="/forgot-password" className="underline underline-offset-4">
+        <Link href="/forgot-password" className="underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center">
           Forgot password?
         </Link>
-        <Link href="/signup" className="underline underline-offset-4">
+        <Link href="/signup" className="underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center">
           Create an account
         </Link>
       </div>

@@ -30,6 +30,10 @@ select set_config('request.jwt.claims', '{"sub":"$A","role":"authenticated"}', t
 insert into public.books (id, title) values ('a1000000-0000-0000-0000-0000000000e1', 'Findable book');
 insert into public.book_sections (id, book_id, title) values ('a2000000-0000-0000-0000-0000000000e1', 'a1000000-0000-0000-0000-0000000000e1', 'S');
 insert into public.source_chunks (id, book_id, section_id, text) values ('a3000000-0000-0000-0000-0000000000e1', 'a1000000-0000-0000-0000-0000000000e1', 'a2000000-0000-0000-0000-0000000000e1', 'a sentence about uniquewordzebra');
+insert into public.source_chunks (id, book_id, section_id, text, embedding, embedding_model) values
+  ('a3000000-0000-0000-0000-0000000000e2', 'a1000000-0000-0000-0000-0000000000e1', 'a2000000-0000-0000-0000-0000000000e1', 'quokka passage never indexed', null, null),
+  ('a3000000-0000-0000-0000-0000000000e3', 'a1000000-0000-0000-0000-0000000000e1', 'a2000000-0000-0000-0000-0000000000e1', 'quokka passage indexed now', array_fill(0.1::real, array[384])::vector, 'openai:text-embedding-3-small'),
+  ('a3000000-0000-0000-0000-0000000000e4', 'a1000000-0000-0000-0000-0000000000e1', 'a2000000-0000-0000-0000-0000000000e1', 'quokka passage indexed by another provider', array_fill(0.1::real, array[384])::vector, 'google:gemini-embedding-001');
 insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('a4000000-0000-0000-0000-0000000000e1', 'a1000000-0000-0000-0000-0000000000e1', 'a2000000-0000-0000-0000-0000000000e1', 'a3000000-0000-0000-0000-0000000000e1', 'L', 'q');
 insert into public.lesson_promotions (id, lesson_id, accepted_text) values ('a6000000-0000-0000-0000-0000000000e1', 'a4000000-0000-0000-0000-0000000000e1', 'Do it');
 insert into public.lesson_verdicts (promotion_id, verdict) values ('a6000000-0000-0000-0000-0000000000e1', 'adopted');
@@ -59,5 +63,13 @@ check "hidden book: the app's text search finds nothing" 0 "$(search | n)"
 check "hidden book: WITHOUT the filter the chunk is still readable (the table's own rule does not hide it)" 1 "$(search_unfiltered | n)"
 curl -s -H "Authorization: Bearer $TOK" -H "Content-Type: application/json" -d '{"p_book_id":"a1000000-0000-0000-0000-0000000000e1"}' "$U/rpc/restore_book" >/dev/null
 check "restored book: the text search finds it again" 1 "$(search | n)"
+# 15e P7: the app's second lookup, for a search by meaning: plain matches among chunks the key's model cannot see (no vector, or another model's)
+notindexed() { curl -s -G -H "Authorization: Bearer $TOK" "$U/source_chunks" --data-urlencode "select=id,book_id,text,books!inner(title,deleted_at)" --data-urlencode "user_id=eq.$A" --data-urlencode "books.deleted_at=is.null" --data-urlencode "text=ilike.*quokka*" --data-urlencode 'or=(embedding.is.null,embedding_model.is.null,embedding_model.neq."openai:text-embedding-3-small")'; }
+ids() { python3 -c 'import json,sys; print(",".join(sorted(r["text"].split(" passage ")[1] for r in json.load(sys.stdin))))'; }
+check "not-indexed lookup: finds the never-indexed chunk and the other provider's, not the one indexed for this model" "indexed by another provider,never indexed" "$(notindexed | ids)"
+curl -s -H "Authorization: Bearer $TOK" -H "Content-Type: application/json" -d '{"p_book_id":"a1000000-0000-0000-0000-0000000000e1"}' "$U/rpc/delete_book" >/dev/null
+check "not-indexed lookup: a hidden book is left out" 0 "$(notindexed | n)"
+curl -s -H "Authorization: Bearer $TOK" -H "Content-Type: application/json" -d '{"p_book_id":"a1000000-0000-0000-0000-0000000000e1"}' "$U/rpc/restore_book" >/dev/null
+check "not-indexed lookup: back after restore" 2 "$(notindexed | n)"
 [ $fail -eq 0 ] && echo "SEARCH HIDDEN-BOOK CHECK PASSED"
 exit $fail

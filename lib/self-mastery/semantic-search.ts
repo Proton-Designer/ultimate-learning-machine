@@ -31,7 +31,12 @@ export interface SearchHit {
 }
 
 export type SearchLibraryResult =
-  | { mode: "semantic"; hits: SearchHit[] }
+  /**
+   * `unindexedHits`: plain text matches in books (or parts of books) that have no search-by-meaning index for the key in use (never indexed, or
+   * indexed under another provider). A book that was added before a key existed is still found, with a line saying why it is a plain match.
+   * Nothing is indexed by searching: this only reads.
+   */
+  | { mode: "semantic"; hits: SearchHit[]; unindexedHits: SearchHit[] }
   | { mode: "text"; hits: SearchHit[] }
   | { mode: "unavailable"; message: string };
 
@@ -67,19 +72,23 @@ function bookTitleOf(row: ChunkWithBook): string {
   return Array.isArray(books) ? (books[0]?.title ?? "Untitled") : books.title;
 }
 
-async function textFallbackSearch(supabase: TypedClient, userId: string, query: string): Promise<SearchLibraryResult> {
-  const { data, error } = await supabase
+/**
+ * Plain substring matches in the person's own chunks. `notIndexedFor`: only the chunks the search by meaning cannot see for this model
+ * (no vector, or a vector made by another model).
+ */
+async function plainTextHits(supabase: TypedClient, userId: string, query: string, notIndexedFor?: string): Promise<SearchHit[]> {
+  let request = supabase
     .from("source_chunks")
     // books!inner + deleted_at is null: the chunks of a hidden (deleted) book are not searchable. The table's own row rule does not look at the book.
     .select("id, book_id, text, page_start, page_end, books!inner(title, deleted_at)")
     .eq("user_id", userId)
     .is("books.deleted_at", null)
-    .ilike("text", `%${escapeForIlike(query)}%`)
-    .order("sort_order", { ascending: true })
-    .limit(TEXT_FALLBACK_LIMIT);
+    .ilike("text", `%${escapeForIlike(query)}%`);
+  if (notIndexedFor) request = request.or(`embedding.is.null,embedding_model.is.null,embedding_model.neq."${notIndexedFor}"`);
+  const { data, error } = await request.order("sort_order", { ascending: true }).limit(TEXT_FALLBACK_LIMIT);
   if (error) throw error;
 
-  const hits: SearchHit[] = ((data ?? []) as ChunkWithBook[]).map((row) => ({
+  return ((data ?? []) as ChunkWithBook[]).map((row) => ({
     chunkId: row.id,
     bookId: row.book_id,
     bookTitle: bookTitleOf(row),
@@ -88,7 +97,10 @@ async function textFallbackSearch(supabase: TypedClient, userId: string, query: 
     pageEnd: row.page_end,
     similarity: null,
   }));
-  return { mode: "text", hits };
+}
+
+async function textFallbackSearch(supabase: TypedClient, userId: string, query: string): Promise<SearchLibraryResult> {
+  return { mode: "text", hits: await plainTextHits(supabase, userId, query) };
 }
 
 /**
@@ -114,11 +126,15 @@ export async function searchLibrary(supabase: TypedClient, userId: string, rawQu
 
   const model = embeddingModelTag(embedResult.provider);
   const vectorLiteral = `[${embedResult.embeddings[0]!.join(",")}]`;
-  const { data, error } = await supabase.rpc("match_source_chunks", {
-    p_query_embedding: vectorLiteral,
-    p_embedding_model: model,
-    p_match_count: MATCH_COUNT,
-  });
+  const [{ data, error }, unindexedHits] = await Promise.all([
+    supabase.rpc("match_source_chunks", {
+      p_query_embedding: vectorLiteral,
+      p_embedding_model: model,
+      p_match_count: MATCH_COUNT,
+    }),
+    // The extra lookup is only a help: if it fails the meaning search still answers (its own error is the one that matters).
+    plainTextHits(supabase, userId, query, model).catch(() => [] as SearchHit[]),
+  ]);
   if (error) throw error;
 
   const hits: SearchHit[] = (data ?? []).map((row) => ({
@@ -130,5 +146,5 @@ export async function searchLibrary(supabase: TypedClient, userId: string, rawQu
     pageEnd: row.page_end,
     similarity: row.similarity,
   }));
-  return { mode: "semantic", hits };
+  return { mode: "semantic", hits, unindexedHits };
 }

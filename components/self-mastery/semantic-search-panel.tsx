@@ -65,7 +65,7 @@ export function SemanticSearchPanel() {
         </p>
       ) : null}
 
-      {!isPending && result && result.mode !== "unavailable" && result.hits.length === 0 ? (
+      {!isPending && result && result.mode !== "unavailable" && result.hits.length === 0 && !(result.mode === "semantic" && result.unindexedHits.length > 0) ? (
         <p role="status" className="text-xs text-muted-foreground">
           No matches in your library.
         </p>
@@ -84,6 +84,23 @@ export function SemanticSearchPanel() {
           ) : null}
           <ul className="flex flex-col gap-2">
             {result.hits.map((hit) => (
+              <li key={hit.chunkId} className="rounded-lg border border-border/40 p-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate text-xs font-medium text-foreground">{hit.bookTitle}</span>
+                  {hit.pageStart !== null ? <span className="shrink-0 text-[11px] text-muted-foreground">p.{hit.pageStart}</span> : null}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">{hit.excerpt}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {!isPending && result?.mode === "semantic" && result.unindexedHits.length > 0 ? (
+        <div className="flex flex-col gap-2" data-testid="unindexed-hits">
+          <p className="text-xs text-muted-foreground">Some of your books aren&apos;t indexed for search by meaning yet, so these are plain text matches.</p>
+          <ul className="flex flex-col gap-2">
+            {result.unindexedHits.map((hit) => (
               <li key={hit.chunkId} className="rounded-lg border border-border/40 p-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="truncate text-xs font-medium text-foreground">{hit.bookTitle}</span>

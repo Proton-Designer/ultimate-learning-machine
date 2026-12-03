@@ -49,10 +49,12 @@ describe("SessionEntryCard", () => {
     expect(screen.getByText("1 card due, ~2 min")).toBeInTheDocument();
   });
 
-  it("shows the caught-up copy when nothing is due and nothing is new, still tappable", () => {
+  it("shows the caught-up copy when nothing is due and nothing is new, and offers NO button (it could only open an empty session)", () => {
     render(<SessionEntryCard dueSummary={due({})} />);
     expect(screen.getByText("Nothing due today")).toBeInTheDocument();
-    expect(screen.getByText("Review anyway")).toBeInTheDocument();
+    expect(screen.queryByText("Review anyway")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("shows 'ready to start' copy for a fresh deck with nothing due yet -- day one must not read as broken", () => {
@@ -79,7 +81,12 @@ describe("SessionEntryCard", () => {
     expect(screen.getByText("Done for today")).toBeInTheDocument();
     expect(screen.getByText("ULM · 217 new waiting")).toBeInTheDocument();
     expect(screen.queryByText("Nothing due today")).not.toBeInTheDocument();
-    expect(screen.getByText("Review anyway")).toBeInTheDocument();
+    // No button that opens an empty session; the way forward is the setting, and the card says so.
+    expect(screen.queryByText("Review anyway")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "New cards per day" })).toHaveAttribute("href", "/settings");
+    expect(screen.getByTestId("new-cards-over-limit")).toHaveTextContent(/217 new cards are waiting/);
+    expect(screen.getByTestId("new-cards-over-limit")).toHaveTextContent(/limit/);
   });
 
   it("allowance spent but cards are due: the due copy wins and the leftover new cards are 'more waiting'", () => {
@@ -104,6 +111,26 @@ describe("SessionEntryCard", () => {
     render(<SessionEntryCard dueSummary={due({ newCount: 30, sessionNewCount: 0 })} />);
     expect(screen.getByText("Nothing due today")).toBeInTheDocument();
     expect(screen.getByText("ULM · 30 more waiting")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "New cards per day" })).toHaveAttribute("href", "/settings");
+    expect(screen.getByTestId("new-cards-over-limit")).toHaveTextContent(/30 new cards are waiting/);
+  });
+
+  it("singular: '1 new card is waiting'", () => {
+    render(<SessionEntryCard dueSummary={due({ newCount: 1, sessionNewCount: 0, newAllowanceSpent: true })} />);
+    expect(screen.getByTestId("new-cards-over-limit")).toHaveTextContent(/1 new card is waiting/);
+  });
+
+  it("a real session still has its button, and no 'over the limit' line", () => {
+    render(<SessionEntryCard dueSummary={due({ dueCount: 3, newCount: 40, sessionNewCount: 0, newAllowanceSpent: true, estimatedMinutes: 2 })} />);
+    expect(screen.getByRole("button", { name: /cards due/ })).toBeInTheDocument();
+    expect(screen.queryByTestId("new-cards-over-limit")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "New cards per day" })).not.toBeInTheDocument();
+  });
+
+  it("nothing waiting at all: no settings link either (there is nothing to raise the limit for)", () => {
+    render(<SessionEntryCard dueSummary={due({})} />);
+    expect(screen.queryByTestId("new-cards-over-limit")).not.toBeInTheDocument();
   });
 
   it("tapping the card opens the session overlay (loadTodaysSession fires, not blocked)", async () => {
@@ -132,5 +159,17 @@ describe("SessionEntryCard", () => {
       render(<SessionEntryCard dueSummary={due({ hasBooks: true, newCount: 3, estimatedMinutes: 4 })} />);
       expect(screen.getByRole("button", { name: /3 new cards/ })).toBeInTheDocument();
     });
+  });
+  it("15e P5 (found in the browser): grading the last card flips the card to 'no session' while the overlay is open; the overlay stays mounted (its end screen must not vanish)", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<SessionEntryCard dueSummary={due({ dueCount: 0, newCount: 3, estimatedMinutes: 1 })} />);
+    await user.click(screen.getByRole("button"));
+    expect(await screen.findByRole("dialog", { name: "Retrieval session" })).toBeInTheDocument();
+    expect(loadTodaysSessionMock).toHaveBeenCalledTimes(1);
+    // the counts refresh: nothing left for a session, 12 new cards over the limit
+    rerender(<SessionEntryCard dueSummary={due({ dueCount: 0, newCount: 12, sessionNewCount: 0, newAllowanceSpent: true })} />);
+    expect(screen.getByRole("dialog", { name: "Retrieval session" })).toBeInTheDocument();
+    expect(screen.getByTestId("new-cards-over-limit")).toBeInTheDocument();
+    expect(loadTodaysSessionMock).toHaveBeenCalledTimes(1); // the same overlay, not a new one that starts over
   });
 });

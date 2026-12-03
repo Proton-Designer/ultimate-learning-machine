@@ -10,7 +10,7 @@ vi.mock("@/lib/self-mastery/fsrs-tuning", () => ({
   getUserFsrsWeights: vi.fn(async () => undefined),
 }));
 
-function makeChain(resolvedValue: { data: unknown; error: null; count?: number } = { data: null, error: null }) {
+function makeChain(resolvedValue: { data: unknown; error: { message: string } | null; count?: number | null } = { data: null, error: null }) {
   const chain: Record<string, unknown> = {};
   for (const method of ["select", "eq", "neq", "gte", "lt", "lte", "is", "order", "limit", "in"]) {
     chain[method] = vi.fn(() => chain);
@@ -285,6 +285,40 @@ describe("Session actions", () => {
       expect(rpcMock).toHaveBeenCalledWith("complete_session", { p_session_id: "sess-1", p_book_strengths: {} });
       expect(result.dueTomorrow).toBe(5);
       expect(result.currentStreak).toBe(2);
+    });
+
+    it("15e P6: reports how many reviews this session holds (cardsReviewed), counted for THIS person and THIS session only", async () => {
+      const reviews = makeChain({ data: [], error: null, count: 7 });
+      const tables: Record<string, ReturnType<typeof makeChain>> = {
+        profiles: makeChain({ data: { timezone: "America/Chicago" }, error: null }),
+        card_states: makeChain({ data: null, error: null, count: 0 }),
+        reviews,
+        study_sessions: makeChain({ data: { study_methods: [] }, error: null }),
+      };
+      fromImpl = (table) => tables[table];
+      rpcMock.mockImplementationOnce(async () => ({ data: { current_streak: 1, longest_streak: 1, freezes_available: 0, total_reviews: 7, total_sessions: 1 }, error: null }));
+      const { finishSession } = await import("../self-mastery-session-actions");
+      const result = await finishSession("sess-1");
+      expect(result.cardsReviewed).toBe(7);
+      expect(reviews.select).toHaveBeenCalledWith("id", { count: "exact", head: true });
+      expect(reviews.eq).toHaveBeenCalledWith("session_id", "sess-1");
+      expect(reviews.eq).toHaveBeenCalledWith("user_id", expect.any(String));
+    });
+
+    it("15e P6: a failed count is 0 and does not fail the summary", async () => {
+      const tables: Record<string, ReturnType<typeof makeChain>> = {
+        profiles: makeChain({ data: { timezone: "America/Chicago" }, error: null }),
+        card_states: makeChain({ data: null, error: null, count: 0 }),
+        study_sessions: makeChain({ data: { study_methods: [] }, error: null }),
+      };
+      // the first read of `reviews` is the book strengths (fine); the second is the count (fails)
+      let reviewReads = 0;
+      fromImpl = (table) => (table === "reviews" ? (++reviewReads === 1 ? makeChain({ data: [], error: null }) : makeChain({ data: null, error: { message: "boom" }, count: null })) : tables[table]);
+      rpcMock.mockImplementationOnce(async () => ({ data: { current_streak: 1, longest_streak: 1, freezes_available: 0, total_reviews: 1, total_sessions: 1 }, error: null }));
+      const { finishSession } = await import("../self-mastery-session-actions");
+      const result = await finishSession("sess-1");
+      expect(result.cardsReviewed).toBe(0);
+      expect(result.currentStreak).toBe(1);
     });
 
     // study_methods is fetched alongside dueTomorrow/complete_session,

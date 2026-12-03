@@ -29,7 +29,7 @@ async function search(text: string) {
 
 describe("SemanticSearchPanel", () => {
   it("shows ranked hits with the book title and page", async () => {
-    searchMock.mockResolvedValue({ mode: "semantic", hits: [hit] });
+    searchMock.mockResolvedValue({ mode: "semantic", hits: [hit], unindexedHits: [] });
     await search("compound interest");
     expect(await screen.findByText("Atomic Habits")).toBeInTheDocument();
     expect(screen.getByText("p.12")).toBeInTheDocument();
@@ -45,7 +45,7 @@ describe("SemanticSearchPanel", () => {
   });
 
   it("no matches says so", async () => {
-    searchMock.mockResolvedValue({ mode: "semantic", hits: [] });
+    searchMock.mockResolvedValue({ mode: "semantic", hits: [], unindexedHits: [] });
     await search("zzz");
     expect(await screen.findByText("No matches in your library.")).toBeInTheDocument();
   });
@@ -69,5 +69,31 @@ describe("SemanticSearchPanel", () => {
     render(<SemanticSearchPanel />);
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(searchMock).not.toHaveBeenCalled();
+  });
+
+  it("P7: a search by meaning also lists plain text matches from books that are not indexed yet, with ONE line saying why", async () => {
+    const plain = { chunkId: "c9", bookId: "b2", bookTitle: "Never Indexed", excerpt: "A passage about habits in a book added before any key.", pageStart: 3, pageEnd: 3, similarity: null };
+    searchMock.mockResolvedValue({ mode: "semantic", hits: [hit], unindexedHits: [plain] });
+    await search("habits");
+    expect(await screen.findByText("Never Indexed")).toBeInTheDocument();
+    expect(screen.getByText("Atomic Habits")).toBeInTheDocument();
+    expect(screen.getAllByText(/aren't indexed for search by meaning yet/)).toHaveLength(1);
+    expect(screen.getByTestId("unindexed-hits")).toHaveTextContent("Never Indexed");
+  });
+
+  it("P7: only plain text matches (nothing ranked) is not 'No matches'", async () => {
+    const plain = { chunkId: "c9", bookId: "b2", bookTitle: "Never Indexed", excerpt: "habits here", pageStart: null, pageEnd: null, similarity: null };
+    searchMock.mockResolvedValue({ mode: "semantic", hits: [], unindexedHits: [plain] });
+    await search("habits");
+    expect(await screen.findByText("Never Indexed")).toBeInTheDocument();
+    expect(screen.queryByText("No matches in your library.")).not.toBeInTheDocument();
+  });
+
+  it("P7: with every book indexed there is no explanation line and no extra list", async () => {
+    searchMock.mockResolvedValue({ mode: "semantic", hits: [hit], unindexedHits: [] });
+    await search("habits");
+    await screen.findByText("Atomic Habits");
+    expect(screen.queryByTestId("unindexed-hits")).not.toBeInTheDocument();
+    expect(screen.queryByText(/aren't indexed/)).not.toBeInTheDocument();
   });
 });

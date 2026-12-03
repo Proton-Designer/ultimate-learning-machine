@@ -21,7 +21,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </a>
       <header className="flex items-center justify-between gap-4 border-b border-border px-4 py-3 sm:px-6">
         <div className="flex items-center gap-6">
-          <Link href="/library" className="font-semibold">
+          <Link href="/library" className="font-semibold max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center">
             ULM
           </Link>
           <AppNav placement="top" />
