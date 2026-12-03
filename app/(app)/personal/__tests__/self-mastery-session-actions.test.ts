@@ -12,7 +12,7 @@ vi.mock("@/lib/self-mastery/fsrs-tuning", () => ({
 
 function makeChain(resolvedValue: { data: unknown; error: { message: string } | null; count?: number | null } = { data: null, error: null }) {
   const chain: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "neq", "gte", "lt", "lte", "is", "order", "limit", "in"]) {
+  for (const method of ["select", "eq", "neq", "gte", "lt", "lte", "is", "order", "limit", "in", "or", "range"]) {
     chain[method] = vi.fn(() => chain);
   }
   chain.maybeSingle = vi.fn(async () => resolvedValue);
@@ -112,6 +112,26 @@ describe("Session actions", () => {
       const result = await getDueSummary();
 
       expect(result).toEqual({ dueCount: 0, newCount: 0, sessionDueCount: 0, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 0, hasBooks: true });
+    });
+
+    it("leaves a scenario question that must still wait out of the new cards it offers (card F2)", async () => {
+      const waiting = [{ card_id: "s1", cards: { lesson_id: "L1" } }];
+      const chains = [
+        makeChain({ data: null, error: null, count: 0 }), // due
+        makeChain({ data: null, error: null, count: 3 }), // all new
+        makeChain({ data: waiting as never, error: null }), // new scenario cards
+        makeChain({ data: [{ card_id: "r1", cards: { lesson_id: "L1" } }] as never, error: null }), // recall and why not yet passed
+      ];
+      let cardStatesCall = 0;
+      const tables: Record<string, ReturnType<typeof makeChain>> = {
+        user_settings: makeChain({ data: null, error: null }),
+        reviews: makeChain({ data: [], error: null, count: 0 } as never),
+        profiles: makeChain({ data: { timezone: "UTC" }, error: null }),
+      };
+      fromImpl = (table) => (table === "card_states" ? chains[cardStatesCall++]! : tables[table]!);
+      const { getDueSummary } = await import("../self-mastery-session-actions");
+
+      expect(await getDueSummary()).toMatchObject({ newCount: 2, sessionNewCount: 2 });
     });
 
     it("estimates minutes from the cards the session will take at the session's own pace, not from session_target_minutes", async () => {

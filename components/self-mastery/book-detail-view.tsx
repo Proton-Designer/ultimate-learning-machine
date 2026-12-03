@@ -15,6 +15,8 @@ import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-st
 import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
 import { AgentWorkCard } from "./agent-work-card";
 import { ReadButton } from "./read-button";
+import { ScenarioWriter } from "./scenario-writer";
+import { countLessonsWithoutScenario } from "@/lib/self-mastery/count-missing-scenarios";
 
 // No "Start studying" button on this page: the review session is entered from the library and the review page and mixes
 // lessons across books. This page owns the per-book detail (lessons, mechanism / action_template, provenance, memory strength).
@@ -28,6 +30,8 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
   const promotions: Record<string, PromotionOfLesson> = book.status === "ready" ? await getActivePromotionsForLessons(book.lessons.map((l) => l.id)).catch(() => ({})) : {};
 
   const own = book.status === "ready" && book.lessons.length > 0 ? await loadOwnExamples(book.lessons.map((l) => l.id)) : null;
+  // lessons that have no scenario question yet; when this cannot be read the offer is simply not shown
+  const withoutScenario = book.status === "ready" && book.lessons.length > 0 ? await countLessonsWithoutScenario(bookId).catch(() => 0) : 0;
 
   return (
     <PageContainer>
@@ -117,6 +121,7 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
             reviewedCount={book.lessons.reduce((n, l) => n + l.cards.filter((c) => c.state !== "new").length, 0)}
             totalCount={book.lessons.reduce((n, l) => n + l.cards.length, 0)}
           />
+          <ScenarioWriter bookId={bookId} missing={withoutScenario} />
           <div className="flex flex-col gap-4">
             {book.lessons.map((lesson) => (
               <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">

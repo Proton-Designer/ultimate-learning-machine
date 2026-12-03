@@ -98,6 +98,8 @@ function argsFor(name: string): unknown[] {
     case "markLessonFeedbackSeen":
     case "markCardFeedbackSeen":
       return [[ID]];
+    case "writeScenarioQuestions":
+      return [ID];
     case "searchMyLibrary":
       return ["a question"];
     case "promoteLesson":
@@ -159,6 +161,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/personal/answer-feedback-actions.ts": () => import("@/app/(app)/personal/answer-feedback-actions"),
       "app/(app)/personal/promotion-actions.ts": () => import("@/app/(app)/personal/promotion-actions"),
       "app/(app)/library/search-actions.ts": () => import("@/app/(app)/library/search-actions"),
+      "app/(app)/library/scenario-actions.ts": () => import("@/app/(app)/library/scenario-actions"),
       "app/(app)/settings/api-key-actions.ts": () => import("@/app/(app)/settings/api-key-actions"),
       "app/(app)/settings/review-settings-actions.ts": () => import("@/app/(app)/settings/review-settings-actions"),
       "app/(app)/settings/account-actions.ts": () => import("@/app/(app)/settings/account-actions"),
