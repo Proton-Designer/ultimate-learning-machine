@@ -1,4 +1,4 @@
-import { overlap, prepare, sameIdea, type Prepared } from "./similarity";
+import { VECTOR_WORD_FLOOR, overlap, prepare, sameIdea, type Prepared } from "./similarity";
 
 /**
  * The concept map (card F3): the person's lessons from all their books, with the same idea from DIFFERENT books put into one entry. Pure; no AI call.
@@ -84,11 +84,34 @@ function placed(lessons: readonly LessonIdea[]): Member[] {
   return out.sort((a, b) => place(a) - place(b) || byText(a.lesson.bookId, b.lesson.bookId) || byText(a.lesson.lessonId, b.lesson.lessonId));
 }
 
+/**
+ * Which entries are worth comparing with a lesson. Both ways of matching need a minimum share of common words (and identical wording has them all), and a
+ * lesson must match an entry's first lesson, so an entry whose first lesson shares too few words can be skipped without changing any result. This keeps a large
+ * library (thousands of lessons) quick.
+ */
+function candidates(m: Member, byWord: Map<string, number[]>, wordless: Map<string, number[]>): number[] {
+  const content = m.prepared.content;
+  if (content.size === 0) return wordless.get(m.prepared.exact) ?? [];
+  const shared = new Map<number, number>();
+  for (const word of content) for (const i of byWord.get(word) ?? []) shared.set(i, (shared.get(i) ?? 0) + 1);
+  const need = Math.ceil(VECTOR_WORD_FLOOR * content.size);
+  return [...shared].filter(([, count]) => count >= need).map(([i]) => i).sort((a, b) => a - b);
+}
+
+function addTo(index: Map<string, number[]>, key: string, i: number) {
+  const list = index.get(key);
+  if (list) list.push(i);
+  else index.set(key, [i]);
+}
+
 function group(members: Member[]): Group[] {
   const groups: Group[] = [];
+  const byWord = new Map<string, number[]>();
+  const wordless = new Map<string, number[]>();
   for (const m of members) {
     let best: { group: Group; score: number; meaning: boolean } | null = null;
-    for (const g of groups) {
+    for (const i of candidates(m, byWord, wordless)) {
+      const g = groups[i]!;
       if (g.books.has(m.lesson.bookId)) continue;
       let score = 0;
       let meaning = false;
@@ -110,7 +133,11 @@ function group(members: Member[]): Group[] {
       best.group.members.push(m);
       best.group.books.add(m.lesson.bookId);
       best.group.meaning ||= best.meaning;
-    } else groups.push({ members: [m], books: new Set([m.lesson.bookId]), meaning: false });
+    } else {
+      for (const word of m.prepared.content) addTo(byWord, word, groups.length);
+      if (m.prepared.content.size === 0) addTo(wordless, m.prepared.exact, groups.length);
+      groups.push({ members: [m], books: new Set([m.lesson.bookId]), meaning: false });
+    }
   }
   return groups;
 }

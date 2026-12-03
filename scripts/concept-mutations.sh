@@ -92,6 +92,8 @@ plant order_ignores_books "$BUILD" 'b.bookCount - a.bookCount || ' ''
 plant order_ignores_place "$BUILD" ' || a.bestPlace - b.bestPlace' ''
 plant position_from_stored_rank "$BUILD" 'position: i + 1, of: list.length' 'position: lesson.rank + 1, of: list.length'
 plant joined_by_always_words "$BUILD" 'joinedBy: bookCount > 1 ? (g.meaning ? "meaning" : "words") : null,' 'joinedBy: bookCount > 1 ? "words" : null,'
+plant wordless_lessons_never_compared "$BUILD" '  if (content.size === 0) return wordless.get(m.prepared.exact) ?? [];' '  if (content.size === 0) return [];'
+plant candidates_need_too_many_words "$BUILD" 'Math.ceil(VECTOR_WORD_FLOOR * content.size)' 'Math.ceil(0.5 * content.size)'
 # ---- unit: reading -------------------------------------------------------------------------------------------------------------------
 plant books_user_filter_removed "$FETCH" '.eq("user_id", userId).eq("status", "ready")' '.eq("status", "ready")'
 plant books_ready_filter_removed "$FETCH" '.eq("user_id", userId).eq("status", "ready")' '.eq("user_id", userId)'

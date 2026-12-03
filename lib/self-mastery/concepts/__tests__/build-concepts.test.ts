@@ -124,6 +124,18 @@ describe("the concept map", () => {
     expect(out[0]!.joinedBy).toBe("meaning");
   });
 
+  it("identical wording made of small words only is still one entry; different such wording is not", () => {
+    expect(buildConcepts([lesson("A", 0, "To be or not to be", ""), lesson("B", 0, "To be or not to be", "")])).toHaveLength(1);
+    expect(buildConcepts([lesson("A", 0, "To be or not to be", ""), lesson("B", 0, "Why we do it", "")])).toHaveLength(2);
+  });
+
+  it("an entry that shares just enough words for vectors is still compared", () => {
+    // 2 of 15 content words in common: above the vector floor, far below the word limit
+    const v = { vector: [1, 0], vectorModel: "openai:m" };
+    const words = (p: string) => `alpha beta ${Array.from({ length: 6 }, (_, i) => `${p}${i}x`).join(" ")}`;
+    expect(buildConcepts([lesson("A", 0, words("q"), "", v), lesson("B", 0, words("r"), "", v)])).toHaveLength(1);
+  });
+
   it("no lessons, no entries", () => {
     expect(buildConcepts([])).toEqual([]);
   });
