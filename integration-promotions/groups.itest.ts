@@ -33,8 +33,11 @@ let a: Db, b: Db, c: Db, out: Db, connectorA: Db, anon: Db, server: Db;
 
 function book(user: string, title = "Book", ideas = 2): string {
   const id = randomUUID();
-  psql(`insert into public.books (id, user_id, title, status) values ('${id}', '${user}', '${title}', 'ready');
-    insert into public.lessons (user_id, book_id, title, core_claim, provenance_quote, rank, status) select '${user}', '${id}', 'Idea ' || n, 'Claim ' || n, 'secret quote', n, 'active' from generate_series(1, ${ideas}) n;`);
+  // written as that person: the database takes the owner of a row from the session
+  psql(`begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${user}","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '${user}', true);
+    insert into public.books (id, title, status) values ('${id}', '${title}', 'ready');
+    insert into public.lessons (book_id, title, core_claim, provenance_quote, rank) select '${id}', 'Idea ' || n, 'Claim ' || n, 'secret quote', n from generate_series(1, ${ideas}) n;
+    commit;`);
   return id;
 }
 async function group(owner: Db, name = "Readers"): Promise<{ id: string; code: string }> {
@@ -279,11 +282,11 @@ describe("groups", () => {
     await join(e, hers.code, "Eve");
     await join(a, theirs.code, "Ann");
     await join(e, "WRONG", "x");
-    await e.rpc("share_group_book", { p_group: hers.id, p_book: book(E, "Eve's") });
-    await a.rpc("share_group_book", { p_group: hers.id, p_book: book(A, "Ann's") });
+    await e.rpc("share_group_book", { p_group: hers.id, p_book: book(E, "By Eve") });
+    await a.rpc("share_group_book", { p_group: hers.id, p_book: book(A, "By Ann") });
     psql(`select public.purge_user_data('${E}'::uuid)`);
     expect(psql("select string_agg(name, ',') from public.study_groups")).toBe("Stays");
-    expect(psql("select string_agg(title, ',') from public.group_books")).toBe("Ann's");
+    expect(psql("select string_agg(title, ',') from public.group_books")).toBe("By Ann");
     expect(count(`public.group_members where user_id = '${E}'`) + count(`public.group_join_tries where user_id = '${E}'`)).toBe(0);
   });
 

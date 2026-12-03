@@ -1063,8 +1063,18 @@ begin
   if public.share_group_book(g, 'f1000000-0000-0000-0000-0000000000f1') <> 1 then raise exception 'groups: one idea expected'; end if;
   perform ulm_test.expect_err(format($q$select public.share_group_book(%L, 'a1000000-0000-0000-0000-000000000001')$q$, g), '42501'); -- another person's book
   if not exists (select 1 from public.group_members where points = 6 and points_week = 2) or (select count(*) from public.group_books) <> 1 then raise exception 'groups: own rows not seen'; end if;
-  update public.books set deleted_at = now() where id = 'f1000000-0000-0000-0000-0000000000f1';
-  if exists (select 1 from public.group_books) then raise exception 'a book in the bin is still shared'; end if;
+end $$;
+commit;
+-- the bin is written by the server's own code (a person's session may not set it directly)
+update public.books set deleted_at = now() where id = 'f1000000-0000-0000-0000-0000000000f1';
+do $$ begin if exists (select 1 from public.group_books where user_id = 'ffffffff-0000-0000-0000-00000000000f') then raise exception 'a book in the bin is still shared'; end if; end $$;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"ffffffff-0000-0000-0000-00000000000f","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'ffffffff-0000-0000-0000-00000000000f', true);
+do $$
+declare g uuid;
+begin
+  select id into g from public.study_groups;
   perform public.unshare_group_book(g, 'f1000000-0000-0000-0000-0000000000f1');
   perform public.remove_group_member(g, 'aaaaaaaa-0000-0000-0000-00000000000a');
   perform public.leave_group(g);
