@@ -72,7 +72,7 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
         <ApiKeySettings providers={providers} initialStatuses={keyStatuses} storageConfigured={isKeyStorageConfigured()} />
       </Section>
       <Section id="connections-heading" anchor="connected-apps" title="Connected AI apps">
-        <ConnectedApps initial={connections} connectorOn={connectorEnabled()} passwordNotice={params.connections === "failed"} />
+        <ConnectedApps initial={connections} connectorOn={connectorEnabled()} passwordNotice={params.connections === "failed"} sessionsNotice={params.sessions === "failed"} />
       </Section>
       <Section id="delete-heading" title="Delete account">
         <DeleteAccount />

@@ -108,14 +108,29 @@ describe("ending one: asks first, then does it", () => {
     expect(screen.getAllByTestId("connection")).toHaveLength(1);
     expect(msg.textContent).not.toMatch(/^Ended|Claude: Ended/);
   });
-  it("cut off but not fully cleaned up: the app leaves the list (it cannot get in) and the problem is said", async () => {
+  it("ended only in part (the server says not ok): the app STAYS on the screen, so it can be pressed again, and the problem is said", async () => {
     const user = userEvent.setup();
-    endOne.mockResolvedValue({ ok: false, ended: 1, message: "The app was cut off, but we could not finish clearing its sign-in keys. Try again." });
+    endOne.mockResolvedValueOnce({ ok: false, ended: 1, message: "Access was ended, but we could not remove a sign-in the app may have started, so it could connect again within two minutes. Press End again." });
+    endOne.mockResolvedValueOnce({ ok: true, ended: 0, message: "That connection was already ended." });
     render(<ConnectedApps initial={initial([claude, gpt])} connectorOn />);
     await user.click(screen.getByRole("button", { name: "End access for Claude" }));
     await user.click(screen.getByRole("button", { name: "Yes, end it" }));
-    expect(await screen.findByTestId("connections-message")).toHaveTextContent("cut off, but we could not finish");
-    expect(screen.getAllByTestId("connection")).toHaveLength(1);
+    expect(await screen.findByTestId("connections-message")).toHaveTextContent("Press End again");
+    expect(screen.getByTestId("connections-message")).toHaveAttribute("role", "alert");
+    expect(screen.getAllByTestId("connection")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "End access for Claude" }));
+    await user.click(screen.getByRole("button", { name: "Yes, end it" }));
+    await waitFor(() => expect(screen.getAllByTestId("connection")).toHaveLength(1));
+    expect(endOne).toHaveBeenCalledTimes(2);
+  });
+  it("after a password change that could not sign out the other devices, the section says so (and only then)", () => {
+    const { unmount } = render(<ConnectedApps initial={initial([])} connectorOn />);
+    expect(screen.queryByTestId("sessions-password-notice")).toBeNull();
+    unmount();
+    render(<ConnectedApps initial={initial([])} connectorOn sessionsNotice />);
+    expect(screen.getByTestId("sessions-password-notice")).toBeVisible();
+    expect(screen.getByTestId("sessions-password-notice")).toHaveTextContent("couldn't sign out your other devices");
+    expect(screen.queryByTestId("connections-password-notice")).toBeNull();
   });
   it("a call that throws or never answers: the connection stays and the message says it may still be connected (ending is safe to repeat)", async () => {
     const user = userEvent.setup();

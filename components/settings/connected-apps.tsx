@@ -30,7 +30,17 @@ const NOT_CONFIRMED = "That didn't go through, so the app may still be connected
  * second does it. Nothing is said to have worked unless the server said so: a failure or a call that never answered keeps the connection on
  * the screen and says "may still be connected". Ending is safe to repeat, which is what the person does after that message.
  */
-export function ConnectedApps({ initial, connectorOn, passwordNotice = false }: { initial: ConnectionsInitial; connectorOn: boolean; passwordNotice?: boolean }) {
+export function ConnectedApps({
+  initial,
+  connectorOn,
+  passwordNotice = false,
+  sessionsNotice = false,
+}: {
+  initial: ConnectionsInitial;
+  connectorOn: boolean;
+  passwordNotice?: boolean;
+  sessionsNotice?: boolean;
+}) {
   const [items, setItems] = useState<ConnectionItem[]>(initial.ok ? initial.connections : []);
   const [asking, setAsking] = useState<Asking>(null);
   const [busy, setBusy] = useState(false);
@@ -58,8 +68,8 @@ export function ConnectedApps({ initial, connectorOn, passwordNotice = false }: 
       setMessage({ kind: r.ok ? "ok" : "problem", text: r.message });
       return;
     }
-    // the token was cut off (ended >= 0 and ok, or ended >= 1 with a clean-up problem): it is not a live connection any more
-    if (r.ok || r.ended > 0) setItems((all) => all.filter((x) => x.id !== target.item.id));
+    // it leaves the screen only when the server says the whole ending worked: otherwise there must still be something to press again
+    if (r.ok) setItems((all) => all.filter((x) => x.id !== target.item.id));
     setMessage({ kind: r.ok ? "ok" : "problem", text: r.ok ? `${target.item.appName}: ${r.message}` : r.message });
   }
 
@@ -68,6 +78,11 @@ export function ConnectedApps({ initial, connectorOn, passwordNotice = false }: 
       {passwordNotice ? (
         <p role="alert" data-testid="connections-password-notice" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           Your password was changed, but we couldn&apos;t end your connected AI apps. End them below to be safe.
+        </p>
+      ) : null}
+      {sessionsNotice ? (
+        <p role="alert" data-testid="sessions-password-notice" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          Your password was changed, but we couldn&apos;t sign out your other devices, so one of them may still be signed in. To try again, ask for a new reset link and set your password once more.
         </p>
       ) : null}
       <p className="text-sm text-muted-foreground">

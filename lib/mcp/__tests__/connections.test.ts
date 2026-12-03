@@ -214,9 +214,10 @@ describe("endConnection", () => {
     expect(r.message).not.toMatch(/^Ended/);
   });
   it("a failure deleting the renewal keys (error, throw, no server key) is a failure that says the app was cut off", async () => {
+    const noCodes = () => ({ ...two(), mcp_oauth_codes: [] }); // only the keys can fail here (codes have their own words, below)
     const errored = await endConnection(setup(two(), { service: { fail: ["mcp_oauth_refresh_tokens.delete"] } }).deps, T(1));
-    const nokey = await endConnection(setup(two(), { noKey: true }).deps, T(1));
-    const base = setup(two());
+    const nokey = await endConnection(setup(noCodes(), { noKey: true }).deps, T(1));
+    const base = setup(noCodes());
     const thrown = await endConnection({ ...base.deps, service: { from: () => { throw new Error("x"); } } as unknown as SupabaseClient }, T(1));
     for (const r of [errored, nokey, thrown]) {
       expect(r.ok).toBe(false);
@@ -224,7 +225,7 @@ describe("endConnection", () => {
       expect(r.message).toMatch(/cut off, but we could not finish/);
     }
   });
-  it("a failure clearing the codes, or not being able to look for them, is not ok even when the keys went", async () => {
+  it("a failure clearing the codes, or not being able to look for them, is not ok", async () => {
     const a = setup(two(), { service: { fail: ["mcp_oauth_codes.delete"] } });
     const r = await endConnection(a.deps, T(1));
     expect(r).toMatchObject({ ok: false, ended: 1 });
@@ -321,10 +322,10 @@ describe("endAllConnections", () => {
   it("unused codes or keys left and no server key: failure, honestly worded", async () => {
     const keys = await endAllConnections(setup(world({ mcp_oauth_refresh_tokens: [key("k1", T(1))] }), { noKey: true }).deps);
     const codes = await endAllConnections(setup(world({ mcp_oauth_codes: [code("c1")] }), { noKey: true }).deps);
-    for (const r of [keys, codes]) {
-      expect(r.ok).toBe(false);
-      expect(r.message).toMatch(/could not finish clearing/);
-    }
+    expect(keys.ok || codes.ok).toBe(false);
+    expect(keys.message).toMatch(/could not finish clearing/);
+    expect(codes.message).toMatch(/could not remove sign-ins .*Press End all again/);
+    expect(codes.message).not.toMatch(/cut off/);
   });
   it("a refused revoke (still live afterwards) is a failure and removes no key", async () => {
     const s = setup(mine(), { person: { before: (c) => { if (c.op === "update") c.filters.push(["eq", "id", "nobody"]); } } });
@@ -343,15 +344,54 @@ describe("endAllConnections", () => {
     const k = await endAllConnections(setup(mine(), { service: { fail: ["mcp_oauth_refresh_tokens.delete"] } }).deps);
     const c = await endAllConnections(setup(mine(), { service: { fail: ["mcp_oauth_codes.delete"] } }).deps);
     const look = await endAllConnections(setup(mine(), { person: { fail: ["mcp_oauth_codes.select"] } }).deps);
-    for (const r of [k, c, look]) {
-      expect(r.ok).toBe(false);
-      expect(r.message).toMatch(/cut off, but we could not finish/);
+    expect(k.ok || c.ok || look.ok).toBe(false);
+    expect(k.message).toMatch(/cut off, but we could not finish/);
+    for (const r of [c, look]) {
+      expect(r.message).toMatch(/could not remove sign-ins/);
+      expect(r.message).not.toMatch(/cut off/);
     }
   });
   it("a USED sign-in code on its own is deleted too (it may belong to an exchange that is still running)", async () => {
     const s = setup(world({ mcp_oauth_codes: [code("c-used", ME, "cid-claude", { used_at: "2026-12-03T11:59:59Z" })] }));
     expect(await endAllConnections(s.deps)).toMatchObject({ ok: true });
     expect(codeIds(s.tables)).toEqual([]);
+  });
+  /** the code delete fails the first time only */
+  const failsOnce = () => {
+    let n = 0;
+    const fail: string[] = []; // the same list the fake database reads, changed around each command
+    const hooks: Hooks = { fail, before: (c) => void fail.splice(0, fail.length, ...(c.table === "mcp_oauth_codes" && c.op === "delete" && ++n === 1 ? ["mcp_oauth_codes.delete"] : [])) };
+    return hooks;
+  };
+  it("end all: codes that could not be removed at the start are tried once more, before the last revoke, and then it is a success", async () => {
+    const s = setup(mine(), { service: failsOnce() });
+    expect(await endAllConnections(s.deps)).toMatchObject({ ok: true, ended: 2 });
+    expect(codeIds(s.tables)).toEqual(["c-other"]);
+    const deletes = s.calls.map((c, i) => (c.table === "mcp_oauth_codes" && c.op === "delete" ? i : -1)).filter((i) => i >= 0);
+    expect(deletes).toHaveLength(2);
+    expect(s.calls.map((c) => `${c.table}.${c.op}`).lastIndexOf("mcp_access_tokens.update")).toBeGreaterThan(deletes[1]!);
+  });
+  it("end one: the same second try; a success then says to look for a new connection", async () => {
+    const s = setup(mine(), { service: failsOnce() });
+    const r = await endConnection(s.deps, T(1));
+    expect(r).toEqual({ ok: true, ended: 1, message: "Ended. If a new connection from this app shows in the list, end it too." });
+    expect(codeIds(s.tables)).toEqual(["c-other", "c2"]);
+  });
+  it("end one with codes that cannot be removed: not ok, never 'cut off', and pressing AGAIN still removes them (the keys are kept to find the app)", async () => {
+    const tables = mine();
+    const broken = setup(tables, { service: { fail: ["mcp_oauth_codes.delete"] } });
+    for (let press = 0; press < 2; press++) {
+      const r = await endConnection(broken.deps, T(1));
+      expect(r.ok, `press ${press}`).toBe(false);
+      expect(r.message).toMatch(/could not remove a sign-in .*Press End again/);
+      expect(r.message).not.toMatch(/cut off/);
+    }
+    expect(liveIds(tables)).not.toContain(T(1));
+    expect(keyIds(tables)).toContain("k1");
+    const working = setup(tables);
+    expect((await endConnection(working.deps, T(1))).ok).toBe(true);
+    expect(codeIds(tables)).toEqual(["c-other", "c2"]);
+    expect(keyIds(tables)).not.toContain("k1");
   });
   it("one connection is said in the singular", async () => {
     expect((await endAllConnections(setup(world({ mcp_access_tokens: [token(T(1))] })).deps)).message).toBe("Ended the one connection. That app can no longer use your ULM account.");

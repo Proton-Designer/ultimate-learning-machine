@@ -105,6 +105,25 @@ describe("updatePassword", () => {
     await expect(updatePassword({}, form(ok))).rejects.toThrow("/settings?connections=failed#connected-apps");
   });
 
+  it.each([
+    ["answers with an error", () => authSignOut.mockResolvedValue({ error: { message: "x" } })],
+    ["throws", () => authSignOut.mockRejectedValue(new Error("down"))],
+  ])("if signing out the other devices %s, never the plain success page: Settings says so, and the apps are still ended", async (_n, arrange) => {
+    getAuthedUser.mockResolvedValue({ id: "u", email: "a@b.co" });
+    updateUser.mockResolvedValue({ error: null });
+    arrange();
+    await expect(updatePassword({}, form(ok))).rejects.toThrow("/settings?sessions=failed#connected-apps");
+    expect(endAllConnections).toHaveBeenCalledTimes(1);
+  });
+
+  it("if both fail, both are said", async () => {
+    getAuthedUser.mockResolvedValue({ id: "u", email: "a@b.co" });
+    updateUser.mockResolvedValue({ error: null });
+    authSignOut.mockResolvedValue({ error: { message: "x" } });
+    endAllConnections.mockResolvedValue({ ok: false, ended: 0, message: "no" });
+    await expect(updatePassword({}, form(ok))).rejects.toThrow("/settings?connections=failed&sessions=failed#connected-apps");
+  });
+
   it("a refused password, a signed-out caller and a bad form end no connection", async () => {
     getAuthedUser.mockResolvedValue({ id: "u", email: null });
     updateUser.mockResolvedValue({ error: { message: "x" } });

@@ -281,6 +281,9 @@ async function successorsOf(person: Person, userId: string, key: KeyRow): Promis
 
 const CUT_OFF_ONE = "The app was cut off, but we could not finish clearing its sign-in keys. Try again.";
 const CUT_OFF_ALL = "The apps were cut off, but we could not finish clearing their sign-in keys. Try again.";
+// while a sign-in code may remain, an app can still trade it for a new connection, so nothing here says "cut off"
+const CODES_LEFT_ONE = "Access was ended, but we could not remove a sign-in the app may have started, so it could connect again within two minutes. Press End again.";
+const CODES_LEFT_ALL = "Access was ended, but we could not remove sign-ins that may have been started, so an app could connect again within two minutes. Press End all again.";
 
 /**
  * End ONE of the person's connections. Idempotent: one that is already ended, or is not theirs, ends nothing and says so.
@@ -296,7 +299,8 @@ export async function endConnection(deps: ConnectionDeps, tokenId: string): Prom
   // the sign-in codes of this app first, so no new token can be traded for one while we work
   const first = await keysOf(person, userId, [tokenId]);
   if (first === null) return { ok: false, ended: 0, message: COULD_NOT };
-  const codesCleared = await clearSignInCodes(deps, [...new Set(first.map((k) => k.client_id))]);
+  const apps = [...new Set(first.map((k) => k.client_id))];
+  let codesCleared = await clearSignInCodes(deps, apps);
 
   let ended = 0;
   const family = [tokenId];
@@ -323,6 +327,12 @@ export async function endConnection(deps: ConnectionDeps, tokenId: string): Prom
     fresh = next;
   }
 
+  // once more if the codes could not be removed at the start; while they may remain the renewal keys are KEPT, because they are how pressing
+  // again (here or in another tab) knows which app's codes to remove
+  const secondTry = !codesCleared;
+  if (secondTry) codesCleared = await clearSignInCodes(deps, apps);
+  if (!codesCleared) return { ok: false, ended, message: CODES_LEFT_ONE };
+
   const has = await hasRenewalKeys(person, userId, family);
   if (has === null) return { ok: false, ended, message: COULD_NOT };
   if (has && !(await deleteRenewalKeys(service, userId, family))) return { ok: false, ended, message: CUT_OFF_ONE };
@@ -331,8 +341,9 @@ export async function endConnection(deps: ConnectionDeps, tokenId: string): Prom
   const late = await revoke(deps, family);
   if (late === null || (await stillLive(person, userId, family)) !== false) return { ok: false, ended, message: COULD_NOT };
   ended += late;
-  if (!codesCleared) return { ok: false, ended, message: CUT_OFF_ONE };
   if (ended === 0) return { ok: true, ended: 0, message: "That connection was already ended." };
+  // a code that could only be removed at the end may have been traded in between: that would show as a new connection of the app
+  if (secondTry) return { ok: true, ended: 1, message: "Ended. If a new connection from this app shows in the list, end it too." };
   return { ok: true, ended: 1, message: "Ended. That app can no longer use your ULM account, and it cannot sign in again unless you connect it again." };
 }
 
@@ -340,7 +351,7 @@ export async function endConnection(deps: ConnectionDeps, tokenId: string): Prom
 export async function endAllConnections(deps: ConnectionDeps): Promise<EndResult> {
   const { person, service, userId } = deps;
   // the sign-in codes first, so no new token can be traded for one while we work
-  const codesCleared = await clearSignInCodes(deps, null);
+  let codesCleared = await clearSignInCodes(deps, null);
 
   // revoke, and revoke again until nothing new turns up (a renewal that was running makes a new token the first statement cannot see)
   let ended = 0;
@@ -358,15 +369,18 @@ export async function endAllConnections(deps: ConnectionDeps): Promise<EndResult
     }
   }
 
+  // once more if the codes could not be removed at the start: before the last revoke, so whatever was traded in between is ended by it
+  if (!codesCleared) codesCleared = await clearSignInCodes(deps, null);
+
   const has = await hasRenewalKeys(person, userId, null);
   if (has === null) return { ok: false, ended, message: COULD_NOT };
-  if (has && !(await deleteRenewalKeys(service, userId, null))) return { ok: false, ended, message: CUT_OFF_ALL };
+  if (has && !(await deleteRenewalKeys(service, userId, null))) return { ok: false, ended, message: codesCleared ? CUT_OFF_ALL : CODES_LEFT_ALL };
 
   // after the keys are gone, revoke once more: a renewal that committed in between left a new token whose keys we have just removed
   const late = await revoke(deps, null);
   if (late === null || (await stillLive(person, userId, null)) !== false) return { ok: false, ended, message: COULD_NOT };
   ended += late;
-  if (!codesCleared) return { ok: false, ended, message: CUT_OFF_ALL };
+  if (!codesCleared) return { ok: false, ended, message: CODES_LEFT_ALL };
   if (ended === 0) return { ok: true, ended: 0, message: "There was nothing to end." };
   return {
     ok: true,

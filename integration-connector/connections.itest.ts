@@ -311,7 +311,7 @@ describe("an unused sign-in code does not survive ending", () => {
     await mintCode(pA, A, claudeId, CLAUDE_REDIRECT);
     const r = await conns.endAllConnections(deps(pA, A, false));
     expect(r.ok).toBe(false);
-    expect(r.message).toMatch(/could not finish clearing/);
+    expect(r.message).toMatch(/could not remove sign-ins .*Press End all again/);
   });
 });
 

@@ -160,6 +160,15 @@ describe("pages", () => {
     expect(screen.getByTestId("connections-load-failed")).toBeInTheDocument();
     expect(screen.queryByTestId("connections-none")).toBeNull();
     expect(screen.getByTestId("connections-password-notice")).toBeInTheDocument();
+    expect(screen.queryByTestId("sessions-password-notice")).toBeNull();
+  });
+
+  it("settings: a password change that could not sign out the other devices shows that warning", async () => {
+    getMyConnections.mockResolvedValue({ ok: true, connections: [] });
+    const { default: Settings } = await import("../settings/page");
+    render(await Settings({ searchParams: Promise.resolve({ sessions: "failed" }) }));
+    expect(screen.getByTestId("sessions-password-notice")).toBeInTheDocument();
+    expect(screen.queryByTestId("connections-password-notice")).toBeNull();
   });
 
   it("settings: no connections is said plainly, and a rejected read does not break the page", async () => {
