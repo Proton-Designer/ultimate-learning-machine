@@ -22,6 +22,8 @@ import { ScenarioWriter } from "./scenario-writer";
 import { countLessonsWithoutScenario } from "@/lib/self-mastery/count-missing-scenarios";
 import { loadBookTest } from "@/lib/self-mastery/book-test/for-book";
 import { BookTestCard } from "./book-test-card";
+import { loadMoreIdeas } from "@/lib/self-mastery/more-ideas/list";
+import { MoreIdeasPanel } from "./more-ideas";
 import { RankingPanel } from "./ranking-panel";
 import { loadRankingForBook } from "@/lib/self-mastery/ranking/for-book";
 import { coreFirst } from "@/lib/self-mastery/ranking/rules";
@@ -60,6 +62,8 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
   const titleOf = new Map(book.status === "ready" ? book.lessons.map((l) => [l.id, l.title]) : []);
   const finalTest = book.status === "ready" && book.lessons.length > 0 ? await loadBookTest(bookId) : null;
   const bookGoal = book.status === "ready" && book.lessons.length > 0 ? await getBookGoal(bookId).catch(() => "failed" as const) : null;
+  // ideas found in the book that it did not start with
+  const more = book.status === "ready" && book.lessons.length > 0 ? await loadMoreIdeas(bookId).catch(() => "failed" as const) : null;
   // lessons that have no scenario question yet; when this cannot be read the offer is simply not shown
   const withoutScenario = book.status === "ready" && book.lessons.length > 0 ? await countLessonsWithoutScenario(bookId).catch(() => 0) : 0;
 
@@ -184,6 +188,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
               </div>
             ))}
           </div>
+          {more ? <MoreIdeasPanel more={more} /> : null}
         </>
       ) : null}
 
