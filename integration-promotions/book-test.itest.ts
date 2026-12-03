@@ -203,6 +203,27 @@ describe("starting", () => {
     expect(psql(`select count(distinct lesson_id) from public.book_test_questions where test_id = '${test}'`)).toBe(String(MAX_QUESTIONS));
   });
 
+  // The questions are drawn at random, so this book is built to leave nothing to luck: it has fewer ideas than a test asks (so every idea that may be asked
+  // is), and each learned idea has exactly ONE card that may be asked beside the ones that may not. Eight tests in a row give a wrong card 72 draws.
+  it("never an idea that is not learned, never a paused card, never a closed scenario: every test asks exactly the same cards", async () => {
+    const b = book(A);
+    const learned = Array.from({ length: 9 }, () => lesson(A, b.id, ["free_recall", "why", "application", "cloze"]));
+    for (const l of learned) {
+      reviewed(l.cards.free_recall!);
+      reviewed(l.cards.cloze!); // met and answered well, then paused
+      psql(`update public.cards set suspended_at = now(), suspended_reason = 'promotion_adopted' where id = '${l.cards.cloze}'`);
+      // why is never answered: so it is not met, and the scenario is closed
+    }
+    // two ideas answered with Hard only: their card is met, the idea is not learned
+    for (let i = 0; i < 2; i++) reviewed(lesson(A, b.id).cards.free_recall!, 2);
+    const allowed = learned.map((l) => l.cards.free_recall!).sort();
+    for (let i = 0; i < 8; i++) {
+      const test = await started(dbA, b.id);
+      expect(asked(test).sort()).toEqual(allowed);
+      psql(`delete from public.book_tests where id = '${test}'`);
+    }
+  });
+
   it("a scenario question that recall and why have opened can be asked, and paused cards cannot", async () => {
     const b = book(A);
     const lessons = Array.from({ length: 3 }, () => lesson(A, b.id, ["free_recall", "why", "application"]));
@@ -217,9 +238,9 @@ describe("starting", () => {
     expect((await start(dbA, b.id)).error?.message).toMatch(/not ready/);
     psql(`update public.cards set suspended_at = null, suspended_reason = null where book_id = '${b.id}'`);
     psql(`update public.cards set suspended_at = now(), suspended_reason = 'promotion_adopted' where id in (${lessons.map((l) => `'${l.cards.free_recall}'`).join(",")})`);
-    // now why (answered well) and the new scenario are open
+    // now why (answered well) and the new scenario are open; always twelve tests, so that a paused card that could be drawn would be
     const seen = new Set<string>();
-    for (let i = 0; i < 12 && seen.size < 2; i++) {
+    for (let i = 0; i < 12; i++) {
       const test = await started(dbA, b.id);
       for (const c of asked(test)) seen.add(psql(`select prompt_type from public.cards where id = '${c}'`));
       psql(`delete from public.book_tests where id = '${test}'`);
