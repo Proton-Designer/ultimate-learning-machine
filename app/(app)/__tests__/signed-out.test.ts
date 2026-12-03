@@ -100,6 +100,10 @@ function argsFor(name: string): unknown[] {
       return [[ID]];
     case "writeScenarioQuestions":
       return [ID];
+    case "makePodcastPart":
+      return [ID, "book", [ID]];
+    case "removePodcastPart":
+      return [ID];
     case "searchMyLibrary":
       return ["a question"];
     case "promoteLesson":
@@ -171,6 +175,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/library/concepts/actions.ts": () => import("@/app/(app)/library/concepts/actions"),
       "app/(app)/library/[bookId]/example-actions.ts": () => import("@/app/(app)/library/[bookId]/example-actions"),
       "app/(app)/library/[bookId]/story-actions.ts": () => import("@/app/(app)/library/[bookId]/story-actions"),
+      "app/(app)/library/[bookId]/podcast/actions.ts": () => import("@/app/(app)/library/[bookId]/podcast/actions"),
       "app/(app)/library/[bookId]/test-actions.ts": () => import("@/app/(app)/library/[bookId]/test-actions"),
       "app/(app)/library/[bookId]/recall/actions.ts": () => import("@/app/(app)/library/[bookId]/recall/actions"),
       "app/(app)/settings/about-actions.ts": () => import("@/app/(app)/settings/about-actions"),
@@ -216,6 +221,7 @@ describe("signed out: every private page and server action refuses and touches n
       "/library/[bookId]": async () => (await import("@/app/(app)/library/[bookId]/page")).default({ params: Promise.resolve({ bookId: ID }) }),
       "/library/[bookId]/recall": async () =>
         (await import("@/app/(app)/library/[bookId]/recall/page")).default({ params: Promise.resolve({ bookId: ID }), searchParams: Promise.resolve({}) }),
+      "/library/[bookId]/podcast": async () => (await import("@/app/(app)/library/[bookId]/podcast/page")).default({ params: Promise.resolve({ bookId: ID }) }),
       "/read/[bookId]": async () =>
         (await import("@/app/(app)/read/[bookId]/page")).default({ params: Promise.resolve({ bookId: ID }), searchParams: Promise.resolve({}) }),
       "/read/speed-test": async () => (await import("@/app/(app)/read/speed-test/page")).default(),

@@ -25,6 +25,11 @@ vi.mock("@/lib/self-mastery/concepts/fetch-concepts", async (original) => ({
   fetchConceptLibrary: async () => ({ lessons: [idea(1), idea(2)], truncated: false }),
 }));
 vi.mock("@/lib/self-mastery/stories/store", () => ({ loadStories: async () => ({ available: true, stories: new Map() }), saveStory: async () => {} }));
+vi.mock("@/lib/self-mastery/podcast/store", () => ({
+  loadPodcast: async () => ({ bookId: "b", bookTitle: "B", available: true, topics: [{ key: "book", title: "The whole book", lessons: [], parts: [], next: [{ id: "l", title: "t", active: true, sectionId: null }], partsLeft: 1 }] }),
+  savePart: async () => {},
+}));
+vi.mock("@/components/self-mastery/podcast-view", () => ({ PodcastView: () => null, PodcastFailed: () => null }));
 vi.mock("@/lib/self-mastery/own-context/store", () => ({
   loadExamples: async () => ({ available: true, examples: new Map() }),
   loadAbout: async () => ({ available: true, about: { role: "owner", businesses: "", goals: "" } }),
@@ -41,6 +46,8 @@ import { TIME_BUDGET_MS, runMatching } from "@/lib/self-mastery/concepts/run-mat
 import { makeExample } from "@/lib/self-mastery/own-context/example";
 import { RUN_BUDGET_MS, writeScenarios } from "@/lib/self-mastery/scenarios";
 import { makeStory } from "@/lib/self-mastery/stories/story";
+import { makePart } from "@/lib/self-mastery/podcast/make";
+import { maxDuration as podcastPage } from "../[bookId]/podcast/page";
 import { maxDuration as bookPage } from "../[bookId]/page";
 import { maxDuration as conceptsPage } from "../concepts/page";
 
@@ -51,7 +58,7 @@ const database = {
   from: (table: string) => {
     const list = table === "lessons" ? [lesson] : [];
     const chain: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "is", "order", "limit", "range", "update"]) chain[m] = () => chain;
+    for (const m of ["select", "eq", "in", "is", "order", "limit", "range", "update"]) chain[m] = () => chain;
     chain.maybeSingle = async () => ({ data: table === "books" ? { id: "b" } : lesson, error: null });
     chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: list, error: null }).then(resolve);
     return chain;
@@ -71,8 +78,12 @@ beforeEach(() => {
 });
 
 describe("AI calls end inside their page's time limit", () => {
-  it("both pages allow 60 s", () => {
-    expect([bookPage, conceptsPage]).toEqual([60, 60]);
+  it("the pages allow 60 s", () => {
+    expect([bookPage, conceptsPage, podcastPage]).toEqual([60, 60, 60]);
+  });
+  it("a part of a podcast (podcast page)", async () => {
+    await makePart(database, "u", "b", "book", ["l"]);
+    fits(theOneLimit(), podcastPage);
   });
   it("a story (book page)", async () => {
     await makeStory(database, "u", "l");

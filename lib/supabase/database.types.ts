@@ -443,6 +443,26 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"podcast_episodes": {
+                  Row: {
+                    "lesson_id": string,"lesson_ids": string[],"made_at": string,"script": string,"title": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "lesson_id": string,"lesson_ids": string[],"made_at"?: string,"script": string,"title": string,"user_id": string
+                  }
+                  Update: {
+                    "lesson_id"?: string,"lesson_ids"?: string[],"made_at"?: string,"script"?: string,"title"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "podcast_episodes_lesson_fkey"
+      columns: ["user_id","lesson_id"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"lesson_stories": {
                   Row: {
                     "lesson_id": string,"made_at": string,"story": string,"title": string,"user_id": string

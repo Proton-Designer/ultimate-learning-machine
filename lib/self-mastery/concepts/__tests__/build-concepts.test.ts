@@ -51,7 +51,7 @@ describe("the concept map", () => {
     expect(entry.sources.map((s) => s.lessonId).sort()).toEqual([close.lessonId, other.lessonId].sort());
   });
 
-  it("ranking: shared ideas first (more books first), then ideas near the front of their book; one line says why", () => {
+  it("ranking: shared ideas first (more books first), then ideas near the top of their book's lesson list; one line says why", () => {
     const lessons = [
       ...filler("A", 0, 3),
       lesson("A", 3, ...SPACE),
@@ -66,16 +66,16 @@ describe("the concept map", () => {
     expect(out[1]).toMatchObject({ bookCount: 2 });
     const singles = out.slice(2);
     expect(singles.every((c) => c.bookCount === 1 && c.joinedBy === null)).toBe(true);
-    // core singles (front of their book) come before the rest
+    // core singles (top of their book's lesson list) come before the rest
     const firstNonCore = singles.findIndex((c) => !c.core);
     expect(firstNonCore).toBeGreaterThan(0);
     expect(singles.slice(firstNonCore).some((c) => c.core)).toBe(false);
-    expect(singles[0]).toMatchObject({ name: "tA0x", why: "Core: near the front of its book (idea 1 of 5 in Book A)." });
-    expect(singles[firstNonCore]!.why).toMatch(/^One book: idea \d+ of \d+ in Book [ABC]\.$/);
+    expect(singles[0]).toMatchObject({ name: "tA0x", why: "Core: near the top of the lesson list of Book A (number 1 of 5)." });
+    expect(singles[firstNonCore]!.why).toMatch(/^One book: number \d+ of \d+ on the lesson list of Book [ABC]\.$/);
   });
 
-  it("an idea of more books comes first and is core even from the back of its books; names do not decide the order", () => {
-    // each book: its own front lesson (named to sort first), then fillers; the shared ideas sit far from the front
+  it("an idea of more books comes first and is core even from far down its books' lists; names do not decide the order", () => {
+    // each book: its own top lesson (named to sort first), then fillers; the shared ideas sit far from the top
     const book = (id: string, at: Record<number, readonly [string, string]>) =>
       Array.from({ length: 10 }, (_, i) => {
         const text = at[i];
@@ -93,23 +93,32 @@ describe("the concept map", () => {
     expect(out.map((c) => c.core)).toEqual([...out.map((c) => c.core)].sort((a, b) => Number(b) - Number(a)));
   });
 
-  it("among ideas of equally many books, the one nearer the front of its book comes first", () => {
-    const out = buildConcepts([lesson("A", 0, "AAA late", "uq1x vq1x"), lesson("A", 1, "AAB late", "uq2x vq2x"), lesson("B", 0, "zzz front", "uq3x vq3x")]);
-    expect(out.map((c) => c.name)).toEqual(["AAA late", "zzz front", "AAB late"]);
+  it("among ideas of equally many books, the one nearer the top of its book's list comes first", () => {
+    const out = buildConcepts([lesson("A", 0, "AAA late", "uq1x vq1x"), lesson("A", 1, "AAB late", "uq2x vq2x"), lesson("B", 0, "zzz top", "uq3x vq3x")]);
+    expect(out.map((c) => c.name)).toEqual(["AAA late", "zzz top", "AAB late"]);
   });
 
-  it("the front fifth of a book is core, the next lesson is not", () => {
+  it("the top fifth of a book's list is core, the next lesson is not", () => {
     const out = buildConcepts(filler("A", 0, 10));
     expect(out.map((c) => c.core)).toEqual([true, true, false, false, false, false, false, false, false, false]);
-    expect(out[2]!.why).toBe("One book: idea 3 of 10 in Book A.");
+    expect(out[2]!.why).toBe("One book: number 3 of 10 on the lesson list of Book A.");
+    expect(out[1]!.why).toBe("Core: near the top of the lesson list of Book A (number 2 of 10).");
   });
 
   it("places are counted among the lessons shown, even when the stored order has gaps", () => {
     const out = buildConcepts([lesson("A", 7, "one two three", ""), lesson("A", 2, "four five six", "")]);
+    expect(out.map((c) => c.why)).toEqual(["Core: near the top of the lesson list of Book A (number 1 of 2).", "One book: number 2 of 2 on the lesson list of Book A."]);
     expect(out.map((c) => [c.name, c.sources[0]!.position, c.sources[0]!.of])).toEqual([
       ["four five six", 1, 2],
       ["one two three", 2, 2],
     ]);
+  });
+
+  it("no line claims a place in the book: the order behind it is the lesson list's, not the book's", () => {
+    // the idea from the LAST page stands at the top of the list
+    const out = buildConcepts([{ ...lesson("A", 0, "one two three", ""), page: 300 }, { ...lesson("A", 1, "four five six", ""), page: 2 }]);
+    expect(out.map((c) => c.name)).toEqual(["one two three", "four five six"]);
+    for (const c of out) expect(c.why).not.toMatch(/front|of its book|in the book|picked|page/i);
   });
 
   it("the same lessons in any order give the same map", () => {

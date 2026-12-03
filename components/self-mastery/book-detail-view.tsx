@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Mic } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { BookCoverChip } from "./book-cover-chip";
 import { MemoryStrengthBar } from "./memory-strength-bar";
@@ -130,6 +130,13 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
           <Link href={`/library/${bookId}/recall`} className="flex min-h-11 flex-col justify-center rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="recall-link">
             <span className="text-sm font-medium text-foreground">Write what you remember</span>
             <span className="text-xs text-muted-foreground">From memory first, then compare with this book&apos;s ideas.</span>
+          </Link>
+          <Link href={`/library/${bookId}/podcast`} className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="podcast-link">
+            <Mic className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="flex min-w-0 flex-col">
+              <span className="text-sm font-medium text-foreground">Podcast</span>
+              <span className="text-xs text-muted-foreground">Two invented hosts talk through this book&apos;s lessons, for walking or driving.</span>
+            </span>
           </Link>
           <ScenarioWriter bookId={bookId} missing={withoutScenario} />
           <div className="flex flex-col gap-4">

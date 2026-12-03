@@ -25,6 +25,8 @@ export function useNarration(opts: {
   words: DocWords;
   rate: number;
   voiceUri: string | null;
+  /** A voice (and pitch) of its own for the text that starts at `word`, in place of `voiceUri`: used where two people speak. */
+  voiceFor?: (word: number) => { voiceUri: string | null; pitch?: number };
   onWord: (index: number) => void;
   onFinish: () => void;
 }): NarrationControls {
@@ -54,7 +56,7 @@ export function useNarration(opts: {
     const narrator = createNarrator({
       backend,
       words,
-      getSettings: () => ({ rate: live.current.rate, voiceUri: live.current.voiceUri }),
+      getSettings: (word) => ({ rate: live.current.rate, ...(live.current.voiceFor?.(word) ?? { voiceUri: live.current.voiceUri }) }),
       onWord: (i) => live.current.onWord(i),
       onFinish: () => {
         setSpeaking(false);
