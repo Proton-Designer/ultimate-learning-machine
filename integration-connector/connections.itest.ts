@@ -12,7 +12,7 @@
  */
 import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { signJwt } from "../integration/fake-services";
@@ -302,7 +302,47 @@ describe("an unused sign-in code does not survive ending", () => {
   });
 });
 
+const until = async (what: string, ready: () => boolean) => {
+  for (let i = 0; i < 200; i++) {
+    if (ready()) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`never happened: ${what}`);
+};
+
+/**
+ * Runs the real renewal function for this token and holds its transaction OPEN (row locks taken, nothing committed) for a few seconds, so an
+ * ending started meanwhile really runs into it. Resolves to what psql printed once the renewal has committed.
+ */
+async function renewalHeldOpen(accessId: string): Promise<{ committed: Promise<{ code: number | null; out: string }> }> {
+  const used = psql(`select token_hash from public.mcp_oauth_refresh_tokens where access_token_id = '${accessId}'`);
+  const fresh = (s: string) => createHash("sha256").update(`${s}:${accessId}`).digest("hex");
+  const sql = `begin; select public.mcp_oauth_refresh_grant('${used}', '${fresh("access")}', 'abcd', '${fresh("refresh")}', 'OAuth: held', now() + interval '1 hour'); select pg_sleep(3); commit;`;
+  const child = spawn("docker", ["exec", CONTAINER, "psql", "-U", "postgres", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql]);
+  let out = "";
+  child.stdout.on("data", (d) => (out += String(d)));
+  child.stderr.on("data", (d) => (out += String(d)));
+  const committed = new Promise<{ code: number | null; out: string }>((resolve) => child.on("close", (code) => resolve({ code, out })));
+  await until("the renewal is open and waiting", () => count(`select count(*) from pg_stat_activity where wait_event = 'PgSleep' and query like '%mcp_oauth_refresh_grant%'`) === 1);
+  return { committed };
+}
+
 describe("a renewal around the ending leaves nothing alive", () => {
+  it.each(["all", "one"] as const)("a renewal that is OPEN when the ending (end %s) starts: the ending waits for it, then ends its new token too", async (kind) => {
+    const a = await issuePair(A, claudeId);
+    const held = await renewalHeldOpen(a.accessId);
+    const ending = kind === "all" ? conns.endAllConnections(deps(pA, A)) : conns.endConnection(deps(pA, A), a.accessId);
+    await until("the ending is waiting for the renewal's lock", () => count(`select count(*) from pg_stat_activity where wait_event_type = 'Lock'`) >= 1);
+    const r = await ending;
+    const renewal = await held.committed;
+    expect(renewal.code, renewal.out).toBe(0);
+    expect(renewal.out, "the renewal itself succeeded, so there was a new token to catch").toContain('"outcome": "ok"');
+    expect(r.ok, r.message).toBe(true);
+    expect(count(`select count(*) from public.mcp_access_tokens where user_id = '${A}'`), "the old token and the new one exist").toBe(2);
+    expect(liveTokens(A)).toBe(0);
+    expect(renewalKeys(A)).toBe(0);
+  });
+
   it("a renewal that happened since the screen was drawn: ending the OLD id ends the new token and its key (the real renewal step)", async () => {
     const a = await issuePair(A, claudeId);
     const other = await issuePair(A, claudeId);

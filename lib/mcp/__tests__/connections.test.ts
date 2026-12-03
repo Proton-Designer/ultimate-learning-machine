@@ -297,6 +297,17 @@ describe("endAllConnections", () => {
     expect(r.ok).toBe(true);
     expect(liveIds(s.tables)).toEqual([]);
   });
+  it("if the last look finds a token live that cannot be ended, the answer is NOT ok", async () => {
+    let keysGone = false;
+    const s = setup(mine(), {
+      service: { after: (c, t) => { if (c.table === "mcp_oauth_refresh_tokens" && c.op === "delete") { keysGone = true; t.mcp_access_tokens!.find((r) => r.id === T(1))!.revoked_at = null; } } },
+      person: { before: (c) => { if (keysGone && c.table === "mcp_access_tokens" && c.op === "update") c.filters.push(["eq", "id", "nobody"]); } },
+    });
+    const r = await endAllConnections(s.deps);
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/may still be connected/);
+    expect(liveIds(s.tables)).toEqual([T(1)]);
+  });
   it("if live tokens keep appearing, it gives up and says it did not work", async () => {
     let n = 0;
     const s = setup(mine(), { person: { after: (c, t) => { if (c.table === "mcp_access_tokens" && c.op === "update") t.mcp_access_tokens!.push(token(`x-${n++}`)); } } });
