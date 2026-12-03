@@ -1,11 +1,11 @@
 #!/bin/bash
 # "Try a lesson" on a throwaway local stack (Docker): Postgres from the Supabase image with BOTH migrations + PostgREST, then the real
 # write and read code run as TWO different people (integration-promotions/promotions.itest.ts). Own container names and port.
-#   agent-job test -- scripts/test-promotions.sh
+#   agent-job test -- scripts/test-promotions.sh      (ULM_PR_SUFFIX=-x gives other container names)
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 export PATH="$HOME/.local/node/node-v24.23.0-darwin-arm64/bin:$PATH"
-NET=ulm-pr-net; DB=ulm-pr-db; REST=ulm-pr-rest; PORT=${ULM_PR_REST_PORT:-54674}
+SFX=${ULM_PR_SUFFIX:-}; NET=ulm-pr-net$SFX; DB=ulm-pr-db$SFX; REST=ulm-pr-rest$SFX; PORT=${ULM_PR_REST_PORT:-54674}
 SECRET="local-only-jwt-secret-for-the-promotions-test-0123456789"
 cleanup() { docker rm -f "$DB" "$REST" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; }
 trap cleanup EXIT; cleanup
@@ -25,7 +25,10 @@ for f in supabase/migrations/*.sql; do pg -q < "$f" >/dev/null 2>&1 || { echo "E
 docker run -d --name "$REST" --network "$NET" -p "127.0.0.1:$PORT:3000" -e PGRST_DB_URI="postgres://authenticator:local-only@$DB:5432/postgres" -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_JWT_SECRET="$SECRET" postgrest/postgrest:v12.2.3 >/dev/null || exit 2
 for _ in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 1; done
 export ULM_PR_DB_CONTAINER="$DB" ULM_PR_REST_PORT="$PORT" ULM_PR_JWT_SECRET="$SECRET"
-if [ -n "${ULM_PR_MUTATIONS:-}" ]; then
+if [ -n "${ULM_PR_CONCEPT_MUTATIONS:-}" ]; then
+  scripts/concept-mutations.sh
+  r=$?
+elif [ -n "${ULM_PR_MUTATIONS:-}" ]; then
   scripts/promotions-mutations.sh
   r=$?
 else
