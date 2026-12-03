@@ -175,3 +175,51 @@ describe("getBookDetail — section provenance (Phase 1 #8)", () => {
     expect(fromMock.mock.calls.filter(([table]) => table === "book_sections")).toHaveLength(1);
   });
 });
+
+describe("getBookDetail — a long book is read in groups of 100", () => {
+  const MANY = 250;
+  const lesson = (i: number) => ({ id: `l${i}`, title: "t", core_claim: null, mechanism: null, action_template: null, evidence_strength: null, provenance_quote: "alpha", page_ref: null, source_chunk_id: `c${i}`, section_id: `s${i}`, rank: i });
+  let asked: Record<string, number[]>;
+
+  beforeEach(() => {
+    vi.resetModules();
+    asked = {};
+    responses = {
+      books: { data: { ...BASE_BOOK, status: "ready", stage: "done", reader_source: "text" }, error: null },
+      lessons: { data: Array.from({ length: MANY }, (_, i) => lesson(i)), error: null },
+      cards: { data: Array.from({ length: MANY }, (_, i) => ({ id: `k${i}`, lesson_id: `l${i}`, prompt_type: "why" })), error: null },
+      card_states: { data: [], error: null },
+      book_sections: { data: [], error: null },
+      source_chunks: { data: [{ id: "c0", text: "[0:00] opening\n\n[1:00] alpha" }], error: null },
+    };
+    fromMock.mockImplementation((table: string) => {
+      const chain = makeChain(responses[table] ?? { data: null, error: null });
+      chain.in = vi.fn((_column: string, ids: string[]) => ((asked[table] ??= []).push(ids.length), chain));
+      return chain;
+    });
+  });
+
+  it("asks for 250 passages, cards' states and sections in 3 requests each", async () => {
+    const { getBookDetail } = await import("../get-book-detail");
+    const detail = await getBookDetail("book-1");
+    expect(asked).toEqual({ book_sections: [100, 100, 50], card_states: [100, 100, 50], source_chunks: [100, 100, 50] });
+    expect(detail?.lessons[0]?.timePlace).toBe("1:00");
+    expect(detail?.lessons).toHaveLength(MANY);
+  });
+
+  it("shows the page without times when the passages can't be read", async () => {
+    responses.source_chunks = { data: null, error: { message: "down" } };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { getBookDetail } = await import("../get-book-detail");
+    const detail = await getBookDetail("book-1");
+    expect(detail?.lessons).toHaveLength(MANY);
+    expect(detail?.lessons.every((l) => l.timePlace === null)).toBe(true);
+    quiet.mockRestore();
+  });
+
+  it("still fails when the cards' states can't be read: that is the schedule", async () => {
+    responses.card_states = { data: null, error: { message: "states down" } };
+    const { getBookDetail } = await import("../get-book-detail");
+    await expect(getBookDetail("book-1")).rejects.toMatchObject({ message: "states down" });
+  });
+});

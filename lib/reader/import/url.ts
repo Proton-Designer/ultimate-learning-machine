@@ -89,6 +89,12 @@ export interface FetchOptions {
   isAddressAllowed?: (ip: string) => boolean;
   timeoutMs?: number;
   maxBytes?: number;
+  /** A rule the address must meet, asked for the first address and for every redirect (for example https only). */
+  isUrlAllowed?: (url: URL) => boolean;
+  /** Asked with the answer's Content-Type before any of its body is read. */
+  isTypeAllowed?: (contentType: string) => boolean;
+  /** The Accept header to send. */
+  accept?: string;
 }
 
 function fail(msg?: string, cause?: unknown): never {
@@ -118,13 +124,14 @@ export async function fetchUrl(rawUrl: string, opts: FetchOptions = {}): Promise
   const maxBytes = opts.maxBytes ?? URL_MAX_BYTES;
   const deadline = Date.now() + timeoutMs;
 
-  let url = parseImportUrl(rawUrl);
+  const checked = (u: URL): URL => (opts.isUrlAllowed && !opts.isUrlAllowed(u) ? fail("Only https links can be used here.") : u);
+  let url = checked(parseImportUrl(rawUrl));
   for (let hop = 0; hop <= URL_MAX_REDIRECTS; hop++) {
-    const res = await requestOnce(url, allowed, Math.max(1, deadline - Date.now()), maxBytes);
+    const res = await requestOnce(url, allowed, Math.max(1, deadline - Date.now()), maxBytes, opts);
     if (res.redirect) {
       if (hop === URL_MAX_REDIRECTS) fail("That link redirects too many times.");
       try {
-        url = parseImportUrl(new URL(res.redirect, url).toString());
+        url = checked(parseImportUrl(new URL(res.redirect, url).toString()));
       } catch (err) {
         if (err instanceof ReaderImportError) throw err;
         fail("That link redirects somewhere invalid.", err);
@@ -142,7 +149,7 @@ interface HopResult {
   bytes: Uint8Array;
 }
 
-function requestOnce(url: URL, allowed: (ip: string) => boolean, timeoutMs: number, maxBytes: number): Promise<HopResult> {
+function requestOnce(url: URL, allowed: (ip: string) => boolean, timeoutMs: number, maxBytes: number, opts: FetchOptions): Promise<HopResult> {
   return new Promise((resolve, reject) => {
     const host = url.hostname.replace(/^\[|\]$/g, "");
     if (net.isIP(host) && !allowed(host)) {
@@ -174,7 +181,9 @@ function requestOnce(url: URL, allowed: (ip: string) => boolean, timeoutMs: numb
       {
         method: "GET",
         lookup,
-        headers: { "user-agent": "Mozilla/5.0 (compatible; ULMReader/1.0)", accept: "text/html,application/xhtml+xml,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.1", "accept-encoding": "identity" },
+        // never a kept-open connection: every request looks the address up again, through the check above
+        agent: false,
+        headers: { "user-agent": "Mozilla/5.0 (compatible; ULMReader/1.0)", accept: opts.accept ?? "text/html,application/xhtml+xml,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.1", "accept-encoding": "identity" },
       },
       (res) => {
         const status = res.statusCode ?? 0;
@@ -186,6 +195,11 @@ function requestOnce(url: URL, allowed: (ip: string) => boolean, timeoutMs: numb
         if (status < 200 || status >= 300) {
           res.destroy();
           done(() => reject(new ReaderImportError("fetch_failed", `The site answered ${status}.`)));
+          return;
+        }
+        if (opts.isTypeAllowed && !opts.isTypeAllowed(String(res.headers["content-type"] ?? ""))) {
+          res.destroy();
+          done(() => reject(new ReaderImportError("unsupported_type", "That link isn't a web page or a text file.")));
           return;
         }
         const declared = Number(res.headers["content-length"] ?? 0);
