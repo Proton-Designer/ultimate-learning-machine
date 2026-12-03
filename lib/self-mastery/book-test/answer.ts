@@ -25,6 +25,9 @@ export type SavedAnswer = z.infer<typeof Saved>;
  * If the card was reviewed somewhere else between reading and saving, the database refuses the stale numbers and they are computed again, once.
  */
 export async function saveTestAnswer(client: TypedClient, userId: string, answer: TestAnswer, now: () => Date = () => new Date()): Promise<SavedAnswer> {
+  // the settings row is read below and must exist: made first (with the table's own defaults) if no other screen has made it yet, as a session start does
+  const ensured = await client.from("user_settings").upsert({ user_id: userId }, { onConflict: "user_id", ignoreDuplicates: true });
+  if (ensured.error) throw ensured.error;
   const { desiredRetention } = await loadSessionSettings(client as never, userId);
   const scheduler = getScheduler(desiredRetention, await getUserFsrsWeights(client, userId));
   for (let attempt = 0; ; attempt++) {

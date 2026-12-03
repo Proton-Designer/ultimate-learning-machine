@@ -264,6 +264,19 @@ describe("answering", () => {
     expect(await store.loadTestPage(dbA, A, b.id)).toMatchObject({ kind: "running", answered: 1 });
   });
 
+  it("works for a person whose settings row was never made, and leaves a chosen setting alone", async () => {
+    const b = book(A, 3, 3);
+    const test = await started(dbA, b.id);
+    const [c1, c2] = asked(test);
+    psql(`delete from public.user_settings where user_id = '${A}'`);
+    expect(await answer(dbA, A, test, c1!, 3)).toEqual({ status: "recorded", finished: false });
+    psql(`update public.user_settings set desired_retention = 0.77 where user_id = '${A}'`);
+    expect(await answer(dbA, A, test, c2!, 3)).toEqual({ status: "recorded", finished: false });
+    expect(psql(`select desired_retention::numeric(3,2) from public.user_settings where user_id = '${A}'`)).toBe("0.77");
+    expect(Number(psql(`select request_retention::numeric(3,2) from public.reviews where card_id = '${c2}' order by reviewed_at desc limit 1`))).toBe(0.77);
+    psql(`update public.user_settings set desired_retention = default where user_id = '${A}'`);
+  });
+
   it("never counted twice: a retry, another rating, two at the same moment", async () => {
     const b = book(A, 5, 5);
     const test = await started(dbA, b.id);

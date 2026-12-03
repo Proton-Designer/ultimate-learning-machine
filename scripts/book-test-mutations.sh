@@ -130,6 +130,8 @@ plant answers_sent_with_questions "$STORE" 'select("id, prompt, prompt_type")' '
 plant mastered_means_any_test "$STORE" '.eq("passed", true)' ''
 plant page_breaks_on_failure "$FORBOOK" '    return "failed";' '    throw new Error("x");'
 # ---- saving ----
+plant settings_row_assumed "$ANSWER" '  if (ensured.error) throw ensured.error;' ''
+plant settings_overwritten "$ANSWER" 'ignoreDuplicates: true' 'ignoreDuplicates: false'
 plant default_retention "$ANSWER" 'getScheduler(desiredRetention, ' 'getScheduler(undefined as never, '
 plant stale_not_retried "$ANSWER" '    if (attempt === 0 && /reps must increase by exactly 1/.test(error.message)) continue;' ''
 plant any_failure_retried "$ANSWER" '    if (attempt === 0 && /reps must increase by exactly 1/.test(error.message)) continue;' '    if (attempt === 0) continue;'

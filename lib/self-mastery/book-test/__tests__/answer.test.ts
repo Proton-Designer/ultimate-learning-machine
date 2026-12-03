@@ -18,7 +18,8 @@ const state = (reps: number) => ({ stability: 5, difficulty: 5, dueAt: "2026-12-
 const input = { testId: "t", cardId: "c", rating: 3 as const, elapsedMs: 10, answeredText: "mine" };
 const now = () => new Date("2026-12-03T10:00:00Z");
 const rpc = vi.fn();
-const client = { rpc: (...a: unknown[]) => rpc(...a) } as never;
+const upsert = vi.fn();
+const client = { rpc: (...a: unknown[]) => rpc(...a), from: (table: string) => ({ upsert: (...a: unknown[]) => upsert(table, ...a) }) } as never;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -26,6 +27,7 @@ beforeEach(() => {
   getUserFsrsWeights.mockResolvedValue(undefined);
   fetchCardState.mockResolvedValue(state(2));
   rpc.mockResolvedValue({ data: { status: "recorded", finished: false }, error: null });
+  upsert.mockResolvedValue({ error: null });
 });
 
 describe("saving one answer of a test", () => {
@@ -37,6 +39,19 @@ describe("saving one answer of a test", () => {
     expect(name).toBe("answer_book_test");
     expect(args).toMatchObject({ p_test_id: "t", p_card_id: "c", p_rating: 3, p_elapsed_ms: 10, p_answered_text: "mine", p_next_state: { reps: 3, state: "review" } });
     expect(Date.parse((args.p_next_state as { due_at: string }).due_at)).toBeGreaterThan(now().getTime());
+  });
+  it("makes the person's settings row before reading it, and never overwrites one that is there", async () => {
+    const order: string[] = [];
+    upsert.mockImplementation(async () => (order.push("made"), { error: null }));
+    loadSessionSettings.mockImplementation(async () => (order.push("read"), { desiredRetention: 0.85 }));
+    await saveTestAnswer(client, "user-1", input, now);
+    expect(upsert).toHaveBeenCalledWith("user_settings", { user_id: "user-1" }, { onConflict: "user_id", ignoreDuplicates: true });
+    expect(order).toEqual(["made", "read"]);
+  });
+  it("if that row cannot be made, nothing is saved", async () => {
+    upsert.mockResolvedValue({ error: new Error("no") });
+    await expect(saveTestAnswer(client, "u", input, now)).rejects.toThrow("no");
+    expect(rpc).not.toHaveBeenCalled();
   });
   it("stale numbers: read again and tried once more", async () => {
     fetchCardState.mockResolvedValueOnce(state(2)).mockResolvedValueOnce(state(3));
