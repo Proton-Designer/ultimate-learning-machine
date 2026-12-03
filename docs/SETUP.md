@@ -73,8 +73,9 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 7. `20261203000100_concept_matches.sql` (the table that remembers which ideas of the concept map are or are not the same; until it is applied the concept map works and the "Find matching ideas" button is not offered; safe to run twice)
 8. `20261203000200_own_context.sql` ("About you" in Settings and the examples from the person's own world on lessons; until it is applied neither is offered and everything else works; safe to run twice)
 9. `20261203000300_lesson_stories.sql` (the stories made from lessons; until it is applied "Make a story" is not offered and everything else works; safe to run twice)
+10. `20261203000500_podcast_episodes.sql` (**NEW, NOT applied to the real project yet**: the parts of a book's podcast; until it is applied the Podcast page says it is not set up and everything else works; safe to run twice)
 
-**Already applied to the real project: files 1 to 9 (the whole list above). Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
+**Already applied to the real project: files 1 to 9. Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers

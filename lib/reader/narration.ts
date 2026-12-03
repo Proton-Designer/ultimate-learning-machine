@@ -26,7 +26,8 @@ export interface SpeakHandlers {
 }
 
 export interface SpeechBackend {
-  speak(text: string, opts: { rate: number; voiceUri: string | null }, handlers: SpeakHandlers): void;
+  /** `pitch` is the engine's own when left out. */
+  speak(text: string, opts: { rate: number; voiceUri: string | null; pitch?: number }, handlers: SpeakHandlers): void;
   cancel(): void;
 }
 
@@ -106,8 +107,8 @@ export const CANCEL_TO_SPEAK_GAP_MS = 50;
 export interface NarratorOptions {
   backend: SpeechBackend;
   words: DocWords;
-  /** Read at every utterance so a voice or rate change applies from the next one. */
-  getSettings(): { rate: number; voiceUri: string | null };
+  /** Read at every utterance so a voice or rate change applies from the next one; `word` is the first one about to be spoken. */
+  getSettings(word: number): { rate: number; voiceUri: string | null; pitch?: number };
   /** The word now being spoken (global index). */
   onWord(index: number): void;
   /** Speech reached the end of the book. */
@@ -155,7 +156,7 @@ export function createNarrator(opts: NarratorOptions): Narrator {
       opts.onFinish();
       return;
     }
-    const { rate, voiceUri } = opts.getSettings();
+    const { rate, voiceUri, pitch } = opts.getSettings(chunk.start);
     const startedAt = sched.now();
     let sawBoundary = false;
     setWord(chunk.start);
@@ -168,7 +169,7 @@ export function createNarrator(opts: NarratorOptions): Narrator {
     };
     timers.push(sched.setTimeout(estimate, BOUNDARY_GRACE_MS));
 
-    backend.speak(chunk.text, { rate, voiceUri }, {
+    backend.speak(chunk.text, { rate, voiceUri, ...(pitch === undefined ? {} : { pitch }) }, {
       onBoundary(charIndex) {
         if (gen !== generation) return;
         sawBoundary = true;

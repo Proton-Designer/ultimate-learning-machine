@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Mic } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { BookCoverChip } from "./book-cover-chip";
 import { MemoryStrengthBar } from "./memory-strength-bar";
@@ -123,6 +123,13 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
             reviewedCount={book.lessons.reduce((n, l) => n + l.cards.filter((c) => c.state !== "new").length, 0)}
             totalCount={book.lessons.reduce((n, l) => n + l.cards.length, 0)}
           />
+          <Link href={`/library/${bookId}/podcast`} className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="podcast-link">
+            <Mic className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="flex min-w-0 flex-col">
+              <span className="text-sm font-medium text-foreground">Podcast</span>
+              <span className="text-xs text-muted-foreground">Two invented hosts talk through this book&apos;s lessons, for walking or driving.</span>
+            </span>
+          </Link>
           <ScenarioWriter bookId={bookId} missing={withoutScenario} />
           <div className="flex flex-col gap-4">
             {book.lessons.map((lesson) => (

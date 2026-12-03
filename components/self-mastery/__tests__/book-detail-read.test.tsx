@@ -25,6 +25,11 @@ describe("BookDetailView reading", () => {
     expect(screen.getByTestId("lesson-l1")).toHaveAttribute("data-reader-href", "/read/b1");
   });
 
+  it("a ready book with lessons offers its podcast", async () => {
+    render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
+    expect(screen.getByTestId("podcast-link")).toHaveAttribute("href", "/library/b1/podcast");
+  });
+
   it("a book that has been started says Continue with its percentage", async () => {
     detail = { ...base, readProgress: { pct: 63 } };
     render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
