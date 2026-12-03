@@ -4,6 +4,8 @@ import { FakeDb } from "@/lib/reader/server/__tests__/fake-db";
 
 const { countDueCards } = vi.hoisted(() => ({ countDueCards: vi.fn() }));
 vi.mock("@/lib/self-mastery/session/build-session", () => ({ countDueCards }));
+const { getDueCheckInsCore } = vi.hoisted(() => ({ getDueCheckInsCore: vi.fn() }));
+vi.mock("@/lib/promotions/read-core", () => ({ getDueCheckInsCore }));
 
 import { DEFAULT_CONCURRENCY, DUE_WINDOW_MINUTES, GROUP_SIZE, dispatchDueCardNotifications, isInReminderWindow, notifyDueCards, reminderWindowDate } from "../due-card-notification";
 import type { PushSender } from "../send-push";
@@ -25,6 +27,7 @@ function setup(devices = [dev(ME)], log: Record<string, unknown>[] = []) {
 beforeEach(() => {
   // braces on purpose: a function returned from beforeEach is run by vitest as a clean-up after the test
   countDueCards.mockReset().mockResolvedValue(5);
+  getDueCheckInsCore.mockReset().mockResolvedValue([]);
 });
 
 describe("notifyDueCards", () => {
@@ -41,6 +44,35 @@ describe("notifyDueCards", () => {
     const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
     await notifyDueCards(client, ME, TZ, NOW, { sender, vapid: VAPID });
     expect(JSON.parse(sender.mock.calls[0][1]).body).toBe("1 card is ready to review.");
+  });
+  const checkIns = (n: number) => Array.from({ length: n }, () => ({ lessonTitle: "SECRET TITLE", acceptedText: "SECRET PLAN" }));
+  it.each<[number, number, { title: string; body: string }]>([
+    [0, 1, { title: "A check-in is due", body: "1 thing you tried is ready for a check-in." }],
+    [0, 3, { title: "Check-ins are due", body: "3 things you tried are ready for a check-in." }],
+    [2, 1, { title: "Cards are due", body: "2 cards are ready to review. 1 thing you tried is ready for a check-in." }],
+  ])("%i cards and %i check-ins: numbers only, a link to the page that shows both, nothing of the plan", async (cards, checks, said) => {
+    countDueCards.mockResolvedValue(cards);
+    getDueCheckInsCore.mockResolvedValue(checkIns(checks));
+    const { db, client } = setup();
+    const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
+    expect(await notifyDueCards(client, ME, TZ, NOW, { sender, vapid: VAPID })).toBe("sent");
+    expect(JSON.parse(sender.mock.calls[0][1])).toEqual({ ...said, url: "/review" });
+    expect(sender.mock.calls[0][1]).not.toContain("SECRET");
+    expect(getDueCheckInsCore).toHaveBeenCalledWith(client, ME, TZ, NOW);
+    expect(db.tables.due_card_notification_log).toHaveLength(1); // the same once-a-day claim as for cards
+  });
+  it("check-ins that cannot be read do not hold back the card reminder; with no card due either, nothing is claimed, so a later run looks again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getDueCheckInsCore.mockRejectedValue(new Error("down"));
+    const first = setup();
+    const sender = vi.fn<PushSender>().mockResolvedValue(undefined);
+    expect(await notifyDueCards(first.client, ME, TZ, NOW, { sender, vapid: VAPID })).toBe("sent");
+    expect(JSON.parse(sender.mock.calls[0][1]).body).toBe("5 cards are ready to review.");
+    countDueCards.mockResolvedValue(0);
+    const second = setup();
+    expect(await notifyDueCards(second.client, ME, TZ, NOW, { sender, vapid: VAPID })).toBe("quiet");
+    expect(second.db.tables.due_card_notification_log).toHaveLength(0);
+    vi.restoreAllMocks();
   });
   it("quiet when nothing is due: nothing sent, nothing recorded, so a later run the same day can still tell them", async () => {
     countDueCards.mockResolvedValue(0);

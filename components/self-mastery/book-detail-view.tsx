@@ -10,8 +10,7 @@ import { loadLessonStories } from "@/lib/self-mastery/stories/for-book";
 import { OpenOriginalLink } from "./open-original-link";
 import { RetryBookButton } from "./retry-book-button";
 import { getBookDetail } from "@/lib/self-mastery/get-book-detail";
-import { getActivePromotionsForLessons } from "@/lib/promotions/read";
-import type { PromotionOfLesson } from "@/lib/promotions/types";
+import { getActivePromotionsForLessons, getTriesForLessons } from "@/lib/promotions/read";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
 import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
 import { AgentWorkCard } from "./agent-work-card";
@@ -21,6 +20,9 @@ import { countLessonsWithoutScenario } from "@/lib/self-mastery/count-missing-sc
 import { loadBookTest } from "@/lib/self-mastery/book-test/for-book";
 import { BookTestCard } from "./book-test-card";
 
+export const TRYING_FAILED = "What you're trying couldn't be loaded just now, so \"Try this\" isn't offered. Reload to try again.";
+export const TRIES_FAILED = "Your earlier check-in answers couldn't be loaded just now. Reload to try again.";
+
 // No "Start studying" button on this page: the review session is entered from the library and the review page and mixes
 // lessons across books. This page owns the per-book detail (lessons, mechanism / action_template, provenance, memory strength).
 // `libraryHref` is where the back link goes.
@@ -29,8 +31,10 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
   if (!book) notFound();
 
   const now = new Date();
-  // What the person is already trying in this book (a failed read only means the "Try this" buttons are shown as if nothing is running).
-  const promotions: Record<string, PromotionOfLesson> = book.status === "ready" ? await getActivePromotionsForLessons(book.lessons.map((l) => l.id)).catch(() => ({})) : {};
+  // What the person is already trying in this book, and what happened the times before. A failed read (null) is said; it is never shown as "nothing".
+  const lessonIds = book.status === "ready" ? book.lessons.map((l) => l.id) : [];
+  const promotions = await getActivePromotionsForLessons(lessonIds).catch(() => null);
+  const tries = await getTriesForLessons(lessonIds).catch(() => null);
 
   const own = book.status === "ready" && book.lessons.length > 0 ? await loadOwnExamples(book.lessons.map((l) => l.id)) : null;
   const stories = book.status === "ready" && book.lessons.length > 0 ? await loadLessonStories(book.lessons.map((l) => l.id)) : null;
@@ -139,10 +143,20 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
             </span>
           </Link>
           <ScenarioWriter bookId={bookId} missing={withoutScenario} />
+          {promotions === null ? (
+            <p className="text-sm text-muted-foreground" role="status" data-testid="trying-failed">
+              {TRYING_FAILED}
+            </p>
+          ) : null}
+          {tries === null ? (
+            <p className="text-sm text-muted-foreground" role="status" data-testid="tries-failed">
+              {TRIES_FAILED}
+            </p>
+          ) : null}
           <div className="flex flex-col gap-4">
             {book.lessons.map((lesson) => (
               <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">
-                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions[lesson.id] ?? null} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} />
+                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} />
               </div>
             ))}
           </div>

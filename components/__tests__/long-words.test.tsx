@@ -49,7 +49,7 @@ describe("very long unbroken words wrap on a phone", () => {
   });
 
   it("a due check-in: the promise and the lesson's name", () => {
-    render(<VerdictCard promotion={{ id: "p1", lessonId: "l1", lessonTitle: `${LONG}Name`, acceptedText: `${LONG}Promise`, startedLabel: "Tuesday", timesDeferred: 0 }} />);
+    render(<VerdictCard promotion={{ id: "p1", lessonId: "l1", lessonTitle: `${LONG}Name`, acceptedText: `${LONG}Promise`, startedLabel: "Tuesday", timesDeferred: 0, answered: 0 }} />);
     holds(`${LONG}Promise`);
     holds(`${LONG}Name`);
   });

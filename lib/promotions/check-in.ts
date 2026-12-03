@@ -25,6 +25,11 @@ export function dayLabel(instant: Date, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "long", month: "long", day: "numeric" }).format(instant);
 }
 
+/** "December 5, 2026": for answers that may be old. */
+export function dateLabel(instant: Date, timezone: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: timezone, year: "numeric", month: "long", day: "numeric" }).format(instant);
+}
+
 /** The person's own time zone name if the runtime knows it, otherwise UTC (a bad stored name must not stop a save or a page). */
 export function safeTimezone(name: unknown): string {
   if (typeof name !== "string" || name.length === 0) return "UTC";

@@ -144,7 +144,7 @@ describe("restart a failed book / cancel agent work", () => {
 });
 
 describe("check-ins and trying a lesson", () => {
-  const promotion = { id: "33333333-3333-4333-8333-333333333333", lessonId: "l1", lessonTitle: "Spacing", acceptedText: "Review after lunch", startedLabel: "Tuesday", timesDeferred: 0 };
+  const promotion = { id: "33333333-3333-4333-8333-333333333333", lessonId: "l1", lessonTitle: "Spacing", acceptedText: "Review after lunch", startedLabel: "Tuesday", timesDeferred: 0, answered: 0 };
   it("a verdict that gets no answer says it may not have been saved, keeps the note and can be pressed again (a verdict is saved once, so it cannot double)", async () => {
     recordVerdict.mockReturnValueOnce(never());
     render(<VerdictCard promotion={promotion} />);
@@ -166,12 +166,14 @@ describe("check-ins and trying a lesson", () => {
   });
   it("trying a lesson: no answer ends with a message and the typed words stay", async () => {
     promoteLesson.mockReturnValueOnce(never());
-    render(<PromoteLessonSheet lessonId="l1" lessonTitle="Spacing" actionTemplate="Do this" existingPromotion={null} />);
+    render(<PromoteLessonSheet lessonId="l1" lessonTitle="Spacing" actionTemplate="When lunch ends, do this" existingPromotion={null} />);
     await click(screen.getByRole("button", { name: /Try this/ }));
     await click(screen.getByTestId("promote-submit"));
     await pass(SAVE_TIMEOUT_MS + 100);
     expect(screen.getByTestId("promote-error")).toHaveTextContent(/may not have been saved/);
     expect(screen.getByTestId("promote-submit")).toBeEnabled();
+    expect(screen.getByLabelText("If this happens")).toHaveValue("lunch ends");
+    expect(screen.getByLabelText("I’ll")).toHaveValue("do this");
   });
 });
 

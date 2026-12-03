@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDaysToDateString, localClockHHMM, localDateString } from "@/lib/date-utils";
+import { getDueCheckInsCore } from "@/lib/promotions/read-core";
 import { countDueCards } from "@/lib/self-mastery/session/build-session";
 import { sendPushToUser, type SendPushDeps } from "./send-push";
 
@@ -22,11 +23,31 @@ function isUniqueViolation(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: string }).code === "23505";
 }
 
+/** How many check-ins are ready ("try a lesson"). A read that fails must not hold back the card reminder: it counts as none, and a later run looks again. */
+async function countDueCheckIns(supabase: SupabaseClient, userId: string, timezone: string, now: Date): Promise<number> {
+  try {
+    return (await getDueCheckInsCore(supabase as Parameters<typeof getDueCheckInsCore>[0], userId, timezone, now)).length;
+  } catch (err) {
+    console.error("[due-cards] check-ins could not be counted:", err instanceof Error ? err.message : (err as { code?: string })?.code);
+    return 0;
+  }
+}
+
+/** The message: numbers only, no book text and nothing of what is being tried. */
+function reminder(cards: number, checkIns: number): { title: string; body: string; url: string } {
+  const cardWords = cards === 1 ? "1 card is ready to review." : `${cards} cards are ready to review.`;
+  const checkWords = checkIns === 1 ? "1 thing you tried is ready for a check-in." : `${checkIns} things you tried are ready for a check-in.`;
+  if (checkIns === 0) return { title: "Cards are due", body: cardWords, url: "/review" };
+  if (cards === 0) return { title: checkIns === 1 ? "A check-in is due" : "Check-ins are due", body: checkWords, url: "/review" };
+  return { title: "Cards are due", body: `${cardWords} ${checkWords}`, url: "/review" };
+}
+
 /**
- * One person's "cards are due" push. Quiet (nothing sent, nothing recorded) when no card is due. At most one a day: the claim row
+ * One person's daily "something is due" push: cards to review, check-ins to answer, or both. Quiet (nothing sent, nothing recorded) when neither is due. At most one a day: the claim row
  * (due_card_notification_log, unique on user_id + `claimDate`) is written after the count shows something is due and BEFORE
  * sending, so two runs at once cannot both send; if nothing was delivered the claim is released so a later run can try again. The message
- * has a number and a link to the review page, no book text. Cards of hidden books and paused cards are not counted (countDueCards).
+ * has numbers and a link to the review page (which shows both), no book text. Cards of hidden books and paused cards are not counted (countDueCards), nor
+ * check-ins of hidden books or ones answered "still testing" a short while ago (getDueCheckInsCore).
  */
 export async function notifyDueCards(
   supabase: SupabaseClient,
@@ -41,7 +62,8 @@ export async function notifyDueCards(
   claimDate: string = localDateString(now, timezone),
 ): Promise<DueNotifyOutcome> {
   const due = await countDueCards(supabase as Parameters<typeof countDueCards>[0], userId, now);
-  if (due === 0) return "quiet";
+  const checkIns = await countDueCheckIns(supabase, userId, timezone, now);
+  if (due === 0 && checkIns === 0) return "quiet";
 
   const sentDate = claimDate;
   const { error: claimError } = await supabase.from("due_card_notification_log").insert({ user_id: userId, sent_date: sentDate });
@@ -52,8 +74,7 @@ export async function notifyDueCards(
 
   let delivered = 0;
   try {
-    const body = due === 1 ? "1 card is ready to review." : `${due} cards are ready to review.`;
-    const result = await sendPushToUser(supabase, userId, { title: "Cards are due", body, url: "/review" }, deps);
+    const result = await sendPushToUser(supabase, userId, reminder(due, checkIns), deps);
     delivered = result.delivered;
   } finally {
     if (delivered === 0) {

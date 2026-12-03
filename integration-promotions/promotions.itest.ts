@@ -119,7 +119,7 @@ describe("saying whether it worked, as two people", () => {
   });
 
   it("B cannot answer for A: the promotion is not there for B and no verdict is written", async () => {
-    expect(await refused(core.recordVerdictCore(dbB, B, { promotionId, verdict: "adopted", reason: "" }))).toMatch(/isn't there any more/);
+    expect(await refused(core.recordVerdictCore(dbB, B, { promotionId, verdict: "adopted", reason: "", answered: 0 }))).toMatch(/isn't there any more/);
     expect(rows(`select count(*) from public.lesson_verdicts where promotion_id = '${promotionId}'`)).toBe(0);
     const forged = await dbB.from("lesson_verdicts").insert({ user_id: B, promotion_id: promotionId, verdict: "adopted" });
     expect(forged.error).not.toBeNull();
@@ -127,22 +127,22 @@ describe("saying whether it worked, as two people", () => {
   });
 
   it("'didn't stick' without a reason is refused by the app, and by the database if the app were bypassed", async () => {
-    expect(await refused(core.recordVerdictCore(dbA, A, { promotionId, verdict: "abandoned", reason: "  " }))).toMatch(/Say what didn't work/);
+    expect(await refused(core.recordVerdictCore(dbA, A, { promotionId, verdict: "abandoned", reason: "  ", answered: 0 }))).toMatch(/Say what didn't work/);
     const raw = await dbA.from("lesson_verdicts").insert({ user_id: A, promotion_id: promotionId, verdict: "abandoned" });
     expect(raw.error?.code).toBe("23514");
     expect(rows(`select count(*) from public.lesson_verdicts where promotion_id = '${promotionId}'`)).toBe(0);
   });
 
   it("'still testing' is saved and the promotion stays active", async () => {
-    await core.recordVerdictCore(dbA, A, { promotionId, verdict: "still_testing", reason: "" });
+    await core.recordVerdictCore(dbA, A, { promotionId, verdict: "still_testing", reason: "", answered: 0 });
     expect(psql(`select retired_at is null from public.lesson_promotions where id = '${promotionId}'`)).toBe("t");
     expect(rows(`select count(*) from public.lesson_verdicts where promotion_id = '${promotionId}' and verdict = 'still_testing'`)).toBe(1);
   });
 
   it("a final answer ends the promotion; a second answer is refused plainly; a saved verdict can't be changed or removed (the table refuses it)", async () => {
-    await core.recordVerdictCore(dbA, A, { promotionId, verdict: "adopted", reason: "" });
+    await core.recordVerdictCore(dbA, A, { promotionId, verdict: "adopted", reason: "", answered: 1 });
     expect(psql(`select retired_at is not null from public.lesson_promotions where id = '${promotionId}'`)).toBe("t");
-    expect(await refused(core.recordVerdictCore(dbA, A, { promotionId, verdict: "still_testing", reason: "" }))).toBe(core.ALREADY_ANSWERED);
+    expect(await refused(core.recordVerdictCore(dbA, A, { promotionId, verdict: "still_testing", reason: "", answered: 1 }))).toBe(core.ALREADY_ANSWERED);
     // the database's own rule, without the app's read in front of it
     const raw = await dbA.from("lesson_verdicts").insert({ user_id: A, promotion_id: promotionId, verdict: "abandoned", reason: "changed my mind" });
     expect(raw.error?.code).toBe("55000");
@@ -182,5 +182,98 @@ describe("check-ins that are due, as two people", () => {
     const back = await read.getDueCheckInsCore(dbA, A, TZ, new Date("2026-12-23T18:00:00.000Z"));
     expect(back).toHaveLength(1);
     expect(back[0]!.timesDeferred).toBe(1);
+  });
+});
+
+describe("answers: each saved once, with what happened, and shown again later, as two people", () => {
+  const L = "a4000000-3333-4000-8000-000000000009";
+  let promotionId = "";
+  const answers = () => psql(`select coalesce(string_agg(verdict::text || ':' || coalesce(reason, '-'), ',' order by verdict_at, id), '') from public.lesson_verdicts where promotion_id = '${promotionId}'`);
+  const say = (verdict: "still_testing" | "adopted", reason: string, answered: number, db = dbA, who = A) => core.recordVerdictCore(db, who, { promotionId, verdict, reason, answered });
+
+  it("setup: A tries one more lesson, with a plan of two parts saved as one sentence", async () => {
+    psqlAs(A, `insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote, action_template) select '${L}', '${BOOK}', section_id, source_chunk_id, 'Lesson nine', 'q', 'When lunch ends, walk' from public.lessons where id = '${L1}'`);
+    const { planSentence, fromBookAction } = await import("@/lib/promotions/plan");
+    const parts = fromBookAction("When lunch ends, walk");
+    promotionId = (await core.promoteLessonCore(dbA, A, TZ, { lessonId: L, acceptedText: planSentence(parts.cue, parts.action) }, NOW)).promotionId;
+    expect(psql(`select accepted_text from public.lesson_promotions where id = '${promotionId}'`)).toBe("If lunch ends, I'll walk.");
+  });
+
+  it("the same answer pressed twice, at the same moment, is one row and both presses are told it is saved", async () => {
+    const both = await Promise.all([say("still_testing", "went fine", 0), say("still_testing", "went fine", 0)]);
+    expect(both[0]).toEqual(both[1]);
+    expect(await say("still_testing", "went fine", 0)).toEqual(both[0]); // and a retry later
+    expect(answers()).toBe("still_testing:went fine");
+  });
+
+  it("a request that read before the other one wrote is stopped by the table's own key: told it is saved, or told the truth", async () => {
+    // made certain, not left to timing: this client's first look at the answers finds none, as it would have a moment before the other write
+    const behind = (): SupabaseClient<Database> => {
+      let looked = false;
+      return {
+        from(table: "lesson_promotions" | "lesson_verdicts") {
+          if (table !== "lesson_verdicts" || looked) return dbA.from(table);
+          looked = true;
+          const nothing: Record<string, unknown> = { then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve) };
+          nothing.select = nothing.eq = () => nothing;
+          return nothing;
+        },
+      } as unknown as SupabaseClient<Database>;
+    };
+    expect(await say("still_testing", "went fine", 0, behind())).toEqual({ verdictId: core.answerId(A, promotionId, 0) });
+    expect(await refused(say("still_testing", "other words", 0, behind()))).toBe(core.ANSWERED_ELSEWHERE);
+    expect(answers()).toBe("still_testing:went fine");
+  });
+
+  it("another tab answering the same check-in differently is told, and adds nothing", async () => {
+    expect(await refused(say("still_testing", "other words", 0))).toBe(core.ANSWERED_ELSEWHERE);
+    expect(await refused(say("adopted", "", 0))).toBe(core.ANSWERED_ELSEWHERE);
+    expect(answers()).toBe("still_testing:went fine");
+  });
+
+  it("two different answers at the very same moment: one is saved, the other is told", async () => {
+    const out = await Promise.allSettled([say("still_testing", "tab one", 1), say("still_testing", "tab two", 1)]);
+    expect(out.map((o) => o.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect((out.find((o) => o.status === "rejected") as PromiseRejectedResult).reason.message).toBe(core.ANSWERED_ELSEWHERE);
+    expect(rows(`select count(*) from public.lesson_verdicts where promotion_id = '${promotionId}'`)).toBe(2);
+  });
+
+  it("B cannot answer it, even knowing it, and adds nothing", async () => {
+    expect(await refused(say("adopted", "", 2, dbB, B))).toMatch(/isn't there any more/);
+    expect(rows(`select count(*) from public.lesson_verdicts where promotion_id = '${promotionId}'`)).toBe(2);
+  });
+
+  it("a final answer keeps what happened; sent again it is the same one row", async () => {
+    const first = await say("adopted", "it is a habit now", 2);
+    expect(await say("adopted", "it is a habit now", 2)).toEqual(first);
+    expect(await refused(say("adopted", "changed", 2))).toBe(core.ALREADY_ANSWERED);
+    expect(rows(`select count(*) from public.lesson_verdicts where promotion_id = '${promotionId}'`)).toBe(3);
+    expect(psql(`select reason from public.lesson_verdicts where promotion_id = '${promotionId}' and verdict = 'adopted'`)).toBe("it is a habit now");
+  });
+
+  it("the lesson shows A every answer with its date; B sees nothing of it, even asking as A", async () => {
+    const tries = (await read.getLessonTriesCore(dbA, A, TZ, [L]))[L]!;
+    expect(tries.map((t) => [t.acceptedText, t.answers.map((a) => a.verdict), t.answers.at(-1)!.whatHappened])).toEqual([["If lunch ends, I'll walk.", ["still_testing", "still_testing", "adopted"], "it is a habit now"]]);
+    expect(tries[0]!.answers[0]!.dateLabel).toMatch(/^[A-Z][a-z]+ \d{1,2}, \d{4}$/);
+    expect(await read.getLessonTriesCore(dbB, B, TZ, [L])).toEqual({});
+    expect(await read.getLessonTriesCore(dbB, A, TZ, [L])).toEqual({});
+  });
+
+  it("the daily reminder counts check-ins with the server's own client, says nothing of the plan, and tells nobody else's", async () => {
+    const { notifyDueCards } = await import("@/lib/notifications/due-card-notification");
+    const server = new PostgrestClient<Database>(`http://127.0.0.1:${PORT}`, { headers: { Authorization: `Bearer ${signJwt(SECRET, { role: "service_role" })}` } }) as unknown as SupabaseClient<Database>;
+    psqlAs(A, `insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://a.push.example.net/send/9', '${"B".repeat(87)}', '${"a".repeat(22)}')`);
+    const later = new Date("2027-01-15T18:00:00Z");
+    const due = (await read.getDueCheckInsCore(dbA, A, TZ, later)).length;
+    expect(due).toBeGreaterThan(0);
+    const messages: string[] = [];
+    const deps = { sender: async (_s: unknown, body: string) => void messages.push(body), vapid: { publicKey: "B".repeat(87), privateKey: "p".repeat(43), subject: "mailto:me@example.com" } };
+    expect(await notifyDueCards(server, A, TZ, later, deps as never)).toBe("sent");
+    const said = JSON.parse(messages[0]!) as { body: string; url: string };
+    expect(said.body).toContain(due === 1 ? "1 thing you tried is ready for a check-in." : `${due} things you tried are ready for a check-in.`);
+    expect(said.url).toBe("/review");
+    expect(messages[0]).not.toMatch(/lunch|Lesson|habit/);
+    expect(await notifyDueCards(server, B, TZ, later, deps as never)).toBe("quiet");
+    expect(messages).toHaveLength(1);
   });
 });

@@ -9,7 +9,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { promoteLesson } from "@/app/(app)/personal/promotion-actions";
 import { runSave } from "@/lib/client/run-save";
 import { SignInLink } from "@/components/ui/save-problem";
+import { actionOver, cueOver, fromBookAction, planSentence } from "@/lib/promotions/plan";
 import { hasAction, type PromotionOfLesson } from "@/lib/promotions/types";
+
+const tooLong = (by: number) => `${by} ${by === 1 ? "character" : "characters"} too long.`;
 
 const TEXTAREA_CLASS =
   "w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50";
@@ -19,7 +22,8 @@ const TEXTAREA_CLASS =
  *
  *   no proposed action  -> renders nothing (there is nothing to try, and a button that cannot work is a broken promise);
  *   already trying it   -> shows what they chose and the day the check-in is due, with no form (a second run of the same lesson is refused);
- *   otherwise           -> a button that opens a small form, filled with the book's wording to change into their own.
+ *   otherwise           -> a button that opens a small form: "If ... happens" and "I'll ...", filled from the book's wording as far as it goes, to change into
+ *                          their own. The two are saved as one sentence.
  *
  * A failed save keeps what was typed and says so in the form. The state lives in this one lesson's own component, so an answer that
  * arrives late can only ever update the lesson it was sent for.
@@ -37,7 +41,7 @@ export function PromoteLessonSheet({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [acceptedText, setAcceptedText] = useState(actionTemplate ?? "");
+  const [parts, setParts] = useState(() => fromBookAction(actionTemplate ?? ""));
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   // Which lesson a save is running for. Saving belongs to ONE lesson: another lesson given to this component is not 'saving'.
@@ -53,12 +57,19 @@ export function PromoteLessonSheet({
   const [formLesson, setFormLesson] = useState(lessonId);
   if (formLesson !== lessonId) {
     setFormLesson(lessonId);
-    setAcceptedText(actionTemplate ?? "");
+    setParts(fromBookAction(actionTemplate ?? ""));
     setError(null);
     setOpen(false);
   }
 
   if (!hasAction(actionTemplate)) return null;
+
+  // a longer text is never cut behind the person's back: it has to be shortened first (the server asks the same question)
+  const overCue = cueOver(parts.cue);
+  const overAction = actionOver(parts.action);
+  const fits = overCue === 0 && overAction === 0;
+  const plan = fits ? planSentence(parts.cue, parts.action) : "";
+  const ready = plan !== "";
 
   function handleOpenChange(next: boolean) {
     if (isPending) return;
@@ -73,7 +84,7 @@ export function PromoteLessonSheet({
     setSavingFor(forLesson);
     try {
       // A lesson already being tried is refused ("You're already trying this lesson"), so a second try after "may not have been saved" cannot start it twice.
-      const outcome = await runSave(() => promoteLesson({ lessonId: forLesson, acceptedText }), {
+      const outcome = await runSave(() => promoteLesson({ lessonId: forLesson, cue: parts.cue, action: parts.action }), {
         failedMessage: "That didn't go through. What you wrote is still here: try again.",
       });
       if (!outcome.ok) {
@@ -109,28 +120,48 @@ export function PromoteLessonSheet({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="gap-1.5" data-testid="promote-lesson-trigger">
+        <Button type="button" variant="outline" size="sm" className="gap-1.5 max-sm:min-h-11" data-testid="promote-lesson-trigger">
           <Sprout className="size-4" aria-hidden />
           Try this for a few days
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere] sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Try this for a few days</DialogTitle>
           <DialogDescription>From &ldquo;{lessonTitle}&rdquo;. In a few days we&rsquo;ll ask you whether it worked.</DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
-          <Label htmlFor={`promotion-text-${lessonId}`}>What you&rsquo;ll actually do</Label>
+          <Label htmlFor={`promotion-cue-${lessonId}`}>If this happens</Label>
           <textarea
-            id={`promotion-text-${lessonId}`}
-            value={acceptedText}
-            onChange={(e) => setAcceptedText(e.target.value)}
-            rows={4}
+            id={`promotion-cue-${lessonId}`}
+            value={parts.cue}
+            onChange={(e) => setParts((p) => ({ ...p, cue: e.target.value }))}
+            rows={2}
+            placeholder="a meeting ends"
             className={TEXTAREA_CLASS}
             disabled={isPending}
+            aria-invalid={overCue > 0}
           />
-          <p className="text-xs text-muted-foreground">The book&rsquo;s wording is filled in. Change it to yours: you&rsquo;re the one doing it.</p>
+          {overCue > 0 ? <p className="text-xs text-destructive">{tooLong(overCue)}</p> : null}
         </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`promotion-action-${lessonId}`}>I&rsquo;ll</Label>
+          <textarea
+            id={`promotion-action-${lessonId}`}
+            value={parts.action}
+            onChange={(e) => setParts((p) => ({ ...p, action: e.target.value }))}
+            rows={3}
+            placeholder="write down the next step"
+            className={TEXTAREA_CLASS}
+            disabled={isPending}
+            aria-invalid={overAction > 0}
+          />
+          {overAction > 0 ? <p className="text-xs text-destructive">{tooLong(overAction)}</p> : null}
+          <p className="text-xs text-muted-foreground">The book&rsquo;s wording is filled in as far as it goes. Change both to yours: you&rsquo;re the one doing it.</p>
+        </div>
+        <p className="text-sm" data-testid="promote-plan">
+          {plan ? <>Your plan: {plan}</> : <span className="text-muted-foreground">{fits ? "Write both parts to see your plan." : "Shorten what is too long to see your plan."}</span>}
+        </p>
         {error && (
           <p className="text-sm text-destructive" role="alert" data-testid="promote-error">
             {error}
@@ -143,10 +174,10 @@ export function PromoteLessonSheet({
           </p>
         )}
         <DialogFooter>
-          <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)} disabled={isPending}>
+          <Button type="button" variant="ghost" className="max-sm:min-h-11" onClick={() => handleOpenChange(false)} disabled={isPending}>
             Not now
           </Button>
-          <Button type="button" onClick={() => void handleSubmit()} disabled={isPending || acceptedText.trim().length === 0} data-testid="promote-submit">
+          <Button type="button" className="max-sm:min-h-11" onClick={() => void handleSubmit()} disabled={isPending || !ready} data-testid="promote-submit">
             {isPending ? "Saving…" : "Start trying it"}
           </Button>
         </DialogFooter>
