@@ -72,6 +72,14 @@ describe("the offline page", () => {
     expect(document.body.textContent).toContain("A locked phone may stop the browser voice.");
     expect(said).toHaveLength(0);
   });
+  it("its buttons are in a bar of their own at the bottom of the screen, which stays while the page scrolls", async () => {
+    await open();
+    const bar = document.getElementById("bar")!;
+    expect(bar.parentElement).toBe(document.body);
+    expect(document.body.lastElementChild).toBe(bar);
+    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Previous", "Start auto-advance", "Next"]);
+    expect((await offlinePage()).html).toContain("#bar{position:sticky;bottom:0");
+  });
   it("auto-advance reads the stories, then the podcast parts, then the ideas, and says when it reached the end", async () => {
     await open();
     fireEvent.click(button("Start auto-advance"));

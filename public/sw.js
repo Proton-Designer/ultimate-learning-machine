@@ -39,7 +39,7 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 
 // The page shown without internet. Plain HTML with its own script: it reads what the app kept in this browser and writes it as TEXT only.
 const OFFLINE_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ULM without internet</title>
-<style>:root{color-scheme:light dark}body{font:17px/1.6 system-ui,sans-serif;max-width:40rem;margin:0 auto;padding:1rem;overflow-wrap:anywhere}button,summary{min-height:44px;font:inherit;cursor:pointer}button{padding:0 1rem;margin:.25rem .5rem .25rem 0}section{border-top:1px solid #8888;padding:.75rem 0}h1{font-size:1.4rem}h2{font-size:1.15rem}h3{font-size:1rem;margin:.5rem 0}small{opacity:.8}</style></head>
+<style>:root{color-scheme:light dark}body{font:17px/1.6 system-ui,sans-serif;max-width:40rem;margin:0 auto;padding:1rem;overflow-wrap:anywhere}button,summary{min-height:44px;font:inherit;cursor:pointer}button{padding:0 1rem;margin:.25rem .5rem .25rem 0}section{border-top:1px solid #8888;padding:.75rem 0}h1{font-size:1.4rem}h2{font-size:1.15rem}h3{font-size:1rem;margin:.5rem 0}small{opacity:.8}#bar{position:sticky;bottom:0;background:Canvas;border-top:1px solid #8888;padding:.25rem 0}#bar p{margin:.25rem 0;font-size:.9rem}</style></head>
 <body><h1>ULM without internet</h1><p id="note">Loading what is kept in this browser…</p><p><button id="retry">Try the internet again</button></p><div id="hands"></div><main id="main"></main>
 <script>
 var main=document.getElementById("main"),hands=document.getElementById("hands"),note=document.getElementById("note");
@@ -64,9 +64,11 @@ function stop(words){turn++;if(canSpeak)speechSynthesis.cancel();playing=false;l
 function play(i){var mine=++turn;speechSynthesis.cancel();at=i;playing=true;show(i);lock(true);paint("Reading.");
 var parts=pieces(queue[i].text),left=parts.length;parts.forEach(function(s){var u=new SpeechSynthesisUtterance(s);u.onend=function(){if(mine!==turn)return;if(--left===0){if(at+1<queue.length)play(at+1);else{at=0;stop("Reached the end.")}}};u.onerror=function(){if(mine!==turn)return;stop("This browser couldn't read it aloud.")};speechSynthesis.speak(u)})}
 function move(by){var to=at+by;if(to<0||to>=queue.length)return;if(playing)play(to);else{at=to;show(to);paint("")}}
-function controls(){if(!canSpeak||!queue.length)return;var c=el("section","",hands);el("h2","Hands-free",c);el("p","Reads the stories, then the podcast parts, then the ideas with this browser's voice, one after another. A touch or key outside these buttons pauses it. A locked phone may stop the browser voice.",c);
-el("button","Previous",c).onclick=function(){move(-1)};startButton=el("button","",c);startButton.onclick=function(){if(playing)stop("Paused.");else play(at)};el("button","Next",c).onclick=function(){move(1)};said=el("p","",c);said.setAttribute("role","status");paint("")
-;["pointerdown","touchstart","keydown","wheel"].forEach(function(kind){document.addEventListener(kind,function(e){if(playing&&!c.contains(e.target))stop("Paused.")},true)})}
+function controls(){if(!canSpeak||!queue.length)return;var c=el("section","",hands);el("h2","Hands-free",c);el("p","Reads the stories, then the podcast parts, then the ideas with this browser's voice, one after another. A touch or key anywhere but its buttons, at the bottom of the screen, pauses it. A locked phone may stop the browser voice.",c);
+// the buttons stay at the bottom of the screen: reading scrolls to each item, and reaching for them must not need a scroll (which pauses)
+var bar=el("div","",document.body);bar.id="bar";
+el("button","Previous",bar).onclick=function(){move(-1)};startButton=el("button","",bar);startButton.onclick=function(){if(playing)stop("Paused.");else play(at)};el("button","Next",bar).onclick=function(){move(1)};said=el("p","",bar);said.setAttribute("role","status");paint("")
+;["pointerdown","touchstart","keydown","wheel"].forEach(function(kind){document.addEventListener(kind,function(e){if(playing&&!bar.contains(e.target))stop("Paused.")},true)})}
 function entry(section,title,album,text){var d=el("details","",section);el("summary",title,d);el("small",album,d);listen(text,el("button","Read aloud or stop",d));queue.push({box:d,title:title,album:album,text:text});return d}
 caches.match("/offline-pack.json",{cacheName:"ulm-offline"}).then(function(r){return r.json()}).then(function(p){
 note.textContent="Kept on "+new Date(p.madeAt).toLocaleString()+". Practice here isn't saved and doesn't change your reviews.";
