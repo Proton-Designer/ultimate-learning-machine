@@ -1,7 +1,7 @@
 import { FREEZE_BACK_AFTER, type Streak } from "@/lib/self-mastery/streak/rule";
 
 export const STREAK_FAILED = "Your streak couldn't be loaded just now. Reload to try again.";
-export const STREAK_RULE = `A day counts when you answer a card, a final-test question, or write what you remember. One missed day is covered by a freeze; the freeze is back ${FREEZE_BACK_AFTER} days after the day it covered.`;
+export const STREAK_RULE = `A day counts when you answer a card, a final-test question, or write what you remember. One missed day is covered by a freeze; the freeze is back ${FREEZE_BACK_AFTER} days after the day it covered. A new streak starts with its freeze ready.`;
 
 export function streakWords(s: Streak): string {
   if (s.days === 0) return "Answer one card today to start a streak.";
