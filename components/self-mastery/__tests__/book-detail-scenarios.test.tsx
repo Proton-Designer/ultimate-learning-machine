@@ -4,6 +4,8 @@ import { render, screen } from "@testing-library/react";
 // The book page offers to write scenario questions only for a ready book with lessons that have none.
 let detail: Record<string, unknown> = {};
 const count = vi.fn();
+const own = vi.fn();
+vi.mock("@/lib/self-mastery/own-context/for-book", () => ({ loadOwnExamples: own }));
 vi.mock("@/lib/self-mastery/get-book-detail", () => ({ getBookDetail: async () => detail }));
 vi.mock("@/lib/self-mastery/count-missing-scenarios", () => ({ countLessonsWithoutScenario: count }));
 vi.mock("@/app/(app)/library/scenario-actions", () => ({ writeScenarioQuestions: vi.fn() }));
@@ -23,6 +25,21 @@ describe("BookDetailView scenario questions", () => {
   beforeEach(() => {
     detail = { ...base };
     count.mockReset();
+    own.mockReset().mockResolvedValue(() => null);
+  });
+
+  it.each<[string, unknown, RegExp | null]>([
+    ["something under About you", { example: null, hasProfile: true }, /What you wrote under About you is sent with each request/],
+    ["nothing under About you", { example: null, hasProfile: false }, null],
+    ["About you not set up", null, null],
+    ["it could not be read", "failed", /If you have written anything under About you, it is sent with each request too/],
+  ])("the offer says whether About you goes along: %s", async (_n, state, words) => {
+    count.mockResolvedValue(2);
+    own.mockResolvedValue(() => state);
+    await show();
+    const writer = screen.getByTestId("scenario-writer");
+    if (words) expect(writer).toHaveTextContent(words);
+    else expect(writer).not.toHaveTextContent("About you");
   });
 
   it("offers to write them when lessons have none", async () => {

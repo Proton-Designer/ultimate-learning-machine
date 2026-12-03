@@ -50,8 +50,8 @@ export function AboutYouSettings({ initial }: { initial: AboutYou }) {
   return (
     <div className="flex flex-col gap-3" data-testid="about-you">
       <p className="text-xs text-muted-foreground">
-        Optional. Only you can see it. It is sent to your own AI provider only when you ask for an example from your world on a lesson. Examples already made
-        stay on their lessons until you remove them there.
+        Optional. Only you can see it. It is sent to your own AI provider only when you ask for an example from your world or more on an idea on a lesson, or for
+        scenario questions on a book. What was already written stays; examples can be removed on their lessons.
       </p>
       {ABOUT_KEYS.map((key) => (
         <label key={key} className="flex flex-col gap-1">
