@@ -441,6 +441,12 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     await user.click(screen.getByRole("button", { name: "Add to library" }));
   }
 
+  /**
+   * The next try (or closing) waits for the button to have its own words back. The message can be on screen a moment BEFORE that, while the attempt is still
+   * ending: the button then still says "Uploading…" and is off, and the dialog does not close.
+   */
+  const readyAgain = () => screen.findByRole("button", { name: "Add to library" });
+
   it("a prepare that never answers ends with a plain error that keeps the form, and the retry carries the SAME attempt id", async () => {
     const user = setup();
     prepareBookUploadMock.mockReturnValueOnce(new Promise(() => undefined));
@@ -451,7 +457,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     expect(screen.getByRole("alert")).toHaveTextContent(/may not have been saved/);
     expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A Book");
     expect(uploadToSignedUrlMock).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await user.click(await readyAgain());
     await waitFor(() => expect(finalizeBookUploadMock).toHaveBeenCalledTimes(1));
     const first = prepareBookUploadMock.mock.calls[0][5];
     const second = prepareBookUploadMock.mock.calls[1][5];
@@ -469,7 +475,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     });
     expect(screen.getByRole("alert")).toHaveTextContent(/may not have been saved/);
     expect(cancelBookUploadMock).not.toHaveBeenCalled(); // it may well be queued: nothing is removed on a timeout
-    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await user.click(await readyAgain());
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/library/book-1"));
     expect(prepareBookUploadMock).toHaveBeenCalledTimes(1);
     expect(uploadToSignedUrlMock).toHaveBeenCalledTimes(1);
@@ -495,6 +501,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
       await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 100);
     });
     const attempt = prepareBookUploadMock.mock.calls[0][5];
+    await readyAgain();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(cancelBookUploadMock).toHaveBeenCalledWith(attempt));
   });
@@ -525,7 +532,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     });
     const old = idsOf()[0];
     await pickAnother(user);
-    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await user.click(await readyAgain());
     await waitFor(() => expect(finalizeBookUploadMock).toHaveBeenCalledTimes(1));
     expect(idsOf()[1]).not.toBe(old);
     expect(cancelBookUploadMock).toHaveBeenCalledWith(old);
@@ -542,7 +549,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     });
     const old = idsOf()[0];
     await pickAnother(user);
-    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await user.click(await readyAgain());
     await waitFor(() => expect(pushMock).toHaveBeenCalled());
     expect(prepareBookUploadMock).toHaveBeenCalledTimes(2);
     expect(idsOf()[1]).not.toBe(old);
@@ -570,7 +577,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     });
     const old = idsOf()[0];
     await change(user);
-    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await user.click(await readyAgain());
     await waitFor(() => expect(finalizeBookUploadMock).toHaveBeenCalledTimes(1));
     expect(idsOf()[1]).not.toBe(old);
     expect(cancelBookUploadMock).toHaveBeenCalledWith(old);
@@ -583,7 +590,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 100);
     });
-    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await user.click(await readyAgain());
     await waitFor(() => expect(finalizeBookUploadMock).toHaveBeenCalledTimes(1));
     expect(idsOf()[1]).toBe(idsOf()[0]);
     expect(cancelBookUploadMock).not.toHaveBeenCalled();
@@ -594,7 +601,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     prepareBookUploadMock.mockResolvedValueOnce({ ok: false, message: "Something went wrong with that upload. Try again." });
     await fillAndSubmit(user);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/went wrong/));
-    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await user.click(await readyAgain());
     await waitFor(() => expect(finalizeBookUploadMock).toHaveBeenCalledTimes(1));
     expect(idsOf()[1]).toBe(idsOf()[0]);
   });
@@ -604,7 +611,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     finalizeBookUploadMock.mockResolvedValueOnce({ ok: false, message: UPLOAD_NOT_FOUND_MESSAGE });
     await fillAndSubmit(user);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/couldn't find your upload/));
-    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await user.click(await readyAgain());
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/library/book-1"));
     expect(uploadToSignedUrlMock).toHaveBeenCalledTimes(2);
     expect(idsOf()[1]).toBe(idsOf()[0]);
@@ -615,7 +622,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     finalizeBookUploadMock.mockResolvedValueOnce({ ok: false, message: "Something went wrong with that upload. Try again." });
     await fillAndSubmit(user);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/went wrong/));
-    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await user.click(await readyAgain());
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/library/book-1"));
     expect(prepareBookUploadMock).toHaveBeenCalledTimes(1);
     expect(uploadToSignedUrlMock).toHaveBeenCalledTimes(1);
@@ -626,7 +633,7 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     finalizeBookUploadMock.mockResolvedValueOnce({ ok: false, message: "That file isn't a valid PDF.", removed: true });
     await fillAndSubmit(user);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("That file isn't a valid PDF."));
-    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await user.click(await readyAgain());
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/library/book-1"));
     // a fresh book and a fresh upload, not a second finish of the removed one
     expect(prepareBookUploadMock).toHaveBeenCalledTimes(2);
@@ -641,7 +648,9 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     finalizeBookUploadMock.mockResolvedValueOnce({ ok: false, message: "That file is empty.", removed: true });
     await fillAndSubmit(user);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("That file is empty."));
+    await readyAgain();
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument()); // it did close: nothing was taken out by a real close
     expect(cancelBookUploadMock).not.toHaveBeenCalled();
   });
 });

@@ -99,12 +99,45 @@ begin
   if exists (select 1 from information_schema.role_table_grants where table_schema = 'public' and grantee = 'authenticated' and privilege_type = 'TRUNCATE') then
     raise exception 'authenticated has TRUNCATE';
   end if;
-  -- every FK to another public table carries user_id first, on both sides
-  for r in select conname, conrelid::regclass as t from pg_constraint c
-           where contype = 'f' and confrelid::regclass::text like 'public.%'
-             and (select attname from pg_attribute where attrelid = conrelid and attnum = conkey[1]) <> 'user_id' loop
-    raise exception 'FK % on % does not start with user_id', r.conname, r.t;
+  -- every FK to another public table carries user_id first, on both sides, so no row can be tied to another person's row. The tables are found by SCHEMA:
+  -- the text of a regclass has no "public." while public is on the search path, so an earlier form of this rule that compared text looked at nothing.
+  -- The only keys excused are the ones named here, each exactly (table, columns, target); the count below fails if the rule stops finding them.
+  n := 0;
+  for r in
+    select k.conname, k.shape,
+           k.shape in (
+             -- a membership is the person's own row, but the group is another person's: that is what a group is. No session writes it (join_group needs the code).
+             'public.group_members(group_id) -> public.study_groups(id)',
+             -- the person's own membership: user_id is in the key, second. With group_books_book_fkey (user_id, book_id) the book is theirs too.
+             'public.group_books(group_id,user_id) -> public.group_members(group_id,user_id)',
+             -- the AI connector's registered clients are the server's: that table belongs to no person and has no user_id
+             'public.mcp_oauth_codes(client_id) -> public.mcp_oauth_clients(client_id)',
+             'public.mcp_oauth_refresh_tokens(client_id) -> public.mcp_oauth_clients(client_id)'
+           ) as excused
+    from (
+      select c.conname,
+             format('%s.%s(%s) -> %s.%s(%s)', fn.nspname, f.relname, own.cols, tn.nspname, t.relname, other.cols) as shape,
+             split_part(own.cols, ',', 1) as own_first, split_part(other.cols, ',', 1) as other_first
+      from pg_constraint c
+      join pg_class f on f.oid = c.conrelid join pg_namespace fn on fn.oid = f.relnamespace
+      join pg_class t on t.oid = c.confrelid join pg_namespace tn on tn.oid = t.relnamespace
+      cross join lateral (select string_agg(a.attname, ',' order by u.ord) as cols from unnest(c.conkey) with ordinality u(num, ord)
+                          join pg_attribute a on a.attrelid = c.conrelid and a.attnum = u.num) own
+      cross join lateral (select string_agg(a.attname, ',' order by u.ord) as cols from unnest(c.confkey) with ordinality u(num, ord)
+                          join pg_attribute a on a.attrelid = c.confrelid and a.attnum = u.num) other
+      where c.contype = 'f' and tn.nspname = 'public'
+    ) k
+    where k.own_first <> 'user_id' or k.other_first <> 'user_id'
+    order by k.shape
+  loop
+    if not r.excused then
+      raise exception 'FK % does not carry user_id first on both sides: %', r.conname, r.shape;
+    end if;
+    n := n + 1;
   end loop;
+  if n <> 4 then
+    raise exception 'the foreign key rule found % of its 4 named exceptions: it is not looking, or a name is out of date', n;
+  end if;
   -- every ON DELETE SET NULL names its column list (so user_id is never nulled)
   for r in select conname, conrelid::regclass as t from pg_constraint
            where contype = 'f' and confdeltype = 'n' and confdelsetcols is null loop
