@@ -123,3 +123,17 @@ export async function setMark(client: TypedClient, userId: string, recallId: str
   if (error) throw error;
   if ((data ?? []).length !== 1) throw new Error("setMark: no such idea in that recall");
 }
+
+/**
+ * Accepting a suggestion marks an idea only while it has no mark: a mark saved meanwhile (another tab) is the person's own and stays.
+ * Returns the mark the idea has afterwards. Throws when that isn't known to be a saved mark.
+ */
+export async function setMarkIfUnmarked(client: TypedClient, userId: string, recallId: string, lessonId: string, mark: Mark): Promise<Mark> {
+  const written = await client.from("book_recall_ideas").update({ mark }).eq("user_id", userId).eq("recall_id", recallId).eq("lesson_id", lessonId).is("mark", null).select("lesson_id");
+  if (written.error) throw written.error;
+  if ((written.data ?? []).length === 1) return mark;
+  const { data, error } = await client.from("book_recall_ideas").select("mark").eq("user_id", userId).eq("recall_id", recallId).eq("lesson_id", lessonId).maybeSingle();
+  if (error) throw error;
+  if (!data || !isMark(data.mark)) throw new Error("setMarkIfUnmarked: not saved");
+  return data.mark;
+}

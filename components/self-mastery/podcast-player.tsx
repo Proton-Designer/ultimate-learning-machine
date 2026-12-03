@@ -5,6 +5,8 @@ import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
 import { useNarration } from "@/components/reader/use-narration";
+import { useLockScreen } from "@/components/shared/use-lock-screen";
+import { WatchCaptions } from "./watch-captions";
 import { removePodcastPart } from "@/app/(app)/library/[bookId]/podcast/actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { watchVoices } from "@/lib/reader/web-speech-backend";
@@ -53,6 +55,9 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
   const [current, setCurrent] = useState(0);
   const [rate, setRate] = useState<number>(1);
   const [ended, setEnded] = useState(false);
+  const [watch, setWatch] = useState(false);
+  /** The word being read, for the picture's caption; null: the start of the current part. */
+  const [word, setWord] = useState<number | null>(null);
   /** The word to go on from after a pause; null: the start of the current part. */
   const resume = useRef<number | null>(null);
 
@@ -63,10 +68,12 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
     voiceFor: (word) => voiceFor(choice, speakerAt(word)),
     onWord: (word) => {
       resume.current = word;
+      setWord(word);
       setCurrent(partAt(starts, word));
     },
     onFinish: () => {
       resume.current = null;
+      setWord(null);
       setCurrent(0);
       setEnded(true);
     },
@@ -83,6 +90,7 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
     setFixedNames(sayNames);
     if (choice.mode === "two") setFixed(choice);
     resume.current = word;
+    setWord(word);
     setCurrent(partAt(starts, word));
     start(word);
   };
@@ -91,10 +99,21 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
     setEnded(false);
     setCurrent(index);
     resume.current = null;
+    setWord(null);
     if (speaking) playFrom(starts[index]!);
   };
 
   const here = Math.min(current, parts.length - 1);
+  const shown = word ?? starts[here] ?? 0;
+  useLockScreen({
+    speaking,
+    title: parts[here]?.title ?? "Podcast",
+    album: parts[here]?.topic ?? "",
+    onPlay: () => playFrom(resume.current ?? starts[here]!),
+    onPause: () => void pause(),
+    onNext: here < parts.length - 1 ? () => go(here + 1) : null,
+    onPrevious: here > 0 ? () => go(here - 1) : null,
+  });
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -119,6 +138,9 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
             <Button type="button" variant="outline" className="min-h-11" disabled={here >= parts.length - 1} onClick={() => go(here + 1)}>
               Next <SkipForward aria-hidden className="size-4" />
             </Button>
+            <Button type="button" variant="outline" className="min-h-11" aria-pressed={watch} onClick={() => setWatch(!watch)}>
+              {watch ? "Hide the picture" : "Watch"}
+            </Button>
             <label className="flex min-h-11 items-center gap-2 text-sm">
               Speed
               <select value={rate} onChange={(e) => setRate(Number(e.target.value))} className="h-11 rounded-md border bg-background px-2">
@@ -130,10 +152,11 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
               </select>
             </label>
           </div>
+          {watch ? <WatchCaptions doc={words} word={shown} title={parts[here]?.title ?? ""} speaker={HOSTS[speakerAt(shown)]} moving={speaking} /> : null}
           <p className="text-xs text-muted-foreground" data-testid="voice-note">
             {choice.mode === "two" ? (sayNames ? TWO_VOICES_NAMED : TWO_VOICES) : voices.length > 0 ? ONE_VOICE : NO_VOICES}
           </p>
-          <p className="text-xs text-muted-foreground">One part follows another. Keep this page open: locking the phone can stop the reading.</p>
+          <p className="text-xs text-muted-foreground">One part follows another. Keep this page open: locking the phone can stop the reading. The lock screen and headphone buttons may also work, depending on your phone.</p>
           <p aria-live="polite" className="text-sm empty:hidden" data-testid="podcast-status">
             {error ? "The browser's voice stopped. Press Play to try again, or read the part below." : ended ? "That was the last part." : null}
           </p>

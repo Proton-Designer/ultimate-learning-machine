@@ -128,9 +128,16 @@ plant long_text_saved "$ACT" '  if (kept.length > MAX_WRITTEN_CHARS) return { st
 plant limit_before_line_ends "$ACT" 'const RAW_MAX = MAX_WRITTEN_CHARS * 4;' 'const RAW_MAX = MAX_WRITTEN_CHARS;'
 plant uncleaned_text_saved "$ACT" 'saveRecall(supabase, book.data, id.data, kept)' 'saveRecall(supabase, book.data, id.data, text.data)'
 plant refusal_rereads_page "$ACT" 'if (status === "saved" || status === "replaced" || status === "kept") revalidatePath' 'revalidatePath'
-plant failed_mark_ok "$ACT" '  } catch {
-    return { ok: false };' '  } catch {
+plant failed_mark_ok "$ACT" 'await setMark(supabase, userId, recall.data, lesson.data, group.data);
+  } catch {
+    return { ok: false };' 'await setMark(supabase, userId, recall.data, lesson.data, group.data);
+  } catch {
     return { ok: true };'
+plant failed_accept_ok "$ACT" 'now = await setMarkIfUnmarked(supabase, userId, recall.data, lesson.data, group.data);
+  } catch {
+    return { ok: false };' 'now = await setMarkIfUnmarked(supabase, userId, recall.data, lesson.data, group.data);
+  } catch {
+    return { ok: true, mark: group.data };'
 plant failed_read_as_none "$PAGE" '    return <RecallFailed bookId={bookId} />;' '    return <RecallView book={{ bookId, bookTitle: "", available: true, ideas: 0, past: [] }} userId={user.id} timezone="UTC" />;'
 plant key_check_breaks_page "$PAGE" '.catch(() => ({ usable: false }))' ''
 plant ai_button_without_key "$PAGE" ')).usable;' ')) !== null;'
@@ -139,6 +146,19 @@ plant page_in_utc "$PAGE" '(await getProfile())?.timezone ?? "UTC"' '"UTC"'
 # ---- the box ----
 plant draft_not_kept "$WRITER" 'setKept(writeDraft(key, text ? next : null));' 'setKept(true);'
 plant draft_shared_by_people "$WRITER" '`ulm.recall-draft.v1:${userId}:${bookId}`' '`ulm.recall-draft.v1:${bookId}`'
+plant new_id_after_failed_save "$WRITER" '      setProblem({ failure: out.failure, message: out.message });
+      return;' '      setProblem({ failure: out.failure, message: out.message });
+      setDraft({ id: crypto.randomUUID(), text: draft.text });
+      return;'
+# ---- accepting a suggestion never writes over a mark saved meanwhile ----
+plant kept_own_unsaid "$COMPARE" '    if (done && done.now !== suggested) setKeptOwn((n) => n + 1);
+' ''
+plant accept_shows_the_suggestion "$COMPARE" '      return r.mark;
+' '      return suggested;
+'
+plant accept_by_plain_write "$ACT" 'now = await setMarkIfUnmarked(supabase, userId, recall.data, lesson.data, group.data);' 'await setMark(supabase, userId, recall.data, lesson.data, group.data); now = group.data;'
+splant db_accept_over_other_mark "$STORE" '.eq("lesson_id", lessonId).is("mark", null)' '.eq("lesson_id", lessonId)'
+splant db_accept_claims_unsaved "$STORE" 'if (!data || !isMark(data.mark)) throw new Error("setMarkIfUnmarked: not saved");' 'if (!data || !isMark(data.mark)) return mark;'
 plant new_id_after_reload "$WRITER" 'setDraft(readDraft(key) ?? { id: crypto.randomUUID(), text: "" });' 'setDraft({ id: crypto.randomUUID(), text: readDraft(key)?.text ?? "" });'
 plant text_dropped_on_failure "$WRITER" '    if (!out.ok) {
       setBusy(false);' '    if (!out.ok) {
@@ -155,17 +175,12 @@ plant paste_cut_by_the_box "$WRITER" '        disabled={draft === null || busy}'
         disabled={draft === null || busy}'
 plant claims_not_saved "$WRITER" '  failed: UNKNOWN_WORDS,' '  failed: "Couldn'\''t save it. Your text is still here; try again.",'
 # ---- comparing ----
-plant mark_shown_before_saved "$COMPARE" '    setProblem(null);
-    const out = await runSave(
-' '    setProblem(null);
-    setMarks((m) => ({ ...m, [lessonId]: mark }));
-    const out = await runSave(
-'
+plant mark_shown_before_saved "$COMPARE" 'if (!(await markIdea(recall.id, lessonId, mark)).ok)' 'setMarks((m) => ({ ...m, [lessonId]: mark })); if (!(await markIdea(recall.id, lessonId, mark)).ok)'
 plant no_taking_off "$COMPARE" 'mark === m ? null : m, `mark' 'm, `mark'
-plant keyboard_lost "$COMPARE" '    refocus.current = focus;
+plant keyboard_lost "$COMPARE" '    refocus.current = focus(now);
 ' ''
 plant accept_all_over_own_marks "$COMPARE" 'marks[i.lessonId] === null && suggestions[i.lessonId]' 'suggestions[i.lessonId]'
-plant accept_all_goes_on "$COMPARE" 'suggestions[i.lessonId]!, null))) break;' 'suggestions[i.lessonId]!, null))) continue;'
+plant accept_all_goes_on "$COMPARE" 'suggestions[i.lessonId]!, false))) break;' 'suggestions[i.lessonId]!, false))) continue;'
 plant accept_all_unguarded "$COMPARE" 'const busy = accepting || saving.has(i.lessonId);' 'const busy = saving.has(i.lessonId);'
 plant ai_marks_by_itself "$COMPARE" '      setSuggestions(r.suggestions);
 ' '      setSuggestions(r.suggestions);
@@ -212,6 +227,7 @@ if [ "$MODE" = stack ]; then
   sqlplant sql_everyone_reads_marks "alter policy book_recall_ideas_own_row on public.book_recall_ideas using (true) with check (true)"
   sqlplant sql_connector_recalls "drop policy book_recalls_no_connector on public.book_recalls"
   sqlplant sql_connector_marks "drop policy book_recall_ideas_no_connector on public.book_recall_ideas"
+  sqlplant sql_app_may_add_idea_rows "alter policy book_recall_ideas_no_connector on public.book_recall_ideas with check (true)"
   sqlplant sql_date_may_change "grant update on public.book_recalls to authenticated"
   sqlplant sql_idea_may_move "grant update on public.book_recall_ideas to authenticated"
   sqlplant sql_signed_out_saves "grant execute on function public.save_recall(uuid, uuid, text) to anon"

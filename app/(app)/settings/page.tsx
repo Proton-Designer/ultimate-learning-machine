@@ -1,4 +1,5 @@
 import { requirePageUser } from "@/lib/supabase/auth";
+import { OfflineSettings } from "@/components/offline/offline-settings";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { ApiKeySettings } from "@/components/settings/api-key-settings";
@@ -74,6 +75,9 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
       )}
       <Section id="notifications-heading" title="Notifications">
         <NotificationSettings initial={notificationState} />
+      </Section>
+      <Section id="offline-heading" title="Use without internet">
+        <OfflineSettings userId={user.id} />
       </Section>
       <Section id="keys-heading" title="AI keys">
         <ApiKeySettings providers={providers} initialStatuses={keyStatuses} storageConfigured={isKeyStorageConfigured()} />

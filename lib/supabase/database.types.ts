@@ -131,6 +131,26 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"book_goals": {
+                  Row: {
+                    "book_id": string,"goal": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "book_id": string,"goal": string,"user_id": string
+                  }
+                  Update: {
+                    "book_id"?: string,"goal"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "book_goals_book_fkey"
+      columns: ["user_id","book_id"]
+isOneToOne: true
+      referencedRelation: "books"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"book_recall_ideas": {
                   Row: {
                     "lesson_id": string,"mark": string | null,"recall_id": string,"user_id": string
@@ -527,6 +547,26 @@ isOneToOne: false
                   Relationships: [
                     {
       foreignKeyName: "podcast_episodes_lesson_fkey"
+      columns: ["user_id","lesson_id"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
+                },"lesson_angles": {
+                  Row: {
+                    "content": Json,"kind": string,"lesson_id": string,"made_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "content": Json,"kind": string,"lesson_id": string,"made_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "content"?: Json,"kind"?: string,"lesson_id"?: string,"made_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lesson_angles_lesson_fkey"
       columns: ["user_id","lesson_id"]
 isOneToOne: false
       referencedRelation: "lessons"

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { getUserEmbeddings, embeddingModelTag } from "@/lib/ai/embeddings";
 import { gatewayChat } from "@/lib/ai/gateway";
+import { COULD_NOT_READ, notSent } from "@/lib/ai/not-sent";
 import { getAiPreference } from "@/lib/ai/preferences";
 import { resolveStoredUserKey } from "@/lib/ai/resolve-key";
 import type { LessonIdea } from "./build-concepts";
@@ -143,6 +144,7 @@ export async function runMatching(client: TypedClient, userId: string, now: () =
     if (!reply.ok) {
       if (reply.monthlyCapBlocked) return stop("limit", reply.message ?? "You've reached your AI budget this month.");
       if (reply.noKey) return { status: "blocked", blocker: "no_key" };
+      if (notSent(reply)) return stop("failed", `${COULD_NOT_READ}, so a request wasn't sent to your AI.`);
       return stop("failed", "Your AI provider didn't answer.");
     }
     const answers = reply.content ? readAnswers(reply.content, batch) : null;

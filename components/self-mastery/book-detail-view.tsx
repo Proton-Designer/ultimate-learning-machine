@@ -7,9 +7,12 @@ import { MemoryStrengthBar } from "./memory-strength-bar";
 import { LessonCard } from "./lesson-card";
 import { loadOwnExamples } from "@/lib/self-mastery/own-context/for-book";
 import { loadLessonStories } from "@/lib/self-mastery/stories/for-book";
+import { loadLessonAngles } from "@/lib/self-mastery/angles/for-book";
 import { OpenOriginalLink } from "./open-original-link";
 import { RetryBookButton } from "./retry-book-button";
 import { getBookDetail } from "@/lib/self-mastery/get-book-detail";
+import { getBookGoal } from "@/lib/self-mastery/goals/get-book-goal";
+import { BookGoal } from "./book-goal";
 import { getActivePromotionsForLessons, getTriesForLessons } from "@/lib/promotions/read";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
 import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
@@ -44,6 +47,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
 
   const own = book.status === "ready" && book.lessons.length > 0 ? await loadOwnExamples(book.lessons.map((l) => l.id)) : null;
   const stories = book.status === "ready" && book.lessons.length > 0 ? await loadLessonStories(book.lessons.map((l) => l.id)) : null;
+  const angles = book.status === "ready" && book.lessons.length > 0 ? await loadLessonAngles(book.lessons.map((l) => l.id)) : null;
   // the person's AI ranking of this book's ideas: core first unless they ask for the list order
   const ranking = book.status === "ready" && book.lessons.length > 0 ? await loadRankingForBook(bookId, lessonIds) : null;
   const byRank = ranking?.byLesson ?? null;
@@ -55,6 +59,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
   const lessons = reordered ? foundationsFirst(usual, (l) => l.id, needs) : usual;
   const titleOf = new Map(book.status === "ready" ? book.lessons.map((l) => [l.id, l.title]) : []);
   const finalTest = book.status === "ready" && book.lessons.length > 0 ? await loadBookTest(bookId) : null;
+  const bookGoal = book.status === "ready" && book.lessons.length > 0 ? await getBookGoal(bookId).catch(() => "failed" as const) : null;
   // lessons that have no scenario question yet; when this cannot be read the offer is simply not shown
   const withoutScenario = book.status === "ready" && book.lessons.length > 0 ? await countLessonsWithoutScenario(bookId).catch(() => 0) : 0;
 
@@ -158,6 +163,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
               <span className="text-xs text-muted-foreground">Two invented hosts talk through this book&apos;s lessons, for walking or driving.</span>
             </span>
           </Link>
+          {bookGoal ? <BookGoal bookId={bookId} goal={bookGoal === "failed" ? "failed" : bookGoal.goal} known={bookGoal === "failed" ? [] : bookGoal.known} /> : null}
           <ScenarioWriter bookId={bookId} missing={withoutScenario} />
           {ranking ? <RankingPanel bookId={bookId} view={ranking.view} listOrder={listOrder} reordered={reordered} /> : null}
           {foundations ? <FoundationsPanel bookId={bookId} view={foundations.view} foundationsOrder={reordered} /> : null}
@@ -174,7 +180,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
           <div className="flex flex-col gap-4">
             {lessons.map((lesson) => (
               <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">
-                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} buildsOn={needs?.get(lesson.id)?.map((id) => ({ id, title: titleOf.get(id) ?? "" })) ?? null} />
+                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} angles={angles?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} buildsOn={needs?.get(lesson.id)?.map((id) => ({ id, title: titleOf.get(id) ?? "" })) ?? null} />
               </div>
             ))}
           </div>

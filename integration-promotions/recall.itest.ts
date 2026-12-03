@@ -218,6 +218,20 @@ describe("marking, and the dates", () => {
     expect((await dbA.from("book_recall_ideas").update({ mark: "perfect" }).eq("recall_id", newer)).error?.code).toBe("23514");
   });
 
+  it("accepting a suggestion marks an unmarked idea, and never writes over a mark saved meanwhile", async () => {
+    const b = book(A, 2);
+    const id = randomUUID();
+    await save(dbA, b.id, id);
+    const mark = (l: number) => psql(`select coalesce(mark, '-') from public.book_recall_ideas where recall_id = '${id}' and lesson_id = '${b.lessons[l]!.id}'`);
+    expect(await store.setMarkIfUnmarked(dbA, A, id, b.lessons[0]!.id, "partly")).toBe("partly");
+    expect(mark(0)).toBe("partly");
+    await store.setMark(dbA, A, id, b.lessons[1]!.id, "missed");
+    expect(await store.setMarkIfUnmarked(dbA, A, id, b.lessons[1]!.id, "remembered")).toBe("missed");
+    expect(mark(1)).toBe("missed");
+    await expect(store.setMarkIfUnmarked(dbB, B, id, b.lessons[0]!.id, "missed")).rejects.toThrow("not saved");
+    expect(mark(0)).toBe("partly");
+  });
+
   it("only a recall's text and an idea's mark can be changed", async () => {
     const b = book(A, 2);
     const id = randomUUID();
@@ -284,6 +298,11 @@ describe("two people", () => {
     expect((await connectorA.rpc("save_recall", { p_id: randomUUID(), p_book_id: b.id, p_written: "by an app" })).error?.code).toBe("42501");
     expect((await connectorA.rpc("save_recall", { p_id: id, p_book_id: b.id, p_written: "by an app" })).error?.code).toBe("42501");
     expect((await connectorA.from("book_recalls").insert({ user_id: A, id: randomUUID(), book_id: b.id, written: "by an app" })).error?.code).toBe("42501");
+    // nor add an idea row: one is taken away first (the person may), so that only the app's own rule stands in the way
+    psqlAs(A, `delete from public.book_recall_ideas where recall_id = '${id}' and lesson_id = '${b.lessons[1]!.id}'`);
+    expect((await connectorA.from("book_recall_ideas").insert({ user_id: A, recall_id: id, lesson_id: b.lessons[1]!.id })).error?.code).toBe("42501");
+    expect(psql(`select count(*) from public.book_recall_ideas where recall_id = '${id}'`)).toBe("1");
+    psqlAs(A, `insert into public.book_recall_ideas (user_id, recall_id, lesson_id) values ('${A}', '${id}', '${b.lessons[1]!.id}')`);
     await connectorA.from("book_recalls").update({ written: "by an app" }).eq("id", id);
     await connectorA.from("book_recall_ideas").update({ mark: "remembered" }).eq("recall_id", id);
     await connectorA.from("book_recalls").delete().eq("id", id);

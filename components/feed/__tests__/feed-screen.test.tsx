@@ -5,11 +5,12 @@ import type { FeedItem } from "@/lib/self-mastery/feed/build-feed";
 const revealCardAnswer = vi.fn();
 const gradeCard = vi.fn();
 const startFeedSession = vi.fn();
+const feedChoices = vi.fn();
 vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({
   revealCardAnswer: (...a: unknown[]) => revealCardAnswer(...a),
   gradeCard: (...a: unknown[]) => gradeCard(...a),
 }));
-vi.mock("@/app/(app)/feed/actions", () => ({ startFeedSession: (...a: unknown[]) => startFeedSession(...a) }));
+vi.mock("@/app/(app)/feed/actions", () => ({ startFeedSession: (...a: unknown[]) => startFeedSession(...a), feedChoices: (...a: unknown[]) => feedChoices(...a) }));
 let signedInBrowser = true;
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { getSession: async () => ({ data: { session: signedInBrowser ? {} : null } }) } }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
@@ -514,5 +515,58 @@ describe("foundations that couldn't be read", () => {
     first.unmount();
     render(<FeedScreen items={items} foundationsFailed />);
     expect(screen.getByTestId("feed-foundations-failed")).toHaveTextContent("ideas may come before their foundations");
+  });
+});
+
+describe("one-tap choices", () => {
+  const RIGHT = "Because forgetting makes the next recall stronger.";
+  beforeEach(() => {
+    feedChoices.mockReset().mockResolvedValue(["Wrong one", RIGHT, "Wrong two"]);
+  });
+  const ask = async () => {
+    render(<FeedScreen items={items} />);
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Give me choices" }));
+    return within(await within(quizCard(0)).findByRole("group", { name: "Choose one answer" }));
+  };
+
+  it("none are asked for until the press, and a tap shows the answer without rating the card", async () => {
+    const group = await ask();
+    expect(feedChoices).toHaveBeenCalledTimes(1);
+    expect(feedChoices).toHaveBeenCalledWith("c1", ["c2"]);
+    expect(revealCardAnswer).not.toHaveBeenCalled();
+    fireEvent.click(group.getByRole("button", { name: RIGHT }));
+    expect(await within(quizCard(0)).findByTestId("feed-tapped")).toHaveTextContent("Right.");
+    expect(gradeCard).not.toHaveBeenCalled();
+    expect(within(quizCard(0)).getByRole("button", { name: /^Got it/ })).toBeEnabled();
+  });
+  it("a wrong tap says so and keeps what was chosen", async () => {
+    const group = await ask();
+    fireEvent.click(group.getByRole("button", { name: "Wrong one" }));
+    expect(await within(quizCard(0)).findByTestId("feed-tapped")).toHaveTextContent("Not this one.You chose: Wrong one");
+  });
+  it("without a tap nothing is said about a choice", async () => {
+    await ask();
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Show answer" }));
+    await within(quizCard(0)).findByTestId("feed-answer");
+    expect(within(quizCard(0)).queryByTestId("feed-tapped")).not.toBeInTheDocument();
+  });
+  it("an answer that fails to load after a tap forgets the tap", async () => {
+    revealCardAnswer.mockRejectedValueOnce(new Error("x"));
+    const group = await ask();
+    fireEvent.click(group.getByRole("button", { name: "Wrong one" }));
+    await waitFor(() => expect(within(quizCard(0)).getByTestId("feed-message")).not.toBeEmptyDOMElement());
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Show answer" }));
+    await within(quizCard(0)).findByTestId("feed-answer");
+    expect(within(quizCard(0)).queryByTestId("feed-tapped")).not.toBeInTheDocument();
+  });
+  it("too few other answers, and a failed load, are said; the answer can still be shown", async () => {
+    feedChoices.mockResolvedValueOnce(null);
+    render(<FeedScreen items={items} />);
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Give me choices" }));
+    expect(await within(quizCard(0)).findByText("No choices can be offered for this question.")).toBeInTheDocument();
+    feedChoices.mockRejectedValueOnce(new Error("x"));
+    fireEvent.click(within(quizCard(1)).getByRole("button", { name: "Give me choices" }));
+    await waitFor(() => expect(within(quizCard(1)).getByTestId("feed-message")).toHaveTextContent(/choices could not be loaded|went wrong|try again/i));
+    expect(within(quizCard(1)).getByRole("button", { name: "Show answer" })).toBeEnabled();
   });
 });
