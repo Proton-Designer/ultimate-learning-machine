@@ -27,6 +27,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 vi.mock("../session/retrieval-session-overlay", () => ({ RetrievalSessionOverlay: () => null }));
 vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing: ({ active }: { active: boolean }) => <span data-testid="auto-refresh" data-active={String(active)} /> }));
 
+const loadMasteredMarks = vi.fn(async (_ids: string[]) => ({ mastered: new Map<string, string>(), timeZone: "UTC" }));
+vi.mock("@/lib/self-mastery/book-test/for-book", () => ({ loadMasteredMarks: (ids: string[]) => loadMasteredMarks(ids) }));
+
 const { SelfMasteryLibrary } = await import("../self-mastery-library");
 
 const book = (over: Partial<LibraryBook>): LibraryBook =>
@@ -61,6 +64,15 @@ describe("SelfMasteryLibrary", () => {
     render(await SelfMasteryLibrary());
     expect(screen.queryByTestId("stories-link")).toBeNull();
     expect(screen.queryByTestId("concept-map-link")).toBeNull();
+  });
+  it("a mastered book carries the mark and its date; another one doesn't; only ready books are asked about", async () => {
+    getDueSummary.mockResolvedValue(summary);
+    getLibrary.mockResolvedValue([book({}), book({ id: "22222222-2222-4222-8222-222222222222", title: "Other" }), book({ id: "33333333-3333-4333-8333-333333333333", status: "processing" })]);
+    loadMasteredMarks.mockResolvedValueOnce({ mastered: new Map([["11111111-1111-4111-8111-111111111111", "2026-12-03T10:00:00Z"]]), timeZone: "UTC" });
+    render(await SelfMasteryLibrary());
+    expect(screen.getAllByTestId("book-mastered-mark")).toHaveLength(1);
+    expect(screen.getByTestId("book-mastered-mark")).toHaveTextContent("Mastered · 3 Dec 2026");
+    expect(loadMasteredMarks).toHaveBeenLastCalledWith(["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"]);
   });
   it("an empty library says so plainly: no grid, no review card, no broken buttons", async () => {
     getLibrary.mockResolvedValue([]);

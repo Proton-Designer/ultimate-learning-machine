@@ -111,6 +111,58 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"book_test_questions": {
+                  Row: {
+                    "answered_at": string | null,"card_id": string,"lesson_id": string,"position": number,"rating": number | null,"test_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "answered_at"?: string | null,"card_id": string,"lesson_id": string,"position": number,"rating"?: number | null,"test_id": string,"user_id": string
+                  }
+                  Update: {
+                    "answered_at"?: string | null,"card_id"?: string,"lesson_id"?: string,"position"?: number,"rating"?: number | null,"test_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "book_test_questions_card_fkey"
+      columns: ["user_id","card_id"]
+isOneToOne: false
+      referencedRelation: "cards"
+      referencedColumns: ["user_id","id"]
+    },{
+      foreignKeyName: "book_test_questions_lesson_fkey"
+      columns: ["user_id","lesson_id"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    },{
+      foreignKeyName: "book_test_questions_test_fkey"
+      columns: ["user_id","test_id"]
+isOneToOne: false
+      referencedRelation: "book_tests"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
+                },"book_tests": {
+                  Row: {
+                    "book_id": string,"finished_at": string | null,"id": string,"passed": boolean | null,"started_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "book_id": string,"finished_at"?: string | null,"id"?: string,"passed"?: boolean | null,"started_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "book_id"?: string,"finished_at"?: string | null,"id"?: string,"passed"?: boolean | null,"started_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "book_tests_book_fkey"
+      columns: ["user_id","book_id"]
+isOneToOne: false
+      referencedRelation: "books"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"books": {
                   Row: {
                     "author": string | null,"cover_hue": number | null,"created_at": string,"deck_completed_at": string | null,"deleted_at": string | null,"error_message": string | null,"file_path": string | null,"file_size_bytes": number | null,"id": string,"ingestion_mode": string,"lesson_count": number,"milestone_80_at": string | null,"page_count": number | null,"progress_pct": number,"reader_doc_version": number | null,"reader_error": string | null,"reader_source": string | null,"reader_source_url": string | null,"reader_status": string,"reader_word_count": number | null,"ready_at": string | null,"stage": Database["public"]['Enums']["ingest_stage"],"status": Database["public"]['Enums']["book_status"],"title": string,"user_id": string
@@ -827,6 +879,14 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
+            "answer_book_test":
+{ Args: { "p_answered_text": string,"p_card_id": string,"p_elapsed_ms": number,"p_next_state": Json,"p_rating": number,"p_test_id": string }; Returns: Json },
+"book_test_ideas":
+{ Args: { "p_book_id": string }; Returns: { "learned": boolean,"lesson_id": string }[] },
+"book_test_overview":
+{ Args: { "p_book_id": string }; Returns: Json },
+"start_book_test":
+{ Args: { "p_book_id": string }; Returns: string },
             "advance_ingestion_cursor":
 { Args: { "p_expected_attempt": number,"p_expected_chunk_index": number,"p_expected_stage": Database["public"]['Enums']["ingest_stage"],"p_job_id": string,"p_next_chunk_index": number,"p_next_stage": Database["public"]['Enums']["ingest_stage"] }; Returns: {
               "book_id": string,

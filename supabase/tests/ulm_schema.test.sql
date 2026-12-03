@@ -322,6 +322,8 @@ end $$;
 commit;
 -- server-side rows for A (as postgres, bypasses RLS)
 insert into public.mcp_oauth_clients (client_id, redirect_uris) values ('c1', array['https://x.invalid/cb']);
+insert into public.book_tests (id, user_id, book_id) values ('ab000000-0000-0000-0000-000000000001', :A, 'a1000000-0000-0000-0000-000000000001');
+insert into public.book_test_questions (user_id, test_id, card_id, lesson_id, position) values (:A, 'ab000000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 1);
 insert into public.ingestion_jobs (book_id, user_id) values ('a1000000-0000-0000-0000-000000000001', :A);
 insert into public.ingestion_job_stage_attempts (job_id, user_id, stage) select id, user_id, 'queued' from public.ingestion_jobs where user_id = :A;
 insert into public.mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at)
@@ -830,6 +832,48 @@ begin
   if (select count(*) from public.key_check_attempts where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a' and attempted_at > now() - interval '10 minutes') <> 1 then raise exception 'expected exactly one new row for A inside the window'; end if;
 end $$;
 -- (f) deleting the account removes the attempts: checked for A in section 9 (every table with a user_id)
+
+\echo == 5h. a book's final test (file 20261203000400): a person of its own (D) starts one, answers once, and the same answer is not counted again
+insert into auth.users (id, aud, role, email) values ('dddddddd-0000-0000-0000-00000000000d', 'authenticated', 'authenticated', 'final-test@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"dddddddd-0000-0000-0000-00000000000d","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-00000000000d', true);
+insert into public.books (id, title, status) values ('d1000000-0000-0000-0000-0000000000f7', 'Book with a final test', 'ready');
+insert into public.book_sections (id, book_id, title) values ('d2000000-0000-0000-0000-0000000000f7', 'd1000000-0000-0000-0000-0000000000f7', 'S');
+insert into public.source_chunks (id, book_id, section_id, text) values ('d3000000-0000-0000-0000-0000000000f7', 'd1000000-0000-0000-0000-0000000000f7', 'd2000000-0000-0000-0000-0000000000f7', 'chunk');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote)
+  select ('d4000000-0000-0000-0000-0000000007f' || g)::uuid, 'd1000000-0000-0000-0000-0000000000f7', 'd2000000-0000-0000-0000-0000000000f7', 'd3000000-0000-0000-0000-0000000000f7', 'F' || g, 'q' from generate_series(1, 3) g;
+insert into public.cards (id, lesson_id, book_id, prompt_type, prompt, answer)
+  select ('d5000000-0000-0000-0000-0000000007f' || g)::uuid, ('d4000000-0000-0000-0000-0000000007f' || g)::uuid, 'd1000000-0000-0000-0000-0000000000f7', 'free_recall', 'Q?', 'A.' from generate_series(1, 3) g;
+insert into public.card_states (card_id) select ('d5000000-0000-0000-0000-0000000007f' || g)::uuid from generate_series(1, 3) g;
+update public.card_states set state = 'review', stability = 5, difficulty = 5, reps = 1, learning_steps = 0, last_rating = 3, last_review_at = now() - interval '2 days', due_at = now() + interval '1 day'
+  where book_id = 'd1000000-0000-0000-0000-0000000000f7';
+do $$
+declare
+  t uuid;
+  c uuid;
+  st jsonb := jsonb_build_object('reps', 2, 'stability', 6, 'difficulty', 5, 'due_at', now() + interval '3 days', 'state', 'review', 'learning_steps', 0);
+begin
+  if (public.book_test_overview('d1000000-0000-0000-0000-0000000000f7')->>'learned')::int <> 3 then raise exception 'final test: 3 learned ideas expected'; end if;
+  t := public.start_book_test('d1000000-0000-0000-0000-0000000000f7');
+  if public.start_book_test('d1000000-0000-0000-0000-0000000000f7') <> t then raise exception 'final test: a second start made another test'; end if;
+  select card_id into c from public.book_test_questions where test_id = t order by position limit 1;
+  if public.answer_book_test(t, c, 3::smallint, 1000, 'mine', st)->>'status' <> 'recorded' then raise exception 'final test: answer not recorded'; end if;
+  if public.answer_book_test(t, c, 1::smallint, 1000, 'mine', st)->>'status' <> 'already' then raise exception 'final test: an answer counted twice'; end if;
+  if (select count(*) from public.reviews where card_id = c) <> 1 then raise exception 'final test: expected exactly one review'; end if;
+  perform ulm_test.expect_err(format($q$update public.book_tests set passed = true, finished_at = now() where id = %L$q$, t), '42501'); -- a person could mark their own book mastered
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"dddddddd-0000-0000-0000-00000000000d","role":"authenticated","ulm_connector":true}', true), set_config('request.jwt.claim.sub', 'dddddddd-0000-0000-0000-00000000000d', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.start_book_test('d1000000-0000-0000-0000-0000000000f7')$q$, '42501'); -- a connector session started a final test
+  if exists (select 1 from public.book_tests) then raise exception 'a connector session reads final tests'; end if;
+end $$;
+commit;
+select public.purge_user_data('dddddddd-0000-0000-0000-00000000000d');
 
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$

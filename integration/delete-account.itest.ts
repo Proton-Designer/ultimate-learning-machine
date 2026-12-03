@@ -110,7 +110,9 @@ insert into public.mcp_oauth_clients (client_id, client_name, redirect_uris) val
 insert into public.mcp_access_tokens (id, user_id, token_hash, token_last4, scopes, client_kind) values ('${tok}', '${userId}', 'hash-token-${userId}', 'abcd', array['read','write'], 'mcp_oauth');
 insert into public.mcp_oauth_refresh_tokens (token_hash, access_token_id, client_id, user_id) values ('hash-refresh-${userId}', '${tok}', '${client}', '${userId}');
 insert into public.mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at) values ('hash-code-${userId}', '${client}', '${userId}', 'https://app.example.com/cb', 'c', 'S256', array['read'], now() + interval '1 hour');
-insert into public.mcp_audit_log (user_id, token_id, tool_name, args, outcome, operation) values ('${userId}', '${tok}', 'read', '{}'::jsonb, 'ok', 'self_mastery.book.read');`);
+insert into public.mcp_audit_log (user_id, token_id, tool_name, args, outcome, operation) values ('${userId}', '${tok}', 'read', '{}'::jsonb, 'ok', 'self_mastery.book.read');
+insert into public.book_tests (id, user_id, book_id) values ('${tok}', '${userId}', '${b1}');
+insert into public.book_test_questions (user_id, test_id, card_id, lesson_id, position) values ('${userId}', '${tok}', '${card}', '${lesson}', 1);`);
   // files: the book's file, plus a file of the half-finished upload that no book row points to
   const orphan = `${userId}/${b2}.pdf`;
   gateway.objects.set(file1, Buffer.from("pdf bytes"));
@@ -213,7 +215,7 @@ describe("deleting an account, against the real database and auth service", () =
     expect(total(aBefore)).toBeGreaterThan(15);
     // the tables A has rows in: the more of them, the more the "all gone" check proves
     const filled = Object.entries(aBefore).filter(([, n]) => n > 0).map(([t]) => t);
-    expect(filled).toEqual(expect.arrayContaining(["books", "lessons", "cards", "card_states", "reviews", "lesson_promotions", "lesson_verdicts", "self_explanations", "user_api_keys", "agent_jobs", "ingestion_jobs", "key_check_attempts", "push_subscriptions", "reader_positions", "study_sessions", "concept_matches", "user_context", "lesson_examples", "lesson_stories"]));
+    expect(filled).toEqual(expect.arrayContaining(["books", "lessons", "cards", "card_states", "reviews", "lesson_promotions", "lesson_verdicts", "self_explanations", "user_api_keys", "agent_jobs", "ingestion_jobs", "key_check_attempts", "push_subscriptions", "reader_positions", "study_sessions", "concept_matches", "user_context", "lesson_examples", "lesson_stories", "book_tests", "book_test_questions"]));
     console.log(`account test: ${filled.length} tables hold rows of the person to be deleted: ${filled.join(", ")}`);
     await signInThisDevice(A);
     expect(jar.store.size).toBeGreaterThan(0);
