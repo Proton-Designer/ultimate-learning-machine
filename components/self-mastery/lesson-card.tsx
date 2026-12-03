@@ -41,7 +41,7 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, own = 
   const reviewedCount = lesson.cards.filter((c) => c.state !== "new").length;
 
   return (
-    <div className="flex flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5">
+    <div className="flex flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere]">
       <h3 className="text-base font-semibold text-foreground">{lesson.title}</h3>
 
       {lesson.mechanism ? (

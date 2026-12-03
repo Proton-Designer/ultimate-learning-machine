@@ -86,7 +86,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border/40 bg-card p-4">
+    <div className="flex flex-col gap-3 rounded-2xl border border-border/40 bg-card p-4 [overflow-wrap:anywhere]">
       <h3 className="text-sm font-medium">Explain it back</h3>
       <p className="text-xs text-muted-foreground">Explain a lesson in your own words — get probing questions and honest gap feedback.</p>
 

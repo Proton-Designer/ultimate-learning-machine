@@ -101,6 +101,18 @@ describe("RetrievalSessionOverlay", () => {
     await waitFor(() => expect(screen.getByText(/Couldn.t load today.s session/)).toBeInTheDocument());
   });
 
+  it("a very long unbroken word in a question or its answer wraps on a phone", async () => {
+    loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Photosynthesisandotherextraordinarilylongunbrokenwords?")]));
+    revealCardAnswerMock.mockResolvedValue("Photosynthesisandotherextraordinarilylongunbrokenanswer");
+    const user = userEvent.setup();
+    render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+    const prompt = await screen.findByText("Photosynthesisandotherextraordinarilylongunbrokenwords?");
+    expect(prompt.closest('[class*="[overflow-wrap:anywhere]"]')).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+    const answer = await screen.findByText("Photosynthesisandotherextraordinarilylongunbrokenanswer");
+    expect(answer.closest('[class*="[overflow-wrap:anywhere]"]')).not.toBeNull();
+  });
+
   it("shows the first card's prompt without ever fetching its answer", async () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "What is the generation effect?")]));
     render(<RetrievalSessionOverlay open onClose={vi.fn()} />);

@@ -110,6 +110,7 @@ describe("SelfMasteryLibrary", () => {
     getDueSummary.mockResolvedValue({ ...summary, dueCount: 0, sessionDueCount: 0 });
     render(await SelfMasteryLibrary());
     expect(screen.getByTestId("book-error")).toHaveTextContent("password-protected");
+    expect(screen.getByTestId("book-error")).toHaveClass("[overflow-wrap:anywhere]"); // a long unbroken word in it wraps on a phone
     expect(screen.getByText("Couldn't process")).toBeInTheDocument();
     expect(screen.queryByTestId("book-meta")).not.toBeInTheDocument();
   });

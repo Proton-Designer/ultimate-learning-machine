@@ -567,7 +567,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
             )}
 
             {(phase === "card" || phase === "revealed") && currentCard && (
-              <div className="flex w-full max-w-xl flex-col gap-4">
+              <div className="flex w-full max-w-xl flex-col gap-4 [overflow-wrap:anywhere]">
                 <p className="text-center text-xs uppercase tracking-[0.2em] text-muted-foreground">
                   {currentCard.reason === "warm_up" ? "Warm-up" : currentCard.reason === "new" ? "New" : "Due"}
                 </p>
