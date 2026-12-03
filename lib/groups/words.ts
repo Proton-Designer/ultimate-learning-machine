@@ -1,0 +1,22 @@
+import type { GroupFailure } from "./store";
+
+export const NAME_MAX = 60;
+export const SHOWN_MAX = 40;
+
+export const ABOUT = "Off until you join a group. A group sees only what you choose to share: copies of a book's title and main ideas, and your points if you turn that on. It never sees your cards, answers or reviews.";
+export const LEAVE = "Leaving removes everything you shared in this group.";
+export const LEAVE_OWNER = "You made this group: leaving ends it for everybody and removes everything shared in it.";
+export const POINTS_AS_OF = "Points are from each person's last visit to this page.";
+export const NO_SUCH_CODE = "No group has that code. Nothing was changed.";
+export const NOT_SET_UP = "The shared library isn't set up on this server yet.";
+export const LOAD_FAILED = "Your groups couldn't be loaded just now. Reload to try again.";
+
+export const FAILURE_WORDS: Record<GroupFailure, string> = {
+  too_many_groups: "You are in 10 groups, which is the most. Leave one first.",
+  too_many_tries: "Too many wrong codes. Try again in an hour.",
+  full: "That group is full (50 people).",
+  too_many_books: "You share 50 books in this group, which is the most. Stop sharing one first.",
+  no_ideas: "That book has no ideas to share.",
+  not_allowed: "That isn't possible any more. Reload to see what changed.",
+  failed: "It couldn't be saved just now. Try again.",
+};
