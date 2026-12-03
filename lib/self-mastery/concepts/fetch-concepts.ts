@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { buildConcepts, type Concept, type LessonIdea } from "./build-concepts";
+import { loadAllRankings, NO_RANKINGS } from "@/lib/self-mastery/ranking/store";
 import { loadVerdicts } from "./matches";
 
 type TypedClient = SupabaseClient<Database>;
@@ -26,6 +27,8 @@ export interface ConceptMap {
   withVector: number;
   /** True when the person has more lessons than one map reads. */
   truncated: boolean;
+  /** The AI rankings couldn't be read: the map is placed by the lesson lists alone. */
+  rankingsFailed?: boolean;
 }
 
 interface LessonRow {
@@ -118,8 +121,12 @@ export async function fetchConceptMap(client: TypedClient, userId: string): Prom
   // a saved answer is always about two books, so with one book there is nothing to read
   const books = new Set(lessons.map((l) => l.bookId)).size;
   const { available, verdicts } = books > 1 ? await loadVerdicts(client, userId) : { available: true, verdicts: undefined };
+  // the AI rankings only change which entries are core: without them the map still stands, and says so
+  const ranks = lessons.length > 0 ? await loadAllRankings(client, userId).catch(() => null) : NO_RANKINGS;
+  const { books: rankedBooks, tiers } = ranks ?? NO_RANKINGS;
   return {
-    concepts: buildConcepts(lessons, verdicts),
+    concepts: buildConcepts(lessons.map((l) => ({ ...l, tier: tiers.get(l.lessonId), rankedBook: rankedBooks.has(l.bookId) })), verdicts),
+    ...(ranks === null ? { rankingsFailed: true } : {}),
     matchingAvailable: available,
     bookCount: books,
     lessonCount: lessons.length,

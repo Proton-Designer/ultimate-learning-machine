@@ -180,7 +180,7 @@ plant same_book_merged "$BUILD" '      if (g.books.has(m.lesson.bookId)) continu
 plant chain_merge "$BUILD" '          all = false;
           break;' '          continue;'
 plant first_match_not_closest "$BUILD" '      if (!best || score > best.score)' '      if (!best)'
-plant core_ignores_books "$BUILD" 'const core = bookCount > 1 || nearTop;' 'const core = nearTop;'
+plant core_ignores_books "$BUILD" 'const core = bookCount > 1 || (tier ? tier === "core" : nearTop);' 'const core = tier ? tier === "core" : nearTop;'
 plant core_share_wide "$BUILD" 'export const CORE_SHARE = 0.2;' 'export const CORE_SHARE = 0.5;'
 plant order_ignores_books "$BUILD" 'b.bookCount - a.bookCount || ' ''
 plant order_ignores_place "$BUILD" ' || a.bestPlace - b.bestPlace' ''

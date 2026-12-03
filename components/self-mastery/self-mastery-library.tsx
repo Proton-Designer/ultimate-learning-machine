@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, Headphones, Network } from "lucide-react";
+import { BookOpen, Headphones, Network, MessageCircleQuestion } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { BookCoverChip } from "./book-cover-chip";
@@ -101,6 +101,16 @@ export async function SelfMasteryLibrary() {
       ) : null}
 
       {books.length > 0 ? <SemanticSearchPanel /> : null}
+
+      {books.some((b) => b.status === "ready") ? (
+        <Link href="/library/ask" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="ask-link">
+          <MessageCircleQuestion className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-sm font-medium text-foreground">Ask your library</span>
+            <span className="text-xs text-muted-foreground">Your AI answers from your books and names the passage.</span>
+          </span>
+        </Link>
+      ) : null}
 
       {books.length > 0 ? <WeeklyRecapCard recap={recap} /> : null}
 

@@ -1,5 +1,7 @@
 import type { createClient } from "@/lib/supabase/server";
 import { fetchQueueEntries, hydrateQueueCards } from "@/lib/self-mastery/session/build-session";
+import { coreFirst, type Tier } from "@/lib/self-mastery/ranking/rules";
+import { NO_RANKINGS, type AllRankings } from "@/lib/self-mastery/ranking/store";
 
 type TypedClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -26,6 +28,8 @@ export type FeedItem = FeedLesson | FeedQuiz;
 /** At most this many lessons and quiz cards are loaded: the feed is for a few minutes of dead time, not the whole library. */
 export const FEED_MAX_LESSONS = 24;
 export const FEED_MAX_QUIZZES = 8;
+/** At most this many core ideas are asked for by name (they travel in the address of the request). */
+export const CORE_ASKED = 100;
 /** Every Nth card is a quiz (the 4th, 8th, ...) while both kinds are left. */
 export const QUIZ_EVERY = 4;
 
@@ -59,23 +63,37 @@ interface LessonRow {
  * with no card stays "archived") is not shown by the book's page either. The database's row rules already limit every row to the
  * signed-in person; `user_id` is asked for as well so a mistake in a row rule could never show someone else's lesson here.
  */
-export async function fetchFeedLessons(client: TypedClient, userId: string): Promise<FeedLesson[]> {
-  const { data, error } = await client
-    .from("lessons")
-    .select("id, title, mechanism, action_template, books!inner(title, deleted_at, status)")
-    .eq("user_id", userId)
-    .eq("status", "active")
-    .not("rank", "is", null)
-    .is("books.deleted_at", null)
-    .eq("books.status", "ready")
-    .order("rank", { ascending: true })
-    .limit(FEED_MAX_LESSONS);
-  if (error) throw error;
-  return ((data ?? []) as unknown as LessonRow[]).map((row) => {
+export async function fetchFeedLessons(client: TypedClient, userId: string, rankings: AllRankings = NO_RANKINGS): Promise<FeedLesson[]> {
+  const select = () =>
+    client
+      .from("lessons")
+      .select("id, title, mechanism, action_template, books!inner(title, deleted_at, status)")
+      .eq("user_id", userId)
+      .eq("status", "active")
+      .not("rank", "is", null)
+      .is("books.deleted_at", null)
+      .eq("books.status", "ready");
+  const read = async (query: ReturnType<typeof select>) => {
+    const { data, error } = await query.order("rank", { ascending: true }).limit(FEED_MAX_LESSONS);
+    if (error) throw error;
+    return (data ?? []) as unknown as LessonRow[];
+  };
+  // core ideas first (card F16): they are asked for by name, so one far down its book's list is not left out
+  const core = [...rankings.tiers].filter(([, tier]) => tier === "core").map(([id]) => id).slice(0, CORE_ASKED);
+  const rows = core.length > 0 ? await read(select().in("id", core)) : [];
+  if (rows.length < FEED_MAX_LESSONS) {
+    const have = new Set(rows.map((r) => r.id));
+    rows.push(...(await read(select())).filter((r) => !have.has(r.id)));
+  }
+  const ordered = rankings.tiers.size > 0 ? coreFirst(rows, (r) => feedPlace(rankings.tiers.get(r.id))) : rows;
+  return ordered.slice(0, FEED_MAX_LESSONS).map((row) => {
     const book = Array.isArray(row.books) ? row.books[0] : row.books;
     return { kind: "lesson", id: row.id, title: row.title, why: row.mechanism, action: row.action_template, bookTitle: book?.title ?? "" };
   });
 }
+
+/** In the feed a lesson with no group goes with the useful ones: after core, before nice to know. */
+const feedPlace = (tier: Tier | undefined): Tier => tier ?? "useful";
 
 /**
  * Cards that are due now (never new ones): the same queue the Review screen uses (get_session_queue), which already leaves out hidden books and paused cards.
@@ -89,7 +107,7 @@ export async function fetchFeedQuizzes(client: TypedClient): Promise<FeedQuiz[]>
   return cards.map((c) => ({ kind: "quiz", cardId: c.id, lessonId: c.lessonId, prompt: c.prompt }));
 }
 
-export async function buildFeed(client: TypedClient, userId: string): Promise<FeedItem[]> {
-  const [lessons, quizzes] = await Promise.all([fetchFeedLessons(client, userId), fetchFeedQuizzes(client)]);
+export async function buildFeed(client: TypedClient, userId: string, rankings: AllRankings = NO_RANKINGS): Promise<FeedItem[]> {
+  const [lessons, quizzes] = await Promise.all([fetchFeedLessons(client, userId, rankings), fetchFeedQuizzes(client)]);
   return interleaveFeed(lessons, quizzes);
 }

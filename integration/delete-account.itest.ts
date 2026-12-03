@@ -116,6 +116,8 @@ insert into public.book_tests (id, user_id, book_id) values ('${tok}', '${userId
 insert into public.book_test_questions (user_id, test_id, card_id, lesson_id, position) values ('${userId}', '${tok}', '${card}', '${lesson}', 1);
 insert into public.book_recalls (user_id, id, book_id, written) values ('${userId}', '${tok}', '${b1}', 'from memory');
 insert into public.book_recall_ideas (user_id, recall_id, lesson_id, mark) values ('${userId}', '${tok}', '${lesson}', 'partly');
+insert into public.book_rankings (user_id, book_id, ranked_at, ideas) values ('${userId}', '${b1}', now(), 1);
+insert into public.lesson_importance (user_id, book_id, lesson_id, tier, reason) values ('${userId}', '${b1}', '${lesson}', 'core', 'the rest hangs on it');
 insert into public.book_goals (user_id, book_id, goal) values ('${userId}', '${b1}', 'Charisma');`);
   // files: the book's file, plus a file of the half-finished upload that no book row points to
   const orphan = `${userId}/${b2}.pdf`;
@@ -219,7 +221,7 @@ describe("deleting an account, against the real database and auth service", () =
     expect(total(aBefore)).toBeGreaterThan(15);
     // the tables A has rows in: the more of them, the more the "all gone" check proves
     const filled = Object.entries(aBefore).filter(([, n]) => n > 0).map(([t]) => t);
-    expect(filled).toEqual(expect.arrayContaining(["books", "lessons", "cards", "card_states", "reviews", "lesson_promotions", "lesson_verdicts", "self_explanations", "user_api_keys", "agent_jobs", "ingestion_jobs", "key_check_attempts", "push_subscriptions", "reader_positions", "study_sessions", "concept_matches", "user_context", "lesson_examples", "lesson_stories", "book_goals", "book_tests", "book_test_questions", "podcast_episodes", "book_recalls", "book_recall_ideas"]));
+    expect(filled).toEqual(expect.arrayContaining(["books", "lessons", "cards", "card_states", "reviews", "lesson_promotions", "lesson_verdicts", "self_explanations", "user_api_keys", "agent_jobs", "ingestion_jobs", "key_check_attempts", "push_subscriptions", "reader_positions", "study_sessions", "concept_matches", "user_context", "lesson_examples", "lesson_stories", "book_goals", "book_tests", "book_test_questions", "podcast_episodes", "book_recalls", "book_recall_ideas", "book_rankings", "lesson_importance"]));
     console.log(`account test: ${filled.length} tables hold rows of the person to be deleted: ${filled.join(", ")}`);
     await signInThisDevice(A);
     expect(jar.store.size).toBeGreaterThan(0);
