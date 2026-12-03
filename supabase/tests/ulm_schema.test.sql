@@ -1036,6 +1036,126 @@ end $$;
 commit;
 select public.purge_user_data('ffffffff-0000-0000-0000-00000000000f');
 
+\echo == 5l. foundations and comparisons (file 20261203001000): a person of their own (G) claims, saves each answer in one step, and ties nothing to what is not theirs
+insert into auth.users (id, aud, role, email) values ('9a000000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'foundations@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9a000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '9a000000-0000-0000-0000-00000000000a', true);
+insert into public.books (id, title, status) values ('9a100000-0000-0000-0000-0000000000a1', 'First book', 'ready'), ('9a100000-0000-0000-0000-0000000000b1', 'Second book', 'ready');
+insert into public.book_sections (id, book_id, title) values ('9a200000-0000-0000-0000-0000000000a1', '9a100000-0000-0000-0000-0000000000a1', 'S'), ('9a200000-0000-0000-0000-0000000000b1', '9a100000-0000-0000-0000-0000000000b1', 'S');
+insert into public.source_chunks (id, book_id, section_id, text) values ('9a300000-0000-0000-0000-0000000000a1', '9a100000-0000-0000-0000-0000000000a1', '9a200000-0000-0000-0000-0000000000a1', 'chunk'), ('9a300000-0000-0000-0000-0000000000b1', '9a100000-0000-0000-0000-0000000000b1', '9a200000-0000-0000-0000-0000000000b1', 'chunk');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote)
+  select ('9a400000-0000-0000-0000-0000000000a' || g)::uuid, '9a100000-0000-0000-0000-0000000000a1', '9a200000-0000-0000-0000-0000000000a1', '9a300000-0000-0000-0000-0000000000a1', 'M' || g, 'q' from generate_series(1, 3) g;
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('9a400000-0000-0000-0000-0000000000b1', '9a100000-0000-0000-0000-0000000000b1', '9a200000-0000-0000-0000-0000000000b1', '9a300000-0000-0000-0000-0000000000b1', 'Elsewhere', 'q');
+do $$
+declare
+  b uuid := '9a100000-0000-0000-0000-0000000000a1';
+  l1 uuid := '9a400000-0000-0000-0000-0000000000a1';
+  l2 uuid := '9a400000-0000-0000-0000-0000000000a2';
+  l3 uuid := '9a400000-0000-0000-0000-0000000000a3';
+  lb uuid := '9a400000-0000-0000-0000-0000000000b1';
+  c1 uuid := '9a600000-0000-0000-0000-0000000000c1';
+  c2 uuid := '9a600000-0000-0000-0000-0000000000c2';
+  sent uuid[];
+  links jsonb;
+  pair jsonb;
+begin
+  sent := array[l1, l2, l3];
+  links := jsonb_build_array(jsonb_build_object('lesson_id', l2, 'needs_id', l1), jsonb_build_object('lesson_id', l3, 'needs_id', l2));
+  if public.claim_prerequisites(b, c1) <> 'claimed' then raise exception 'foundations: the first claim was not given'; end if;
+  if public.claim_prerequisites(b, c2) <> 'busy' then raise exception 'foundations: a second claim was given'; end if;
+  if public.save_prerequisites(b, c2, sent, links, 0) <> 'lost' then raise exception 'foundations: saved without the claim'; end if;
+  perform public.release_prerequisites(b, c2);
+  if (select claim from public.book_prerequisites where book_id = b) is distinct from c1 then raise exception 'foundations: another claim was released'; end if;
+  if public.save_prerequisites(b, c1, array[l1, l2, lb], '[]'::jsonb, 0) <> 'changed' then raise exception 'foundations: an idea of another book was taken'; end if;
+  perform ulm_test.expect_err(format($q$select public.save_prerequisites(%L, %L, %L::uuid[], %L::jsonb, 0)$q$, b, c1, sent, jsonb_build_array(jsonb_build_object('lesson_id', l1, 'needs_id', lb))), '%outside the ideas sent%');
+  perform ulm_test.expect_err(format($q$select public.save_prerequisites(%L, %L, '{}'::uuid[], '[]'::jsonb, 0)$q$, b, c1), '%nothing to save%');
+  perform ulm_test.expect_err(format($q$select public.save_prerequisites(%L, %L, %L::uuid[], %L::jsonb, 0)$q$, b, c1, sent, jsonb_build_array(jsonb_build_object('lesson_id', l1, 'needs_id', l1))), '23514'); -- an idea built on itself
+  perform ulm_test.expect_err(format($q$select public.save_prerequisites(%L, %L, %L::uuid[], %L::jsonb, -1)$q$, b, c1, sent, links), '23514'); -- fewer than no links left out
+  if exists (select 1 from public.lesson_prerequisites) then raise exception 'foundations: a refused save left rows'; end if;
+  if public.save_prerequisites(b, c1, sent, links, 1) <> 'saved' then raise exception 'foundations: not saved'; end if;
+  if (select count(*) from public.lesson_prerequisites) <> 2 or (select count(*) from public.book_prerequisites where claim is null and found_at is not null and dropped = 1 and cardinality(lesson_ids) = 3) <> 1 then raise exception 'foundations: expected two links and no claim left'; end if;
+  -- looking again replaces every link
+  if public.claim_prerequisites(b, c2) <> 'claimed' or public.save_prerequisites(b, c2, sent, jsonb_build_array(jsonb_build_object('lesson_id', l2, 'needs_id', l1)), 0) <> 'saved' then raise exception 'foundations: could not look again'; end if;
+  if (select count(*) from public.lesson_prerequisites) <> 1 then raise exception 'foundations: the earlier links were not replaced'; end if;
+  -- an abandoned claim runs out; dropping the new one keeps the answer
+  if public.claim_prerequisites(b, c1) <> 'claimed' then raise exception 'foundations: no claim after a save'; end if;
+  update public.book_prerequisites set claimed_at = now() - interval '3 minutes' where book_id = b;
+  if public.claim_prerequisites(b, c2) <> 'claimed' then raise exception 'foundations: an abandoned claim still held the book'; end if;
+  perform public.release_prerequisites(b, c2);
+  if (select claim from public.book_prerequisites where book_id = b) is not null or (select count(*) from public.lesson_prerequisites) <> 1 then raise exception 'foundations: releasing did not just drop the claim'; end if;
+  perform ulm_test.expect_err(format($q$update public.book_prerequisites set book_id = %L$q$, '9a100000-0000-0000-0000-0000000000b1'), '42501'); -- an answer could be moved to another book
+  perform ulm_test.expect_err(format($q$update public.lesson_prerequisites set needs_id = %L$q$, l3), '42501'); -- a link could be rewritten
+
+  pair := jsonb_build_array(jsonb_build_object('lesson_id', l1, 'reason', 'one'), jsonb_build_object('lesson_id', lb, 'reason', 'two'));
+  if public.claim_comparison(l1, c1) <> 'claimed' then raise exception 'comparison: the first claim was not given'; end if;
+  if public.claim_comparison(l1, c2) <> 'busy' then raise exception 'comparison: a second claim was given'; end if;
+  if public.save_comparison(l1, c2, 'agree', pair) <> 'lost' then raise exception 'comparison: saved without the claim'; end if;
+  perform public.release_comparison(l1, c2);
+  if (select claim from public.concept_comparisons where anchor_id = l1) is distinct from c1 then raise exception 'comparison: another claim was released'; end if;
+  if public.save_comparison(l1, c1, 'agree', jsonb_build_array(jsonb_build_object('lesson_id', l1, 'reason', 'r'), jsonb_build_object('lesson_id', l2, 'reason', 'r'))) <> 'changed' then raise exception 'comparison: one book alone was compared'; end if;
+  if public.save_comparison(l1, c1, 'agree', jsonb_build_array(jsonb_build_object('lesson_id', l2, 'reason', 'r'), jsonb_build_object('lesson_id', lb, 'reason', 'r'))) <> 'changed' then raise exception 'comparison: filed under an idea that was not compared'; end if;
+  if public.save_comparison(l1, c1, 'agree', '[]'::jsonb) <> 'changed' then raise exception 'comparison: saved with nothing compared'; end if;
+  perform ulm_test.expect_err(format($q$select public.save_comparison(%L, %L, null, %L::jsonb)$q$, l1, c1, pair), '%nothing to save%');
+  perform ulm_test.expect_err(format($q$select public.save_comparison(%L, %L, 'maybe', %L::jsonb)$q$, l1, c1, pair), '23514'); -- any verdict was accepted
+  perform ulm_test.expect_err(format($q$select public.save_comparison(%L, %L, 'agree', %L::jsonb)$q$, l1, c1, jsonb_set(pair, '{1,reason}', '"   "')), '23514'); -- a blank reason
+  perform ulm_test.expect_err(format($q$select public.save_comparison(%L, %L, 'agree', %L::jsonb)$q$, l1, c1, jsonb_set(pair, '{1,reason}', to_jsonb(repeat('x', 301)))), '23514'); -- an endless reason
+  if exists (select 1 from public.comparison_reasons) then raise exception 'comparison: a refused save left rows'; end if;
+  if public.save_comparison(l1, c1, 'partly', pair) <> 'saved' then raise exception 'comparison: not saved'; end if;
+  if (select count(*) from public.comparison_reasons) <> 2 or (select count(*) from public.concept_comparisons where stance = 'partly' and claim is null and compared_at is not null) <> 1 then raise exception 'comparison: expected two reasons and no claim left'; end if;
+  if public.claim_comparison(l1, c2) <> 'claimed' or public.save_comparison(l1, c2, 'clash', pair) <> 'saved' then raise exception 'comparison: could not ask again'; end if;
+  if (select count(*) from public.comparison_reasons) <> 2 or (select stance from public.concept_comparisons where anchor_id = l1) <> 'clash' then raise exception 'comparison: the earlier answer was not replaced'; end if;
+  if public.claim_comparison(l1, c1) <> 'claimed' then raise exception 'comparison: no claim after a save'; end if;
+  update public.concept_comparisons set claimed_at = now() - interval '3 minutes' where anchor_id = l1;
+  if public.claim_comparison(l1, c2) <> 'claimed' then raise exception 'comparison: an abandoned claim still held the idea'; end if;
+  perform public.release_comparison(l1, c2);
+  if (select claim from public.concept_comparisons where anchor_id = l1) is not null then raise exception 'comparison: releasing did not drop the claim'; end if;
+  perform ulm_test.expect_err(format($q$update public.concept_comparisons set anchor_id = %L$q$, lb), '42501'); -- an answer could be moved to another idea
+  perform ulm_test.expect_err($q$update public.comparison_reasons set reason = 'mine'$q$, '42501'); -- a reason could be rewritten
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9a000000-0000-0000-0000-00000000000a","role":"authenticated","ulm_connector":true}', true), set_config('request.jwt.claim.sub', '9a000000-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.claim_prerequisites('9a100000-0000-0000-0000-0000000000b1', '9a600000-0000-0000-0000-0000000000c3')$q$, '42501'); -- a connector session claimed a book
+  perform ulm_test.expect_err($q$select public.claim_comparison('9a400000-0000-0000-0000-0000000000b1', '9a600000-0000-0000-0000-0000000000c3')$q$, '42501'); -- a connector session claimed a comparison
+  if exists (select 1 from public.book_prerequisites) or exists (select 1 from public.lesson_prerequisites) then raise exception 'a connector session reads what builds on what'; end if;
+  if exists (select 1 from public.concept_comparisons) or exists (select 1 from public.comparison_reasons) then raise exception 'a connector session reads comparisons'; end if;
+end $$;
+commit;
+-- even a privileged writer cannot tie one person's rows to another's book or idea
+do $$
+begin
+  perform ulm_test.expect_err($q$insert into public.book_prerequisites (user_id, book_id) values ('9a000000-0000-0000-0000-00000000000a', 'a1000000-0000-0000-0000-000000000001')$q$, '23503');
+  perform ulm_test.expect_err($q$insert into public.lesson_prerequisites (user_id, book_id, lesson_id, needs_id) values ('9a000000-0000-0000-0000-00000000000a', '9a100000-0000-0000-0000-0000000000a1', '9a400000-0000-0000-0000-0000000000a1', 'a4000000-0000-0000-0000-000000000001')$q$, '23503');
+  perform ulm_test.expect_err($q$insert into public.concept_comparisons (user_id, anchor_id) values ('9a000000-0000-0000-0000-00000000000a', 'a4000000-0000-0000-0000-000000000001')$q$, '23503');
+  perform ulm_test.expect_err($q$insert into public.comparison_reasons (user_id, anchor_id, lesson_id, reason) values ('9a000000-0000-0000-0000-00000000000a', '9a400000-0000-0000-0000-0000000000a1', 'a4000000-0000-0000-0000-000000000001', 'r')$q$, '23503');
+end $$;
+-- a link goes with the idea at either end
+delete from public.lessons where id = '9a400000-0000-0000-0000-0000000000a2';
+do $$ begin if exists (select 1 from public.lesson_prerequisites where user_id = '9a000000-0000-0000-0000-00000000000a') then raise exception 'foundations: a link outlived one of its ideas'; end if; end $$;
+-- a book in the bin: the functions hold that rule themselves, shown where no row rule applies (the row rule on books already hides a binned book from its owner)
+update public.books set deleted_at = now() where id = '9a100000-0000-0000-0000-0000000000b1';
+begin;
+select set_config('request.jwt.claims', '{"sub":"9a000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '9a000000-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.claim_prerequisites('9a100000-0000-0000-0000-0000000000b1', '9a600000-0000-0000-0000-0000000000c4')$q$, '%book not available%');
+  perform ulm_test.expect_err($q$select public.save_prerequisites('9a100000-0000-0000-0000-0000000000b1', '9a600000-0000-0000-0000-0000000000c4', array['9a400000-0000-0000-0000-0000000000b1']::uuid[], '[]'::jsonb, 0)$q$, '%book not available%');
+  perform ulm_test.expect_err($q$select public.claim_comparison('9a400000-0000-0000-0000-0000000000b1', '9a600000-0000-0000-0000-0000000000c4')$q$, '%idea not available%');
+  if public.claim_comparison('9a400000-0000-0000-0000-0000000000a1', '9a600000-0000-0000-0000-0000000000c5') <> 'claimed' then raise exception 'comparison: no claim'; end if;
+  if public.save_comparison('9a400000-0000-0000-0000-0000000000a1', '9a600000-0000-0000-0000-0000000000c5', 'agree', jsonb_build_array(jsonb_build_object('lesson_id', '9a400000-0000-0000-0000-0000000000a1', 'reason', 'r'), jsonb_build_object('lesson_id', '9a400000-0000-0000-0000-0000000000b1', 'reason', 'r'))) <> 'changed' then raise exception 'comparison: a binned book was compared'; end if;
+  perform public.release_comparison('9a400000-0000-0000-0000-0000000000a1', '9a600000-0000-0000-0000-0000000000c5');
+end $$;
+commit;
+-- a reason goes with its idea
+delete from public.lessons where id = '9a400000-0000-0000-0000-0000000000b1';
+do $$ begin if (select count(*) from public.comparison_reasons where user_id = '9a000000-0000-0000-0000-00000000000a') <> 1 then raise exception 'comparison: a reason outlived its idea'; end if; end $$;
+select public.purge_user_data('9a000000-0000-0000-0000-00000000000a');
+do $$ begin if exists (select 1 from public.book_prerequisites where user_id = '9a000000-0000-0000-0000-00000000000a') or exists (select 1 from public.lesson_prerequisites where user_id = '9a000000-0000-0000-0000-00000000000a') or exists (select 1 from public.concept_comparisons where user_id = '9a000000-0000-0000-0000-00000000000a') or exists (select 1 from public.comparison_reasons where user_id = '9a000000-0000-0000-0000-00000000000a') then raise exception 'foundations: rows left after the account was purged'; end if; end $$;
+
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$
 declare r record; n bigint;
