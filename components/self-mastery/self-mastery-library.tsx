@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen } from "lucide-react";
+import { BookOpen, Network } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { BookCoverChip } from "./book-cover-chip";
@@ -76,6 +76,16 @@ export async function SelfMasteryLibrary() {
       <SessionEntryCard dueSummary={dueSummary} />
 
       <CheckInList promotions={checkIns} />
+
+      {books.some((b) => b.status === "ready") ? (
+        <Link href="/library/concepts" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="concept-map-link">
+          <Network className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-sm font-medium text-foreground">Concept map</span>
+            <span className="text-xs text-muted-foreground">Every idea from your books in one list.</span>
+          </span>
+        </Link>
+      ) : null}
 
       {books.length > 0 ? <SemanticSearchPanel /> : null}
 

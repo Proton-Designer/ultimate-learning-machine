@@ -1,0 +1,118 @@
+import Link from "next/link";
+import { ArrowLeft, Network } from "lucide-react";
+import { PageContainer } from "@/components/shell/page-container";
+import { PageHeader } from "@/components/shell/page-header";
+import type { Concept, ConceptSource } from "@/lib/self-mastery/concepts/build-concepts";
+import type { ConceptMap } from "@/lib/self-mastery/concepts/fetch-concepts";
+
+/** Plain words about how far the grouping can be trusted, from what the map was built with. Null when there is nothing to group. */
+export function groupingNote(map: Pick<ConceptMap, "bookCount" | "lessonCount" | "withVector">): string | null {
+  if (map.lessonCount === 0) return null;
+  if (map.bookCount < 2) return "With only one book there is nothing to merge yet. When another book shares an idea, it appears here once.";
+  if (map.withVector === 0) return "Books are grouped only when they word an idea alike, so the same idea in different words can still appear twice.";
+  return "Books are grouped when they word an idea alike or very nearly mean the same, so some repeats can remain.";
+}
+
+const lessonHref = (s: ConceptSource) => `/library/${s.bookId}#lesson-${s.lessonId}`;
+
+function Source({ source, name }: { source: ConceptSource; name: string }) {
+  return (
+    <li className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
+      <p className="break-words text-xs font-medium text-muted-foreground">{source.bookTitle}</p>
+      <Link href={lessonHref(source)} className="inline-flex min-h-11 items-center break-words text-sm font-medium text-foreground underline underline-offset-4">
+        {source.title}
+        <span className="sr-only">{`, lesson in ${source.bookTitle}`}</span>
+      </Link>
+      {/* each book's own sentence stays visible, so grouping never hides what one of them says */}
+      {source.claim && source.title !== name ? <p className="break-words text-sm text-muted-foreground">{source.claim}</p> : null}
+      <details className="text-sm">
+        <summary className="flex min-h-11 cursor-pointer items-center text-muted-foreground">
+          Quote{source.page ? `, page ${source.page}` : ""}
+          <span className="sr-only">{` from ${source.bookTitle}`}</span>
+        </summary>
+        <blockquote className="break-words pb-1 italic text-foreground">“{source.quote}”</blockquote>
+      </details>
+    </li>
+  );
+}
+
+function Entry({ concept }: { concept: Concept }) {
+  return (
+    <li className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border/60 bg-card p-4 sm:p-5" data-testid="concept">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h3 className="break-words text-base font-semibold text-foreground">{concept.name}</h3>
+        {concept.sentence ? <p className="break-words text-sm text-foreground">{concept.sentence}</p> : null}
+        <p className="break-words text-xs text-muted-foreground" data-testid="concept-why">
+          {concept.why}
+          {concept.joinedBy === "words" ? " Grouped because the wording is close." : concept.joinedBy === "meaning" ? " Grouped because the meaning is close." : ""}
+        </p>
+      </div>
+      <ul className="flex min-w-0 flex-col gap-3" aria-label={`Where “${concept.name}” comes from`}>
+        {concept.sources.map((s) => (
+          <Source key={s.lessonId} source={s} name={concept.name} />
+        ))}
+      </ul>
+    </li>
+  );
+}
+
+function Group({ title, concepts }: { title: string; concepts: Concept[] }) {
+  if (concepts.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-3" aria-label={title}>
+      <h2 className="text-lg font-semibold">
+        {title} <span className="text-sm font-normal text-muted-foreground">({concepts.length})</span>
+      </h2>
+      <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        {concepts.map((c) => (
+          <Entry key={c.id} concept={c} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function ConceptMapView({ map }: { map: ConceptMap }) {
+  const note = groupingNote(map);
+  const merged = map.concepts.filter((c) => c.bookCount > 1).length;
+  return (
+    <PageContainer>
+      <Link href="/library" className="inline-flex min-h-11 items-center gap-1 self-start text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" aria-hidden /> Library
+      </Link>
+      <PageHeader
+        title="Concept map"
+        description={
+          map.lessonCount === 0
+            ? "Every idea from your books in one list."
+            : `${map.concepts.length} ${map.concepts.length === 1 ? "idea" : "ideas"} from ${map.bookCount} ${map.bookCount === 1 ? "book" : "books"}${merged > 0 ? `, ${merged} shared between books` : ""}.`
+        }
+      />
+      {note ? (
+        <p className="text-sm text-muted-foreground" data-testid="concept-note">
+          {note}
+        </p>
+      ) : null}
+      {map.truncated ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Your library is very large: this map shows the first {map.lessonCount} lessons.
+        </p>
+      ) : null}
+      {map.lessonCount === 0 ? (
+        <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="concepts-empty">
+          <Network className="size-8 text-muted-foreground/50" strokeWidth={1.5} aria-hidden />
+          <p className="text-base font-medium">No ideas yet</p>
+          <p className="max-w-sm text-sm text-muted-foreground">When a book has finished processing, its lessons appear here.</p>
+          <Link href="/library" className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">
+            Go to your library
+          </Link>
+        </div>
+      ) : (
+        <>
+          <Group title="Core ideas" concepts={map.concepts.filter((c) => c.core)} />
+          <Group title="Also worth knowing" concepts={map.concepts.filter((c) => !c.core)} />
+        </>
+      )}
+    </PageContainer>
+  );
+}
