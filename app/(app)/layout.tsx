@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getAuthedUser, getProfile } from "@/lib/supabase/auth";
 import { LOGIN_PATH } from "@/lib/auth/route-access";
 import { AppNav } from "@/components/shell/app-nav";
+import { OfflineGuard } from "@/components/offline/offline-guard";
 import { SignOutForm } from "@/components/shell/sign-out-form";
 
 /** Every page under (app) is private. The proxy already turned signed-out visitors away; this checks again. */
@@ -13,6 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen pb-16 sm:pb-0">
+      <OfflineGuard userId={user.id} />
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm"

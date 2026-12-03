@@ -141,7 +141,7 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
             </label>
           </div>
           {watch ? <WatchCaptions doc={words} word={word} title={stories[here]?.title ?? ""} moving={speaking} /> : null}
-          <p className="text-xs text-muted-foreground">One story follows another. Keep this page open; some phones stop reading when the screen locks. Where your phone offers it, the lock screen and headphone buttons work too.</p>
+          <p className="text-xs text-muted-foreground">One story follows another. Keep this page open; some phones stop reading when the screen locks. The lock screen and headphone buttons may also work, depending on your phone.</p>
           <p aria-live="polite" className="text-sm empty:hidden" data-testid="story-status">
             {error ? "The browser's voice stopped. Press Play to try again, or read the story below." : ended ? "That was the last story." : null}
           </p>

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
-import { markIdea, suggestRecallMarks } from "@/app/(app)/library/[bookId]/recall/actions";
+import { acceptSuggestion, markIdea, suggestRecallMarks } from "@/app/(app)/library/[bookId]/recall/actions";
 import { SLOW_SAVE_TIMEOUT_MS, runSave, type SaveProblem } from "@/lib/client/run-save";
 import { useOnline } from "@/lib/client/use-online";
 import { AI_MAX_IDEAS, countMarks, MARKS, type Mark } from "@/lib/self-mastery/recall/rules";
@@ -28,6 +28,9 @@ const GROUPS: { key: Mark | null; title: string }[] = [
   { key: "missed", title: "Missed" },
 ];
 
+/** Said when a suggestion was accepted for an idea that had been marked in the meantime: only a different mark can be told apart. */
+export const keptOwnWords = (n: number) => (n === 1 ? "1 idea had been given another mark since this page was opened. That mark was kept." : `${n} ideas had been given other marks since this page was opened. Those marks were kept.`);
+
 /** One saved recall beside the book's ideas. The person marks each; a mark shows only once it is saved. */
 export function RecallCompare({ recall, hasKey }: { recall: Recall; hasKey: boolean }) {
   const online = useOnline();
@@ -39,6 +42,8 @@ export function RecallCompare({ recall, hasKey }: { recall: Recall; hasKey: bool
   /** While the suggestions are being accepted one by one no other mark can be pressed: the loop must not write over the person's own choice. */
   const [accepting, setAccepting] = useState(false);
   const [aiWords, setAiWords] = useState<string | null>(null);
+  /** How many ideas turned out to have a mark of their own when a suggestion for them was accepted. */
+  const [keptOwn, setKeptOwn] = useState(0);
   /** A mark moves the idea to another group: the pressed button keeps the keyboard. */
   const refocus = useRef<string | null>(null);
   useEffect(() => {
@@ -47,26 +52,38 @@ export function RecallCompare({ recall, hasKey }: { recall: Recall; hasKey: bool
     refocus.current = null;
   }, [marks]);
 
-  async function save(lessonId: string, mark: Mark | null, focus: string | null): Promise<boolean> {
+  /** Runs one write and shows what the idea's mark is afterwards. `focus` names the button that should have the keyboard then. */
+  async function write(lessonId: string, run: () => Promise<Mark | null>, focus: (now: Mark | null) => string | null): Promise<{ now: Mark | null } | null> {
     setSaving((s) => new Set(s).add(lessonId));
     setProblem(null);
-    const out = await runSave(
-      async () => {
-        const r = await markIdea(recall.id, lessonId, mark);
-        if (!r.ok) throw new Error("not saved");
-        return r;
-      },
-      { failedMessage: MARK_FAILED, messages: { timeout: MARK_FAILED, unreachable: MARK_FAILED } },
-    );
+    const out = await runSave(run, { failedMessage: MARK_FAILED, messages: { timeout: MARK_FAILED, unreachable: MARK_FAILED } });
     setSaving((s) => new Set([...s].filter((x) => x !== lessonId)));
     if (!out.ok) {
       setProblem({ failure: out.failure, message: out.message });
-      return false;
+      return null;
     }
-    refocus.current = focus;
-    setMarks((m) => ({ ...m, [lessonId]: mark }));
+    const now = out.value;
+    refocus.current = focus(now);
+    setMarks((m) => ({ ...m, [lessonId]: now }));
     setSuggestions((s) => Object.fromEntries(Object.entries(s).filter(([id]) => id !== lessonId)));
-    return true;
+    return { now };
+  }
+
+  const save = (lessonId: string, mark: Mark | null, focus: string | null) =>
+    write(lessonId, async () => {
+      if (!(await markIdea(recall.id, lessonId, mark)).ok) throw new Error("not saved");
+      return mark;
+    }, () => focus);
+
+  /** Accepting never writes over a mark saved meanwhile (another tab): that one stays, is shown, and is counted. */
+  async function accept(lessonId: string, suggested: Mark, keepKeyboard: boolean): Promise<boolean> {
+    const done = await write(lessonId, async () => {
+      const r = await acceptSuggestion(recall.id, lessonId, suggested);
+      if (!r.ok) throw new Error("not saved");
+      return r.mark;
+    }, (now) => (keepKeyboard ? `mark-${lessonId}-${now}` : null));
+    if (done && done.now !== suggested) setKeptOwn((n) => n + 1);
+    return done !== null;
   }
 
   async function ask() {
@@ -89,7 +106,7 @@ export function RecallCompare({ recall, hasKey }: { recall: Recall; hasKey: bool
   const open = recall.ideas.filter((i) => marks[i.lessonId] === null && suggestions[i.lessonId]);
   async function acceptAll() {
     setAccepting(true);
-    for (const i of open) if (!(await save(i.lessonId, suggestions[i.lessonId]!, null))) break;
+    for (const i of open) if (!(await accept(i.lessonId, suggestions[i.lessonId]!, false))) break;
     setAccepting(false);
   }
 
@@ -111,7 +128,7 @@ export function RecallCompare({ recall, hasKey }: { recall: Recall; hasKey: bool
         {suggested && suggested !== mark ? (
           <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="recall-suggestion">
             <span>AI suggests: {MARK_WORDS[suggested]}</span>
-            <Button type="button" variant="outline" className="min-h-11" disabled={!online || busy} aria-label={`Accept ${MARK_WORDS[suggested]} for ${i.title}`} onClick={() => void save(i.lessonId, suggested, `mark-${i.lessonId}-${suggested}`)}>
+            <Button type="button" variant="outline" className="min-h-11" disabled={!online || busy} aria-label={`Accept ${MARK_WORDS[suggested]} for ${i.title}`} onClick={() => void accept(i.lessonId, suggested, true)}>
               Accept
             </Button>
           </div>
@@ -162,6 +179,9 @@ export function RecallCompare({ recall, hasKey }: { recall: Recall; hasKey: bool
           </p>
         </div>
       ) : null}
+      <p aria-live="polite" className="text-sm empty:hidden" data-testid="recall-kept-own">
+        {keptOwn > 0 ? keptOwnWords(keptOwn) : null}
+      </p>
       {problem ? <SaveProblemNotice problem={problem} /> : null}
       {GROUPS.map((g) => {
         const own = recall.ideas.filter((i) => (marks[i.lessonId] ?? null) === g.key);

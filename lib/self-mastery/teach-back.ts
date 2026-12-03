@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { gatewayChat } from "@/lib/ai/gateway";
+import { notSent } from "@/lib/ai/not-sent";
 import { cutWhole, storable } from "./storable-text";
 import { readGrade, type Grade } from "./teach-back-grade";
 
@@ -25,6 +26,7 @@ export type TeachBackOutcome =
   | { status: "no_key" }
   /** The person's own monthly AI spend limit is reached: said plainly, not as a vague failure. */
   | { status: "limit" }
+  | { status: "not_sent" }
   | { status: "unavailable" }
   | { status: "parse_failed" };
 
@@ -124,7 +126,8 @@ export async function evaluateTeachBack(supabase: SupabaseClient, userId: string
 
   if (!result.ok) {
     if (result.monthlyCapBlocked) return { status: "limit" };
-    if (result.attempts === undefined) return { status: "no_key" };
+    if (result.noKey) return { status: "no_key" };
+    if (notSent(result)) return { status: "not_sent" };
     return { status: "unavailable" };
   }
 

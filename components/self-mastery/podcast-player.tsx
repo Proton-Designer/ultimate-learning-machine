@@ -156,7 +156,7 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
           <p className="text-xs text-muted-foreground" data-testid="voice-note">
             {choice.mode === "two" ? (sayNames ? TWO_VOICES_NAMED : TWO_VOICES) : voices.length > 0 ? ONE_VOICE : NO_VOICES}
           </p>
-          <p className="text-xs text-muted-foreground">One part follows another. Keep this page open: locking the phone can stop the reading. Where your phone offers it, the lock screen and headphone buttons work too.</p>
+          <p className="text-xs text-muted-foreground">One part follows another. Keep this page open: locking the phone can stop the reading. The lock screen and headphone buttons may also work, depending on your phone.</p>
           <p aria-live="polite" className="text-sm empty:hidden" data-testid="podcast-status">
             {error ? "The browser's voice stopped. Press Play to try again, or read the part below." : ended ? "That was the last part." : null}
           </p>
