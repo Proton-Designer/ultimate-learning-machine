@@ -1,5 +1,6 @@
 "use server";
 
+import { loadStreak } from "@/lib/self-mastery/streak/get-streak";
 import { revalidatePath } from "next/cache";
 import { requireUser, getAuthedUser, getProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -166,6 +167,8 @@ export async function revalidateAfterReview(): Promise<void> {
 }
 
 export interface FinishSessionResult extends SessionCompletionResult {
+  /** Days in a row with an answer, by the rule of lib/self-mastery/streak; null when it couldn't be read. */
+  streakDays: number | null;
   dueTomorrow: number;
   /** Whichever named study techniques this session actually recorded (lib/self-mastery/study-methods.ts). Empty for a session that touched nothing. */
   studyMethods: StudyMethodId[];
@@ -199,8 +202,10 @@ export async function finishSession(sessionId: string): Promise<FinishSessionRes
     fetchSessionStudyMethods(supabase, sessionId),
     countSessionReviews(supabase, userId, sessionId),
   ]);
+  // the streak of the Review page (one rule for both); when it can't be read none is shown, the session is complete all the same
+  const streakDays = await loadStreak(supabase, userId, timezone).then((s) => s.days, () => null);
   refreshStudyPages();
-  return { ...result, dueTomorrow, studyMethods, cardsReviewed };
+  return { ...result, dueTomorrow, studyMethods, cardsReviewed, streakDays };
 }
 
 export interface LogSelfExplanationInput {
