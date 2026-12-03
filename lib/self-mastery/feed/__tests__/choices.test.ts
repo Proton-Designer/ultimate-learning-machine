@@ -48,8 +48,12 @@ describe("loadChoices", () => {
   it("own cards only: this one, and others of the same kind from other lessons, none paused", async () => {
     const { client, calls } = fake(card, others);
     expect([...(await loadChoices(client, "me", "c1"))!].sort()).toEqual(["a", "b", "c", "right"]);
-    expect(calls[0]).toEqual(expect.arrayContaining([["eq", "user_id", "me"], ["eq", "id", "c1"], ["is", "suspended_at", null]]));
-    expect(calls[1]).toEqual(expect.arrayContaining([["eq", "user_id", "me"], ["eq", "prompt_type", "why"], ["neq", "lesson_id", "l1"], ["is", "suspended_at", null]]));
+    expect(calls[0]).toEqual(expect.arrayContaining([["eq", "user_id", "me"], ["eq", "id", "c1"], ["is", "suspended_at", null], ["is", "books.deleted_at", null]]));
+    expect(calls[1]).toEqual(expect.arrayContaining([["eq", "user_id", "me"], ["eq", "prompt_type", "why"], ["neq", "lesson_id", "l1"], ["is", "suspended_at", null], ["is", "books.deleted_at", null]]));
+  });
+  it("the answers of the feed's other questions are not given away", async () => {
+    const rows = { data: [{ id: "c2", answer: "a" }, { id: "c3", answer: "b" }, { id: "c4", answer: "c" }], error: null };
+    expect([...(await loadChoices(fake(card, rows).client, "me", "c1", ["c2"]))!].sort()).toEqual(["b", "c", "right"]);
   });
   it("no such card: none; a failed read throws", async () => {
     expect(await loadChoices(fake({ data: null, error: null }, others).client, "me", "c1")).toBeNull();

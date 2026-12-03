@@ -39,14 +39,16 @@ export function sameAnswer(a: string, b: string): boolean {
 }
 
 /**
- * Choices for one of the person's own due cards: its answer among answers of other lessons' cards of the same kind. Which one is right is not said; the
- * screen learns it from revealCardAnswer after the tap. Own rows only. A failed read throws.
+ * Choices for one of the person's own due cards: its answer among answers of other lessons' cards of the same kind, all of books that are not deleted. Which one is right is not said; the
+ * screen learns it from revealCardAnswer after the tap. `notFrom`: cards whose answers must not be given away (the other questions of the same feed).
+ * Own rows only. A failed read throws.
  */
-export async function loadChoices(client: TypedClient, userId: string, cardId: string): Promise<string[] | null> {
-  const card = await client.from("cards").select("answer, lesson_id, prompt_type").eq("user_id", userId).eq("id", cardId).is("suspended_at", null).maybeSingle();
+export async function loadChoices(client: TypedClient, userId: string, cardId: string, notFrom: readonly string[] = []): Promise<string[] | null> {
+  const card = await client.from("cards").select("answer, lesson_id, prompt_type, books!inner(deleted_at)").eq("user_id", userId).is("books.deleted_at", null).eq("id", cardId).is("suspended_at", null).maybeSingle();
   if (card.error) throw card.error;
   if (!card.data) return null;
-  const others = await client.from("cards").select("answer").eq("user_id", userId).eq("prompt_type", card.data.prompt_type).neq("lesson_id", card.data.lesson_id).is("suspended_at", null).order("id").limit(LOOK_AT);
+  const others = await client.from("cards").select("id, answer, books!inner(deleted_at)").eq("user_id", userId).is("books.deleted_at", null).eq("prompt_type", card.data.prompt_type).neq("lesson_id", card.data.lesson_id).is("suspended_at", null).order("id").limit(LOOK_AT);
   if (others.error) throw others.error;
-  return mixChoices(card.data.answer, (others.data ?? []).map((o) => o.answer));
+  const skip = new Set(notFrom);
+  return mixChoices(card.data.answer, (others.data ?? []).filter((o) => !skip.has(o.id)).map((o) => o.answer));
 }

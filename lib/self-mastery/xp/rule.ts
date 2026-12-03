@@ -4,7 +4,7 @@ import { localDateString } from "@/lib/date-utils";
 
 /** A card answered Good or Easy; a card counts once a day, so answering it again at once earns nothing. */
 export const XP_RECALL = 10;
-/** An idea marked "remembered" in "write all you remember"; an idea counts once a day. */
+/** An idea marked "remembered" in "Write what you remember"; an idea counts once a day. */
 export const XP_FREE_RECALL = 5;
 /** A check-in on "Try this" answered "I do this now"; a lesson counts once. */
 export const XP_APPLIED = 50;

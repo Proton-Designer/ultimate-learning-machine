@@ -505,7 +505,7 @@ describe("one-tap choices", () => {
   it("none are asked for until the press, and a tap shows the answer without rating the card", async () => {
     const group = await ask();
     expect(feedChoices).toHaveBeenCalledTimes(1);
-    expect(feedChoices).toHaveBeenCalledWith("c1");
+    expect(feedChoices).toHaveBeenCalledWith("c1", ["c2"]);
     expect(revealCardAnswer).not.toHaveBeenCalled();
     fireEvent.click(group.getByRole("button", { name: RIGHT }));
     expect(await within(quizCard(0)).findByTestId("feed-tapped")).toHaveTextContent("Right.");
@@ -536,7 +536,7 @@ describe("one-tap choices", () => {
     feedChoices.mockResolvedValueOnce(null);
     render(<FeedScreen items={items} />);
     fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Give me choices" }));
-    expect(await within(quizCard(0)).findByText(/aren't enough other answers/)).toBeInTheDocument();
+    expect(await within(quizCard(0)).findByText("No choices can be offered for this question.")).toBeInTheDocument();
     feedChoices.mockRejectedValueOnce(new Error("x"));
     fireEvent.click(within(quizCard(1)).getByRole("button", { name: "Give me choices" }));
     await waitFor(() => expect(within(quizCard(1)).getByTestId("feed-message")).toHaveTextContent(/choices could not be loaded|went wrong|try again/i));

@@ -3,11 +3,11 @@ import { XP_APPLIED, XP_FREE_RECALL, XP_RECALL, XP_TEST, type Xp } from "@/lib/s
 export const XP_FAILED = "Your points couldn't be loaded just now. Reload to try again.";
 export const XP_RULE = [
   `${XP_RECALL} for a card you rate Good or Easy (once a day per card)`,
-  `${XP_FREE_RECALL} for an idea you mark as remembered in "Write all you remember" (once a day per idea)`,
+  `${XP_FREE_RECALL} for an idea you mark as remembered in "Write what you remember" (once a day per idea)`,
   `${XP_APPLIED} for a check-in answered "I do this now" (once per lesson)`,
   `${XP_TEST} for passing a book's final test (once per book)`,
 ];
-export const XP_NOT = "Nothing for swiping, time spent or opening a page. Deleting a book takes away its points.";
+export const XP_NOT = "Nothing for swiping, time spent or opening a page.";
 
 /** Points for recalling and applying (card F22). `xp` is null when they couldn't be read: never shown as none. */
 export function XpCard({ xp }: { xp: Xp | null }) {

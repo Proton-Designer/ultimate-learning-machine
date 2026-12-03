@@ -19,8 +19,8 @@ export async function startFeedSession(): Promise<{ sessionId: string }> {
   return { sessionId: session.id };
 }
 
-/** One-tap choices for a feed question, asked for on a press. Null: not enough other answers to choose from. */
-export async function feedChoices(cardId: string): Promise<string[] | null> {
+/** One-tap choices for a feed question, asked for on a press. Null: none can be offered. `notFrom`: the feed's other questions, whose answers are not given away. */
+export async function feedChoices(cardId: string, notFrom: string[]): Promise<string[] | null> {
   const { supabase, userId } = await requireUser();
-  return loadChoices(supabase, userId, cardId);
+  return loadChoices(supabase, userId, cardId, notFrom.slice(0, 50));
 }

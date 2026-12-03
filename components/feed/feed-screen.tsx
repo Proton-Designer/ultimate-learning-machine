@@ -147,7 +147,7 @@ export function FeedScreen({ items: loaded }: { items: FeedItem[] }) {
               {item.kind === "lesson" ? (
                 <LessonCard lesson={item} />
               ) : (
-                <QuizCard quiz={item} active={i === index} online={online} getSessionId={getSessionId} onNext={() => goTo(i + 1)} isLast={i === items.length - 1} />
+                <QuizCard quiz={item} otherCards={items.flatMap((o) => (o.kind === "quiz" && o.cardId !== item.cardId ? [o.cardId] : []))} active={i === index} online={online} getSessionId={getSessionId} onNext={() => goTo(i + 1)} isLast={i === items.length - 1} />
               )}
             </li>
           ))}
@@ -193,7 +193,7 @@ function LessonCard({ lesson }: { lesson: FeedLesson }) {
 
 type QuizPhase = "asking" | "revealing" | "revealed" | "saving" | "saved" | "unsure";
 
-function QuizCard({ quiz, active, online, getSessionId, onNext, isLast }: { quiz: FeedQuiz; active: boolean; online: boolean; getSessionId: () => Promise<string>; onNext: () => void; isLast: boolean }) {
+function QuizCard({ quiz, otherCards, active, online, getSessionId, onNext, isLast }: { quiz: FeedQuiz; otherCards: string[]; active: boolean; online: boolean; getSessionId: () => Promise<string>; onNext: () => void; isLast: boolean }) {
   const [phase, setPhase] = useState<QuizPhase>("asking");
   const [answer, setAnswer] = useState("");
   /** What the person typed or spoke before seeing the answer (optional); saved with their rating. */
@@ -201,7 +201,7 @@ function QuizCard({ quiz, active, online, getSessionId, onNext, isLast }: { quiz
   const [message, setMessage] = useState<string | null>(null);
   const [scheduledDays, setScheduledDays] = useState<number | null>(null);
   const [signedOut, setSignedOut] = useState(false);
-  /** One-tap choices, only after the person asked for them; "none" = too few other answers to choose from. */
+  /** One-tap choices, only after the person asked for them; "none" = none can be offered. */
   const [choices, setChoices] = useState<string[] | "none" | null>(null);
   const [loadingChoices, setLoadingChoices] = useState(false);
   const [tapped, setTapped] = useState<string | null>(null);
@@ -215,7 +215,7 @@ function QuizCard({ quiz, active, online, getSessionId, onNext, isLast }: { quiz
     setSignedOut(false);
     setLoadingChoices(true);
     const failed = "The choices could not be loaded. You can still show the answer.";
-    const out = await runSave(() => feedChoices(quiz.cardId), { failedMessage: failed, messages: { timeout: failed, unreachable: failed, signedOut: "You were signed out. Nothing was saved." } });
+    const out = await runSave(() => feedChoices(quiz.cardId, otherCards), { failedMessage: failed, messages: { timeout: failed, unreachable: failed, signedOut: "You were signed out. Nothing was saved." } });
     setLoadingChoices(false);
     if (out.ok) setChoices(out.value ?? "none");
     else {
@@ -339,7 +339,7 @@ function QuizCard({ quiz, active, online, getSessionId, onNext, isLast }: { quiz
               ))}
             </div>
           ) : choices === "none" ? (
-            <p className="text-sm text-muted-foreground">There aren&apos;t enough other answers of this kind in your library to choose from.</p>
+            <p className="text-sm text-muted-foreground">No choices can be offered for this question.</p>
           ) : (
             <Button type="button" variant="outline" onClick={askChoices} disabled={!online || phase === "revealing" || loadingChoices}>
               {loadingChoices ? "Loading…" : "Give me choices"}
