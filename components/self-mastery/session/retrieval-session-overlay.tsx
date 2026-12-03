@@ -13,6 +13,7 @@ import {
   enqueuePendingReview,
   replayPendingReviews,
   localStorageAdapter,
+  type ReplayFailure,
 } from "@/lib/self-mastery/session/offline-queue";
 import { createClient } from "@/lib/supabase/client";
 import { runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
@@ -64,6 +65,34 @@ export function RetrievalSessionOverlay({ open, onClose }: { open: boolean; onCl
 }
 
 /** Milliseconds of thinking time on the current card. Module-level so event handlers read the clock outside render. */
+/** A rating the queue gave up on for good: refused for ever (permanent) or dropped after too many tries that were not an outage (transient-exhausted). */
+function isLostRating(f: ReplayFailure): boolean {
+  return f.classification === "permanent" || f.classification === "transient-exhausted";
+}
+
+/**
+ * The plain words for lost ratings. Never the database's own error text (it can repeat values from the answer and means nothing to a person):
+ * only which card (by its prompt, shortened) and what happened. The session goes on; the card is not marked reviewed, so if it is still due it
+ * comes back in a later session.
+ */
+function lostRatingsMessage(lost: ReplayFailure[], sequence: SessionCard[]): string {
+  const nameOf = (cardId: string): string | null => {
+    const prompt = sequence.find((c) => c.id === cardId)?.prompt.replace(/\s+/g, " ").trim();
+    if (!prompt) return null;
+    return `\u201c${prompt.length > 60 ? `${prompt.slice(0, 57).trimEnd()}\u2026` : prompt}\u201d`;
+  };
+  if (lost.length === 1) {
+    const only = lost[0]!;
+    const name = nameOf(only.cardId);
+    const subject = name ? `Your rating for ${name}` : "An earlier rating";
+    return only.classification === "permanent"
+      ? `${subject} couldn't be saved. ULM turned it down, so it was dropped. If that card is still due, it will come back in a later session.`
+      : `${subject} couldn't be saved after several tries, so it was dropped. If that card is still due, it will come back in a later session.`;
+  }
+  const first = lost.map((f) => nameOf(f.cardId)).find((n) => n !== null);
+  return `${lost.length} ratings couldn't be saved and were dropped${first ? `, for example the one for ${first}` : ""}. If those cards are still due, they will come back in a later session.`;
+}
+
 function thinkingMs(timer: TimerState): number {
   return elapsedMs(timer, Date.now());
 }
@@ -100,6 +129,13 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [explanationText, setExplanationText] = useState("");
   const [completion, setCompletion] = useState<FinishSessionResult | null>(null);
+  /** Ratings lost for good (this pass or earlier ones), shown until the person dismisses the message. One entry per queued answer. */
+  const [lostRatings, setLostRatings] = useState<ReplayFailure[]>([]);
+  function noteLostRatings(failures: ReplayFailure[]) {
+    const lost = failures.filter(isLostRating);
+    if (lost.length === 0) return;
+    setLostRatings((prev) => [...prev, ...lost.filter((f) => !prev.some((p) => p.id === f.id))]);
+  }
 
   // Set to a real start the moment a card shows (see the effects below); only read in handlers and timers.
   const timerRef = useRef<TimerState>(startTimer(0));
@@ -182,6 +218,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
       const browserClient = createClient();
       void replayPendingReviews(browserClient, localStorageAdapter, sessionId).then((result) => {
         if (result.succeeded.length > 0) void revalidateAfterReview();
+        noteLostRatings(result.failures);
       });
     }
     flush();
@@ -354,18 +391,17 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
           });
         } else {
           const result = sent.value;
-          const permanentFailure = result.failures.find((f) => f.classification === "permanent");
           // Lost for good (refused for ever, or given up on after too many tries): never counted in "You reviewed N cards". A rating that is only
           // waiting in the queue on this device (transient-retrying) still is: it will be sent.
-          if (result.failures.some((f) => f.cardId === currentCard.id && (f.classification === "permanent" || f.classification === "transient-exhausted"))) counted = false;
-          if (permanentFailure) {
-            // Rare, and by definition unrecoverable by retrying -- surface it
-            // rather than silently dropping the attempt, but don't block the
-            // session over one card.
-            setError(`That review couldn't be saved: ${permanentFailure.error}`);
-          } else {
-            void revalidateAfterReview();
+          if (result.failures.some((f) => f.cardId === currentCard.id && isLostRating(f))) counted = false;
+          // Rare, and by definition unrecoverable by retrying -- say so in plain words (never the database's text) rather than silently
+          // dropping the attempt, but don't block the session over one card.
+          noteLostRatings(result.failures);
+          // ULM answered "no" to nothing here, it just did not take the answer yet: it waits in the queue (for as long as an outage lasts) and the person is told so.
+          if (result.failures.some((f) => f.classification === "transient-retrying")) {
+            setNotice({ text: "Your last answer isn't saved yet. It is kept on this device and will be saved when ULM answers.", signedOut: false });
           }
+          if (!result.failures.some((f) => f.classification === "permanent")) void revalidateAfterReview();
         }
         // transient-retrying is NOT an error from the user's point of view —
         // this is the offline case working as designed: the attempt is
@@ -480,6 +516,18 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
                 ) : null}
               </span>
               <Button type="button" variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setNotice(null)}>
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          )}
+          {lostRatings.length > 0 && phase !== "error" && (
+            <div
+              role="alert"
+              data-testid="lost-rating-notice"
+              className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              <span>{lostRatingsMessage(lostRatings, sequence)}</span>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Dismiss lost rating message" onClick={() => setLostRatings([])}>
                 <X className="size-3.5" />
               </Button>
             </div>
