@@ -70,7 +70,10 @@ function argsFor(name: string): unknown[] {
     case "deleteHighlight":
     case "listHighlights":
     case "rankBookIdeas":
+    case "findBookFoundations":
       return [ID];
+    case "compareIdea":
+      return [[ID, OTHER_ID]];
     case "confirmReaderImport":
       return [ID, { title: "x" }];
     case "createReaderImport":
@@ -181,6 +184,8 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/library/[bookId]/test-actions.ts": () => import("@/app/(app)/library/[bookId]/test-actions"),
       "app/(app)/library/[bookId]/recall/actions.ts": () => import("@/app/(app)/library/[bookId]/recall/actions"),
       "app/(app)/library/[bookId]/ranking-actions.ts": () => import("@/app/(app)/library/[bookId]/ranking-actions"),
+      "app/(app)/library/[bookId]/foundations-actions.ts": () => import("@/app/(app)/library/[bookId]/foundations-actions"),
+      "app/(app)/library/concepts/compare-actions.ts": () => import("@/app/(app)/library/concepts/compare-actions"),
       "app/(app)/settings/about-actions.ts": () => import("@/app/(app)/settings/about-actions"),
     };
 

@@ -8,11 +8,14 @@ vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing:
 const promotionsRead = vi.fn(async (_ids: string[]): Promise<Record<string, unknown>> => ({}));
 const triesRead = vi.fn(async (_ids: string[]): Promise<Record<string, unknown>> => ({}));
 vi.mock("@/lib/promotions/read", () => ({ getActivePromotionsForLessons: (ids: string[]) => promotionsRead(ids), getTriesForLessons: (ids: string[]) => triesRead(ids) }));
-vi.mock("../lesson-card", () => ({ LessonCard: ({ lesson, readerHref, promotion, tries, ranking }: { lesson: { id: string }; readerHref: string | null; promotion: unknown; tries: unknown; ranking: unknown }) => <div data-ranking={JSON.stringify(ranking)} data-testid={`lesson-${lesson.id}`} data-reader-href={readerHref ?? ""} data-promotion={JSON.stringify(promotion)} data-tries={JSON.stringify(tries)} /> }));
+vi.mock("../lesson-card", () => ({ LessonCard: ({ lesson, readerHref, promotion, tries, ranking, buildsOn }: { lesson: { id: string }; readerHref: string | null; promotion: unknown; tries: unknown; ranking: unknown; buildsOn: unknown }) => <div data-builds={JSON.stringify(buildsOn)} data-ranking={JSON.stringify(ranking)} data-testid={`lesson-${lesson.id}`} data-reader-href={readerHref ?? ""} data-promotion={JSON.stringify(promotion)} data-tries={JSON.stringify(tries)} /> }));
 vi.mock("../retry-book-button", () => ({ RetryBookButton: () => null }));
 const rankingRead = vi.fn();
 vi.mock("@/lib/self-mastery/ranking/for-book", () => ({ loadRankingForBook: (...a: unknown[]) => rankingRead(...a) }));
 vi.mock("../ranking-panel", () => ({ RankingPanel: ({ view, listOrder }: { view: { status: string }; listOrder: boolean }) => <div data-testid="ranking" data-status={view.status} data-list={String(listOrder)} /> }));
+const foundationsRead = vi.fn();
+vi.mock("@/lib/self-mastery/foundations/for-book", () => ({ loadFoundationsForBook: (...a: unknown[]) => foundationsRead(...a) }));
+vi.mock("../foundations-panel", () => ({ FoundationsPanel: ({ view, foundationsOrder }: { view: { status: string }; foundationsOrder: boolean }) => <div data-testid="foundations" data-status={view.status} data-on={String(foundationsOrder)} /> }));
 const { BookDetailView } = await import("../book-detail-view");
 
 const base = {
@@ -26,6 +29,7 @@ describe("BookDetailView reading", () => {
     promotionsRead.mockReset().mockResolvedValue({});
     triesRead.mockReset().mockResolvedValue({});
     rankingRead.mockReset().mockResolvedValue({ view: { status: "ok" }, byLesson: null });
+    foundationsRead.mockReset().mockResolvedValue({ view: { status: "ok" }, needs: null });
   });
 
   const shownOrder = () => screen.getAllByTestId(/^lesson-l/).map((e) => e.getAttribute("data-testid"));
@@ -58,6 +62,30 @@ describe("BookDetailView reading", () => {
     expect(shownOrder()).toEqual(["lesson-l1", "lesson-l2", "lesson-l3"]);
     expect(screen.getByTestId("lesson-l1")).toHaveAttribute("data-ranking", "null");
     expect(screen.getByTestId("ranking")).toHaveAttribute("data-status", status);
+  });
+
+  it("foundations first, only when asked for: each idea after what it builds on, within the usual order, and each told what that is", async () => {
+    three();
+    ranked();
+    detail = { ...base, lessons: ["l1", "l2", "l3"].map((id) => ({ id, title: `T ${id}`, cards: [] })) };
+    foundationsRead.mockResolvedValue({ view: { status: "ok" }, needs: new Map([["l3", ["l2"]]]) });
+    const first = render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
+    expect(shownOrder()).toEqual(["lesson-l3", "lesson-l1", "lesson-l2"]);
+    expect(screen.getByTestId("lesson-l3")).toHaveAttribute("data-builds", '[{"id":"l2","title":"T l2"}]');
+    expect(screen.getByTestId("lesson-l1")).toHaveAttribute("data-builds", "null");
+    expect(screen.getByTestId("foundations")).toHaveAttribute("data-on", "false");
+    first.unmount();
+    render(await BookDetailView({ bookId: "b1", libraryHref: "/library", foundationsOrder: true }));
+    expect(shownOrder()).toEqual(["lesson-l2", "lesson-l3", "lesson-l1"]);
+    expect(screen.getByTestId("foundations")).toHaveAttribute("data-on", "true");
+  });
+
+  it.each([null, new Map()])("asked for with nothing to order by (%s), the usual order stays and the page doesn't claim otherwise", async (needs) => {
+    three();
+    foundationsRead.mockResolvedValue({ view: { status: "ok" }, needs });
+    render(await BookDetailView({ bookId: "b1", libraryHref: "/library", foundationsOrder: true }));
+    expect(shownOrder()).toEqual(["lesson-l1", "lesson-l2", "lesson-l3"]);
+    expect(screen.getByTestId("foundations")).toHaveAttribute("data-on", "false");
   });
 
   it("each lesson gets what is being tried and what happened before", async () => {

@@ -506,3 +506,13 @@ describe("rankings that couldn't be read", () => {
     expect(screen.getAllByTestId("feed-lesson").length).toBeGreaterThan(0);
   });
 });
+
+describe("foundations that couldn't be read", () => {
+  it("are said above the feed; otherwise nothing is said about them", () => {
+    const first = render(<FeedScreen items={items} />);
+    expect(screen.queryByTestId("feed-foundations-failed")).toBeNull();
+    first.unmount();
+    render(<FeedScreen items={items} foundationsFailed />);
+    expect(screen.getByTestId("feed-foundations-failed")).toHaveTextContent("ideas may come before their foundations");
+  });
+});

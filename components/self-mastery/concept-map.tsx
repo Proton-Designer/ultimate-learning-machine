@@ -3,6 +3,8 @@ import { ArrowLeft, Network } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { ConceptMatching, SplitButton } from "./concept-matching";
+import { ConceptCompare, FAILED_WORDS as COMPARE_FAILED_WORDS, NOT_SET_UP_WORDS as COMPARE_NOT_SET_UP_WORDS } from "./concept-compare";
+import type { MapComparisons } from "@/lib/self-mastery/compare/for-map";
 import { ConceptStep, FAILED_WORDS, SkillSummary, type SkillState } from "./skill-tree";
 import { conceptProgress } from "@/lib/self-mastery/skill/concept-steps";
 import { STEPS, type LessonProgress, type StepKey } from "@/lib/self-mastery/skill/steps";
@@ -40,7 +42,7 @@ function Source({ source, name }: { source: ConceptSource; name: string }) {
   );
 }
 
-function Entry({ concept, byLesson }: { concept: Concept; byLesson: ReadonlyMap<string, LessonProgress> | null }) {
+function Entry({ concept, byLesson, comparisons }: { concept: Concept; byLesson: ReadonlyMap<string, LessonProgress> | null; comparisons: MapComparisons | null }) {
   return (
     <li className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border/60 bg-card p-4 sm:p-5" data-testid="concept">
       <div className="flex min-w-0 flex-col gap-1">
@@ -62,12 +64,15 @@ function Entry({ concept, byLesson }: { concept: Concept; byLesson: ReadonlyMap<
           <Source key={s.lessonId} source={s} name={concept.name} />
         ))}
       </ul>
+      {concept.bookCount > 1 && comparisons?.status === "ok" ? (
+        <ConceptCompare name={concept.name} lessonIds={concept.sources.map((s) => s.lessonId)} books={concept.bookCount} saved={comparisons.byConcept.get(concept.id) ?? null} hasKey={comparisons.hasKey} />
+      ) : null}
       {concept.joinedBy === "ai" ? <SplitButton lessonIds={concept.sources.map((s) => s.lessonId)} name={concept.name} /> : null}
     </li>
   );
 }
 
-function Group({ title, concepts, byLesson }: { title: string; concepts: Concept[]; byLesson: ReadonlyMap<string, LessonProgress> | null }) {
+function Group({ title, concepts, byLesson, comparisons }: { title: string; concepts: Concept[]; byLesson: ReadonlyMap<string, LessonProgress> | null; comparisons: MapComparisons | null }) {
   if (concepts.length === 0) return null;
   return (
     <section className="flex flex-col gap-3" aria-label={title}>
@@ -76,14 +81,14 @@ function Group({ title, concepts, byLesson }: { title: string; concepts: Concept
       </h2>
       <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {concepts.map((c) => (
-          <Entry key={c.id} concept={c} byLesson={byLesson} />
+          <Entry key={c.id} concept={c} byLesson={byLesson} comparisons={comparisons} />
         ))}
       </ul>
     </section>
   );
 }
 
-export function ConceptMapView({ map, skill = null, filter = null }: { map: ConceptMap; skill?: SkillState | null; filter?: StepKey | null }) {
+export function ConceptMapView({ map, skill = null, filter = null, comparisons = null }: { map: ConceptMap; skill?: SkillState | null; filter?: StepKey | null; comparisons?: MapComparisons | null }) {
   const byLesson = skill?.status === "ok" ? skill.byLesson : null;
   // without progress there is nothing to filter by: everything is shown
   const shown = byLesson && filter ? map.concepts.filter((c) => STEPS[conceptProgress(c, byLesson)?.step ?? 0].key === filter) : map.concepts;
@@ -118,6 +123,11 @@ export function ConceptMapView({ map, skill = null, filter = null }: { map: Conc
           Your AI rankings couldn&apos;t be loaded just now: ideas are placed by the lesson lists.
         </p>
       ) : null}
+      {merged > 0 && (comparisons?.status === "failed" || comparisons?.status === "not_set_up") ? (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="concept-compare-off">
+          {comparisons.status === "failed" ? COMPARE_FAILED_WORDS : COMPARE_NOT_SET_UP_WORDS}
+        </p>
+      ) : null}
       {map.truncated ? (
         <p role="status" className="text-sm text-muted-foreground">
           Your library is very large: this map shows the first {map.lessonCount} lessons.
@@ -145,8 +155,8 @@ export function ConceptMapView({ map, skill = null, filter = null }: { map: Conc
               No ideas are at this step right now.
             </p>
           ) : null}
-          <Group title="Core ideas" concepts={shown.filter((c) => c.core)} byLesson={byLesson} />
-          <Group title="Also worth knowing" concepts={shown.filter((c) => !c.core)} byLesson={byLesson} />
+          <Group title="Core ideas" concepts={shown.filter((c) => c.core)} byLesson={byLesson} comparisons={comparisons} />
+          <Group title="Also worth knowing" concepts={shown.filter((c) => !c.core)} byLesson={byLesson} comparisons={comparisons} />
         </>
       )}
     </PageContainer>

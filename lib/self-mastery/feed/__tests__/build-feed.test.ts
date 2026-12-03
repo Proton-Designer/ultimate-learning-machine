@@ -159,3 +159,30 @@ describe("core ideas first in the feed", () => {
     expect((f.ins[0]![1] as string[]).length).toBe(CORE_ASKED);
   });
 });
+
+describe("foundations in the feed", () => {
+  function plain(rows: unknown[]) {
+    const client = {
+      from() {
+        const b: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "not", "is", "order", "limit"]) b[m] = () => b;
+        b.then = (ok: (r: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(ok);
+        return b;
+      },
+    };
+    return client as never;
+  }
+  const row = (id: string) => ({ id, title: id, mechanism: null, action_template: null, books: { title: "B" } });
+
+  it("an idea comes after what it builds on; the rest keep their turn", async () => {
+    const out = await fetchFeedLessons(plain([row("a"), row("b"), row("c")]), "u1", undefined, new Map([["a", ["c"]]]));
+    expect(out.map((l) => l.id)).toEqual(["c", "a", "b"]);
+  });
+
+  it("the order is set before the cut, so a foundation read beyond it is brought forward", async () => {
+    const rows = Array.from({ length: FEED_MAX_LESSONS + 1 }, (_, i) => row(`p${i}`));
+    const out = await fetchFeedLessons(plain(rows), "u1", undefined, new Map([["p0", [`p${FEED_MAX_LESSONS}`]]]));
+    expect(out).toHaveLength(FEED_MAX_LESSONS);
+    expect(out.slice(0, 2).map((l) => l.id)).toEqual([`p${FEED_MAX_LESSONS}`, "p0"]);
+  });
+});

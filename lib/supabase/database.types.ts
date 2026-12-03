@@ -423,7 +423,31 @@ isOneToOne: false
       referencedColumns: ["user_id","book_id"]
     }
                   ]
-                },"lesson_promotions": {
+                },"book_prerequisites": {
+ Row: { "book_id": string,"claim": string | null,"claimed_at": string | null,"dropped": number,"found_at": string | null,"lesson_ids": string[],"user_id": string }
+ ComputedFields: never
+ Insert: { "book_id": string,"claim"?: string | null,"claimed_at"?: string | null,"dropped"?: number,"found_at"?: string | null,"lesson_ids"?: string[],"user_id": string }
+ Update: { "book_id"?: string,"claim"?: string | null,"claimed_at"?: string | null,"dropped"?: number,"found_at"?: string | null,"lesson_ids"?: string[],"user_id"?: string }
+ Relationships: [ { foreignKeyName: "book_prerequisites_book_fkey"; columns: ["user_id","book_id"]; isOneToOne: false; referencedRelation: "books"; referencedColumns: ["user_id","id"] } ]
+ },"comparison_reasons": {
+ Row: { "anchor_id": string,"lesson_id": string,"reason": string,"user_id": string }
+ ComputedFields: never
+ Insert: { "anchor_id": string,"lesson_id": string,"reason": string,"user_id": string }
+ Update: { "anchor_id"?: string,"lesson_id"?: string,"reason"?: string,"user_id"?: string }
+ Relationships: [ { foreignKeyName: "comparison_reasons_head_fkey"; columns: ["user_id","anchor_id"]; isOneToOne: false; referencedRelation: "concept_comparisons"; referencedColumns: ["user_id","anchor_id"] }, { foreignKeyName: "comparison_reasons_lesson_fkey"; columns: ["user_id","lesson_id"]; isOneToOne: false; referencedRelation: "lessons"; referencedColumns: ["user_id","id"] } ]
+ },"concept_comparisons": {
+ Row: { "anchor_id": string,"claim": string | null,"claimed_at": string | null,"compared_at": string | null,"stance": string | null,"user_id": string }
+ ComputedFields: never
+ Insert: { "anchor_id": string,"claim"?: string | null,"claimed_at"?: string | null,"compared_at"?: string | null,"stance"?: string | null,"user_id": string }
+ Update: { "anchor_id"?: string,"claim"?: string | null,"claimed_at"?: string | null,"compared_at"?: string | null,"stance"?: string | null,"user_id"?: string }
+ Relationships: [ { foreignKeyName: "concept_comparisons_anchor_fkey"; columns: ["user_id","anchor_id"]; isOneToOne: false; referencedRelation: "lessons"; referencedColumns: ["user_id","id"] } ]
+ },"lesson_prerequisites": {
+ Row: { "book_id": string,"lesson_id": string,"needs_id": string,"user_id": string }
+ ComputedFields: never
+ Insert: { "book_id": string,"lesson_id": string,"needs_id": string,"user_id": string }
+ Update: { "book_id"?: string,"lesson_id"?: string,"needs_id"?: string,"user_id"?: string }
+ Relationships: [ { foreignKeyName: "lesson_prerequisites_head_fkey"; columns: ["user_id","book_id"]; isOneToOne: false; referencedRelation: "book_prerequisites"; referencedColumns: ["user_id","book_id"] }, { foreignKeyName: "lesson_prerequisites_lesson_fkey"; columns: ["user_id","lesson_id"]; isOneToOne: false; referencedRelation: "lessons"; referencedColumns: ["user_id","id"] }, { foreignKeyName: "lesson_prerequisites_needs_fkey"; columns: ["user_id","needs_id"]; isOneToOne: false; referencedRelation: "lessons"; referencedColumns: ["user_id","id"] } ]
+ },"lesson_promotions": {
                   Row: {
                     "accepted_text": string,"cadence": string | null,"created_at": string,"cue": string | null,"id": string,"lesson_id": string,"retired_at": string | null,"started_at": string,"user_id": string,"verdict_due_at": string
                   }
@@ -997,6 +1021,18 @@ isOneToOne: false
 { Args: { "p_book_id": string }; Returns: { "learned": boolean,"lesson_id": string }[] },
 "book_test_overview":
 { Args: { "p_book_id": string }; Returns: Json },
+"claim_comparison":
+{ Args: { "p_anchor": string,"p_claim": string }; Returns: string },
+"claim_prerequisites":
+{ Args: { "p_book_id": string,"p_claim": string }; Returns: string },
+"release_comparison":
+{ Args: { "p_anchor": string,"p_claim": string }; Returns: undefined },
+"release_prerequisites":
+{ Args: { "p_book_id": string,"p_claim": string }; Returns: undefined },
+"save_comparison":
+{ Args: { "p_anchor": string,"p_claim": string,"p_rows": Json,"p_stance": string }; Returns: string },
+"save_prerequisites":
+{ Args: { "p_book_id": string,"p_claim": string,"p_dropped": number,"p_lessons": string[],"p_links": Json }; Returns: string },
 "claim_ranking":
 { Args: { "p_book_id": string,"p_claim": string }; Returns: string },
 "release_ranking":

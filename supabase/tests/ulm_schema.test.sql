@@ -329,6 +329,10 @@ insert into public.book_recalls (user_id, id, book_id, written) values (:A, 'ac0
 insert into public.book_recall_ideas (user_id, recall_id, lesson_id, mark) values (:A, 'ac000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'missed');
 insert into public.book_rankings (user_id, book_id, ranked_at, ideas) values (:A, 'a1000000-0000-0000-0000-000000000001', now(), 1);
 insert into public.lesson_importance (user_id, book_id, lesson_id, tier, reason) values (:A, 'a1000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'core', 'the rest hangs on it');
+insert into public.book_prerequisites (user_id, book_id, found_at) values (:A, 'a1000000-0000-0000-0000-000000000001', now());
+insert into public.lesson_prerequisites (user_id, book_id, lesson_id, needs_id) values (:A, 'a1000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-0000000000e1');
+insert into public.concept_comparisons (user_id, anchor_id, stance, compared_at) values (:A, 'a4000000-0000-0000-0000-000000000001', 'agree', now());
+insert into public.comparison_reasons (user_id, anchor_id, lesson_id, reason) values (:A, 'a4000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'why');
 insert into public.ingestion_jobs (book_id, user_id) values ('a1000000-0000-0000-0000-000000000001', :A);
 insert into public.ingestion_job_stage_attempts (job_id, user_id, stage) select id, user_id, 'queued' from public.ingestion_jobs where user_id = :A;
 insert into public.mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at)

@@ -1,13 +1,14 @@
-import { requirePageUser } from "@/lib/supabase/auth";
+import { getProfile, requirePageUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 import { fetchConceptMap } from "@/lib/self-mastery/concepts/fetch-concepts";
 import { ConceptMapView } from "@/components/self-mastery/concept-map";
 import type { SkillState } from "@/components/self-mastery/skill-tree";
 import { parseStepKey } from "@/lib/self-mastery/skill/concept-steps";
 import { loadProgress } from "@/lib/self-mastery/skill/load";
+import { loadMapComparisons } from "@/lib/self-mastery/compare/for-map";
 
 export const metadata = { title: "Concept map · ULM" };
-/** "Find matching ideas" makes several AI requests in one action; the run itself stops starting new ones after 25 s. */
+/** "Find matching ideas" makes several AI requests in one action; the run itself stops starting new ones after 25 s. Comparing books waits for one request, 45 s at most. */
 export const maxDuration = 60;
 
 /** The concept map: every idea from the person's books in one list, shared ideas once, each with how far it has come. Reading only; opening it makes no AI call. */
@@ -22,5 +23,7 @@ export default async function ConceptsPage({ searchParams }: { searchParams?: Pr
     (byLesson): SkillState => ({ status: "ok", byLesson }),
     (): SkillState => ({ status: "failed" }),
   );
-  return <ConceptMapView map={map} skill={skill} filter={parseStepKey(params.step)} />;
+  // only a shared idea can be compared: with none, nothing is read
+  const comparisons = map.concepts.some((c) => c.bookCount > 1) ? await loadMapComparisons(client, user.id, map.concepts, (await getProfile().catch(() => null))?.timezone ?? "UTC") : null;
+  return <ConceptMapView map={map} skill={skill} filter={parseStepKey(params.step)} comparisons={comparisons} />;
 }
