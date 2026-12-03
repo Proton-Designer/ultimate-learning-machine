@@ -16,12 +16,19 @@ import { estimateAgentSteps, agentEstimateMessage } from "@/lib/self-mastery/age
 import { lessonSourceKind } from "@/lib/self-mastery/ingestion/documents";
 import { EMPTY_FILE_MESSAGE, UNSUPPORTED_BOOK_TYPE_MESSAGE, UPLOAD_CUT_OFF_MESSAGE, UPLOAD_NOT_FOUND_MESSAGE } from "@/lib/self-mastery/upload-sources";
 import { friendlyUploadError } from "@/lib/self-mastery/upload-errors";
+import { textFileName } from "@/lib/self-mastery/sources/rules";
+import { LinkSource, PasteSource, TextSummary, type TextSource } from "./text-sources";
 
 // The bucket name, written out here: the actions file is a "use server" module and can only export async functions.
 const BOOKS_BUCKET = "books";
+const KINDS = [
+  ["file", "File"],
+  ["paste", "Paste text"],
+  ["link", "Link"],
+] as const;
 
 /**
- * "Add a book". The person picks a file and a title; everything else is decided on the server (the storage path, the size and
+ * "Add a book". The person picks a file (or pastes text, or gives a link whose text then becomes a .txt file) and a title; everything else is decided on the server (the storage path, the size and
  * type that count, whether processing is running). Three hops: prepare (server action) -> the browser uploads straight to
  * Storage with the signed address the server minted -> finalize (server action, which re-reads what Storage really holds).
  * Any failure after prepare calls cancelBookUpload so no half-done book or file is left behind.
@@ -31,6 +38,9 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [kind, setKind] = useState<(typeof KINDS)[number][0]>("file");
+  /** Set when the file was made here from pasted or linked text. */
+  const [textSource, setTextSource] = useState<TextSource | null>(null);
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   /** "standard" (one AI call per section) or "batch" (several sections per call: lower cost, slower first cards). */
@@ -73,6 +83,8 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
     attemptKey.current = null;
     setSignedOut(false);
     setFile(null);
+    setKind("file");
+    setTextSource(null);
     setTitle("");
     setAuthor("");
     setIngestionMode("standard");
@@ -110,6 +122,17 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
     setFile(picked);
     setError(null);
     if (!title.trim()) setTitle(picked.name.replace(/\.(pdf|epub|txt|md|markdown)$/i, ""));
+  }
+
+  /** Pasted or linked text goes the same way as a picked .txt file from here on. */
+  function handleText(source: TextSource) {
+    const made = new File([source.text], textFileName(source.title), { type: "text/plain" });
+    if (made.size > BOOK_MAX_BYTES) return setError(BOOK_MAX_SIZE_MESSAGE);
+    setFile(made);
+    setTextSource(source);
+    setTitle(source.title);
+    setAuthor(source.author);
+    setError(null);
   }
 
   function handleSubmit() {
@@ -201,13 +224,25 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent>
+      {/* it scrolls: with pasted text it can be taller than a small phone */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add a book</DialogTitle>
-          <DialogDescription>Choose a PDF, EPUB, TXT or Markdown file up to 50 MB. It is turned into lessons and cards for you to study.</DialogDescription>
+          <DialogDescription>Add a PDF, EPUB, TXT or Markdown file up to 50 MB, pasted text, or a link. It is turned into lessons and cards for you to study.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
           {!file ? (
+            <div className="flex gap-1.5" role="group" aria-label="What to add">
+              {KINDS.map(([id, label]) => (
+                <Button key={id} type="button" size="sm" aria-pressed={kind === id} variant={kind === id ? "default" : "outline"} onClick={() => (setKind(id), setError(null))} className="min-h-11 flex-1">
+                  {label}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          {!file && kind === "paste" ? <PasteSource onText={handleText} /> : null}
+          {!file && kind === "link" ? <LinkSource onText={handleText} /> : null}
+          {!file && kind === "file" ? (
             <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-4 py-8 text-center">
               <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
               <p className="text-sm text-muted-foreground">Choose a PDF, EPUB, TXT or Markdown file to get started.</p>
@@ -216,9 +251,10 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
               </Button>
               <p className="text-xs text-muted-foreground">Works best with non-fiction. A scanned PDF (pictures of pages, no text) can&apos;t be read.</p>
             </div>
-          ) : (
+          ) : null}
+          {file ? (
             <div className="flex flex-col gap-3">
-              <p className="break-all text-sm text-foreground">{file.name}</p>
+              {textSource ? <TextSummary source={textSource} /> : <p className="break-all text-sm text-foreground">{file.name}</p>}
               <div className="flex flex-col gap-1">
                 <Label htmlFor="book-title">Title</Label>
                 <Input id="book-title" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={300} />
@@ -251,7 +287,7 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
                 </p>
               ) : null}
             </div>
-          )}
+          ) : null}
           <input
             ref={fileInputRef}
             type="file"

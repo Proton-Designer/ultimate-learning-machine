@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { runSave } from "@/lib/client/run-save";
+import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import { SignInLink } from "@/components/ui/save-problem";
 import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
@@ -44,7 +45,9 @@ function elapsedSince(shownAt: number | null): number {
 }
 
 /** The feed: one idea per full-screen card, a question from a due card every few cards. Moving between cards does nothing but move; only an answer to a question is saved. */
-export function FeedScreen({ items: loaded }: { items: FeedItem[] }) {
+export const RANKINGS_FAILED = "Your AI rankings couldn't be loaded just now: ideas are in the usual order.";
+
+export function FeedScreen({ items: loaded, rankingsFailed = false }: { items: FeedItem[]; rankingsFailed?: boolean }) {
   // the list stays as it was when the screen opened: saving an answer refreshes the page's data (the answered card is no longer due), and a list that
   // followed it would remove the card under the person's eyes, with its "Saved" words, and shift every card after it
   const [items] = useState(loaded);
@@ -118,6 +121,11 @@ export function FeedScreen({ items: loaded }: { items: FeedItem[] }) {
   return (
     <div className="relative mx-auto max-w-2xl">
       <h1 className="sr-only">Feed</h1>
+      {rankingsFailed ? (
+        <p role="status" className="mx-4 mt-3 text-sm text-muted-foreground" data-testid="feed-rankings-failed">
+          {RANKINGS_FAILED}
+        </p>
+      ) : null}
       {!online && (
         <p role="status" className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-sm" data-testid="feed-offline">
           <WifiOff className="size-4 shrink-0" aria-hidden />
@@ -174,7 +182,13 @@ function LessonCard({ lesson }: { lesson: FeedLesson }) {
   return (
     <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-lesson">
       <p className="text-xs uppercase tracking-wide text-muted-foreground">{lesson.bookTitle}</p>
-      <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
+      <div className="flex flex-col gap-1">
+        <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
+        {/* the words of this card, which shows less of a lesson than the book page does */}
+        <p className="text-xs text-muted-foreground" data-testid="feed-lesson-time">
+          {readingTime(countWords([lesson.title, lesson.why, lesson.action]))}
+        </p>
+      </div>
       {lesson.why ? (
         <section>
           <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Why it works</h3>

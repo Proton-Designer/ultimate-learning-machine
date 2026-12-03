@@ -309,6 +309,8 @@ begin
   insert into public.user_context (user_id, role) values (auth.uid(), 'owner');
   insert into public.lesson_examples (user_id, lesson_id, example) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'for example');
   insert into public.lesson_stories (user_id, lesson_id, title, story) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'A story', 'Once.');
+  insert into public.lesson_angles (user_id, lesson_id, kind, content) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'analogy', '{"text":"Like."}');
+  perform ulm_test.expect_err($q$insert into public.lesson_angles (user_id, lesson_id, kind, content) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'poem', '{}')$q$, '23514'); -- any kind was accepted
   insert into public.podcast_episodes (user_id, lesson_id, lesson_ids, title, script) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', array['a4000000-0000-0000-0000-000000000001']::uuid[], 'A part', 'A: Once.');
   perform ulm_test.expect_err($q$insert into public.ai_feedback_notes (user_id, kind, card_id, attempt_text, feedback_text) values (auth.uid(), 'answer_feedback', 'a5000000-0000-0000-0000-000000000001', 'my answer', 'good')$q$, '42501'); -- user wrote an ai_feedback_note directly
   insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values (auth.uid(), repeat('a', 64), 'wxyz', array['read']);
@@ -327,6 +329,8 @@ insert into public.book_tests (id, user_id, book_id) values ('ab000000-0000-0000
 insert into public.book_test_questions (user_id, test_id, card_id, lesson_id, position) values (:A, 'ab000000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 1);
 insert into public.book_recalls (user_id, id, book_id, written) values (:A, 'ac000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'from memory');
 insert into public.book_recall_ideas (user_id, recall_id, lesson_id, mark) values (:A, 'ac000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'missed');
+insert into public.book_rankings (user_id, book_id, ranked_at, ideas) values (:A, 'a1000000-0000-0000-0000-000000000001', now(), 1);
+insert into public.lesson_importance (user_id, book_id, lesson_id, tier, reason) values (:A, 'a1000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'core', 'the rest hangs on it');
 insert into public.book_goals (user_id, book_id, goal) values (:A, 'a1000000-0000-0000-0000-000000000001', 'Charisma');
 insert into public.ingestion_jobs (book_id, user_id) values ('a1000000-0000-0000-0000-000000000001', :A);
 insert into public.ingestion_job_stage_attempts (job_id, user_id, stage) select id, user_id, 'queued' from public.ingestion_jobs where user_id = :A;
@@ -914,7 +918,92 @@ end $$;
 commit;
 select public.purge_user_data('eeeeeeee-0000-0000-0000-00000000000e');
 
-\echo == 5j. goals (file 20261203000900): a person of their own (F) sets one on their own book, not on another's; only the goal can change; a connector session sees none
+\echo == 5j. importance ranking (file 20261203000700): a person of its own (F) claims, saves a whole ranking in one step, and cannot pass the limit on core ideas
+insert into auth.users (id, aud, role, email) values ('f0000000-0000-0000-0000-00000000000f', 'authenticated', 'authenticated', 'ranking@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"f0000000-0000-0000-0000-00000000000f","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'f0000000-0000-0000-0000-00000000000f', true);
+insert into public.books (id, title, status) values ('f1000000-0000-0000-0000-0000000000a1', 'Book to rank', 'ready'), ('f1000000-0000-0000-0000-0000000000b1', 'Another book', 'ready');
+insert into public.book_sections (id, book_id, title) values ('f2000000-0000-0000-0000-0000000000a1', 'f1000000-0000-0000-0000-0000000000a1', 'S'), ('f2000000-0000-0000-0000-0000000000b1', 'f1000000-0000-0000-0000-0000000000b1', 'S');
+insert into public.source_chunks (id, book_id, section_id, text) values ('f3000000-0000-0000-0000-0000000000a1', 'f1000000-0000-0000-0000-0000000000a1', 'f2000000-0000-0000-0000-0000000000a1', 'chunk'), ('f3000000-0000-0000-0000-0000000000b1', 'f1000000-0000-0000-0000-0000000000b1', 'f2000000-0000-0000-0000-0000000000b1', 'chunk');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote)
+  select ('f4000000-0000-0000-0000-0000000000a' || g)::uuid, 'f1000000-0000-0000-0000-0000000000a1', 'f2000000-0000-0000-0000-0000000000a1', 'f3000000-0000-0000-0000-0000000000a1', 'K' || g, 'q' from generate_series(1, 6) g;
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('f4000000-0000-0000-0000-0000000000b1', 'f1000000-0000-0000-0000-0000000000b1', 'f2000000-0000-0000-0000-0000000000b1', 'f3000000-0000-0000-0000-0000000000b1', 'Elsewhere', 'q');
+do $$
+declare
+  b uuid := 'f1000000-0000-0000-0000-0000000000a1';
+  c1 uuid := 'f6000000-0000-0000-0000-0000000000c1';
+  c2 uuid := 'f6000000-0000-0000-0000-0000000000c2';
+  six jsonb;
+  three jsonb;
+begin
+  -- six ideas: at most two may be core (a fifth, rounded up)
+  select jsonb_agg(jsonb_build_object('lesson_id', id, 'tier', case when title in ('K1', 'K2') then 'core' else 'useful' end, 'reason', 'r') order by title) into six from public.lessons where book_id = b;
+  three := jsonb_set(six, '{2,tier}', '"core"');
+  if public.claim_ranking(b, c1) <> 'claimed' then raise exception 'ranking: the first claim was not given'; end if;
+  if public.claim_ranking(b, c2) <> 'busy' then raise exception 'ranking: a second claim was given'; end if;
+  if public.save_ranking(b, c2, six, 0) <> 'lost' then raise exception 'ranking: saved without the claim'; end if;
+  perform public.release_ranking(b, c2);
+  if (select claim from public.book_rankings where book_id = b) is distinct from c1 then raise exception 'ranking: another claim was released'; end if;
+  perform ulm_test.expect_err(format($q$select public.save_ranking(%L, %L, %L::jsonb, 0)$q$, b, c1, three), '%too many core%');
+  if public.save_ranking(b, c1, jsonb_set(six, '{5,lesson_id}', '"f4000000-0000-0000-0000-0000000000b1"'), 0) <> 'changed' then raise exception 'ranking: an idea of another book was ranked'; end if;
+  perform ulm_test.expect_err(format($q$select public.save_ranking(%L, %L, %L::jsonb, 0)$q$, b, c1, jsonb_set(six, '{3,tier}', '"vital"')), '23514'); -- any group was accepted
+  perform ulm_test.expect_err(format($q$select public.save_ranking(%L, %L, %L::jsonb, 0)$q$, b, c1, jsonb_set(six, '{3,reason}', '"   "')), '23514'); -- a blank reason was accepted
+  if exists (select 1 from public.lesson_importance) then raise exception 'ranking: a refused save left rows'; end if;
+  if public.save_ranking(b, c1, six, 0) <> 'saved' then raise exception 'ranking: not saved'; end if;
+  if (select count(*) from public.lesson_importance where book_id = b) <> 6 or (select count(*) from public.book_rankings where book_id = b and claim is null and ideas = 6 and ranked_at is not null) <> 1 then raise exception 'ranking: expected six ranked ideas and no claim left'; end if;
+  -- ranking again replaces the whole ranking
+  if public.claim_ranking(b, c2) <> 'claimed' or public.save_ranking(b, c2, jsonb_set(six, '{1,tier}', '"nice"'), 1) <> 'saved' then raise exception 'ranking: could not rank again'; end if;
+  if (select count(*) from public.lesson_importance where book_id = b) <> 6 or (select count(*) from public.lesson_importance where book_id = b and tier = 'core') <> 1 then raise exception 'ranking: the earlier ranking was not replaced'; end if;
+  -- an abandoned claim runs out; dropping the new one keeps the ranking
+  if public.claim_ranking(b, c1) <> 'claimed' then raise exception 'ranking: no claim after a save'; end if;
+  update public.book_rankings set claimed_at = now() - interval '3 minutes' where book_id = b;
+  if public.claim_ranking(b, c2) <> 'claimed' then raise exception 'ranking: an abandoned claim still held the book'; end if;
+  perform public.release_ranking(b, c2);
+  if (select claim from public.book_rankings where book_id = b) is not null or (select count(*) from public.lesson_importance where book_id = b) <> 6 then raise exception 'ranking: releasing did not just drop the claim'; end if;
+  perform ulm_test.expect_err($q$update public.book_rankings set book_id = 'f1000000-0000-0000-0000-0000000000b1'$q$, '42501'); -- a ranking could be moved to another book
+  perform ulm_test.expect_err($q$update public.lesson_importance set tier = 'core'$q$, '42501'); -- a group could be rewritten past the limit
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"f0000000-0000-0000-0000-00000000000f","role":"authenticated","ulm_connector":true}', true), set_config('request.jwt.claim.sub', 'f0000000-0000-0000-0000-00000000000f', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.claim_ranking('f1000000-0000-0000-0000-0000000000b1', 'f6000000-0000-0000-0000-0000000000c3')$q$, '42501'); -- a connector session claimed a ranking
+  if exists (select 1 from public.book_rankings) then raise exception 'a connector session reads rankings'; end if;
+  if exists (select 1 from public.lesson_importance) then raise exception 'a connector session reads ranked ideas'; end if;
+end $$;
+commit;
+-- even a privileged writer cannot tie one person's ranking to another's book or idea
+do $$
+begin
+  perform ulm_test.expect_err($q$insert into public.book_rankings (user_id, book_id) values ('f0000000-0000-0000-0000-00000000000f', 'a1000000-0000-0000-0000-000000000001')$q$, '23503');
+  perform ulm_test.expect_err($q$insert into public.lesson_importance (user_id, book_id, lesson_id, tier, reason) values ('f0000000-0000-0000-0000-00000000000f', 'f1000000-0000-0000-0000-0000000000a1', 'a4000000-0000-0000-0000-000000000001', 'core', 'r')$q$, '23503');
+end $$;
+-- an idea's group goes with the idea
+delete from public.lessons where id = 'f4000000-0000-0000-0000-0000000000a6';
+do $$ begin if (select count(*) from public.lesson_importance where user_id = 'f0000000-0000-0000-0000-00000000000f') <> 5 then raise exception 'ranking: a deleted idea kept its group'; end if; end $$;
+-- a book in the bin is not ranked
+update public.books set deleted_at = now() where id = 'f1000000-0000-0000-0000-0000000000b1';
+-- the functions hold that rule themselves, shown where no row rule applies (the row rule on books already hides a binned book from its owner)
+begin;
+select set_config('request.jwt.claims', '{"sub":"f0000000-0000-0000-0000-00000000000f","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'f0000000-0000-0000-0000-00000000000f', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.claim_ranking('f1000000-0000-0000-0000-0000000000b1', 'f6000000-0000-0000-0000-0000000000c5')$q$, '%book not available%');
+  perform ulm_test.expect_err($q$select public.save_ranking('f1000000-0000-0000-0000-0000000000b1', 'f6000000-0000-0000-0000-0000000000c5', '[]'::jsonb, 0)$q$, '%book not available%');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"f0000000-0000-0000-0000-00000000000f","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'f0000000-0000-0000-0000-00000000000f', true);
+do $$ begin perform ulm_test.expect_err($q$select public.claim_ranking('f1000000-0000-0000-0000-0000000000b1', 'f6000000-0000-0000-0000-0000000000c4')$q$, '%book not available%'); end $$;
+commit;
+select public.purge_user_data('f0000000-0000-0000-0000-00000000000f');
+do $$ begin if exists (select 1 from public.book_rankings where user_id = 'f0000000-0000-0000-0000-00000000000f') or exists (select 1 from public.lesson_importance where user_id = 'f0000000-0000-0000-0000-00000000000f') then raise exception 'ranking: rows left after the account was purged'; end if; end $$;
+
+\echo == 5k. goals (file 20261203000900): a person of their own (F) sets one on their own book, not on another's; only the goal can change; a connector session sees none
 insert into auth.users (id, aud, role, email) values ('ffffffff-0000-0000-0000-00000000000f', 'authenticated', 'authenticated', 'goal@ulm.test');
 begin;
 set local role authenticated;

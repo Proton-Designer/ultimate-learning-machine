@@ -110,6 +110,8 @@ export interface BookDetailLesson {
   evidenceStrength: EvidenceStrength | null;
   provenanceQuote: string;
   pageRef: number | null;
+  /** For a transcript with times: the time its quote is said ("2:05"). Such a book has no pages. */
+  timePlace?: string | null;
   sourceChunkId: string | null;
   /**
    * Real chapter/section heading, or null. Sourced from `book_sections.title`

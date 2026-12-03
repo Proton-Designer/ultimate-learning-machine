@@ -57,3 +57,14 @@ describe("the concept map screen", () => {
     expect(screen.getByTestId("two-authors-link")).toHaveAttribute("href", "/library/concepts/two-authors");
   });
 });
+
+describe("rankings that couldn't be read", () => {
+  it("are said on the map; otherwise nothing is said about them", () => {
+    const lessons = [{ lessonId: "l1", bookId: "A", bookTitle: "A", title: "t", claim: "c", quote: "q", page: 1, rank: 0, vector: null, vectorModel: null }];
+    const first = render(<ConceptMapView map={mapOf(lessons)} />);
+    expect(screen.queryByTestId("concept-rankings-failed")).toBeNull();
+    first.unmount();
+    render(<ConceptMapView map={mapOf(lessons, { rankingsFailed: true })} />);
+    expect(screen.getByTestId("concept-rankings-failed")).toHaveTextContent("Your AI rankings couldn't be loaded just now: ideas are placed by the lesson lists.");
+  });
+});

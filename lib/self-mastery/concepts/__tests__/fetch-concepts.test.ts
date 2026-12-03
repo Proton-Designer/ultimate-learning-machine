@@ -108,3 +108,28 @@ describe("vectors", () => {
     expect(storableVector(undefined)).toBeNull();
   });
 });
+
+describe("the AI rankings on the concept map", () => {
+  const lessons = [row("l1", "b1", { rank: 0 }), row("l2", "b1", { rank: 1 })];
+  const answer = (ranking: { data: unknown; error: unknown }, importance: { data: unknown; error: unknown }) => (table: string) =>
+    table === "books" ? { data: BOOKS.slice(0, 1), error: null } : table === "book_rankings" ? ranking : table === "lesson_importance" ? importance : { data: lessons, error: null };
+
+  it("a saved ranking decides which ideas are core", async () => {
+    const { client } = fakeClient(answer({ data: [{ book_id: "b1" }], error: null }, { data: [{ lesson_id: "l2", tier: "core" }, { lesson_id: "l1", tier: "nice" }], error: null }));
+    const map = await fetchConceptMap(client, "u");
+    expect(map.concepts.map((c) => [c.id, c.core])).toEqual([["l2", true], ["l1", false]]);
+    expect(map.rankingsFailed).toBeUndefined();
+  });
+  it("rankings that can't be read: the map still stands, by the lists, and says so", async () => {
+    const { client } = fakeClient(answer({ data: null, error: { message: "down" } }, { data: [], error: null }));
+    const map = await fetchConceptMap(client, "u");
+    expect(map.rankingsFailed).toBe(true);
+    expect(map.concepts.map((c) => [c.id, c.core])).toEqual([["l1", true], ["l2", false]]);
+  });
+  it("without the database file nothing is said and nothing changes", async () => {
+    const { client } = fakeClient(answer({ data: null, error: { code: "PGRST205" } }, { data: [], error: null }));
+    const map = await fetchConceptMap(client, "u");
+    expect(map.rankingsFailed).toBeUndefined();
+    expect(map.concepts.map((c) => c.id)).toEqual(["l1", "l2"]);
+  });
+});

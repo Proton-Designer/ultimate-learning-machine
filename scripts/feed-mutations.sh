@@ -61,8 +61,8 @@ if [ "$MODE" = stack ]; then
   # a second layer for the other; the combined plant below removes both).
   plant st_lessons_not_active_shown "$BF" '    .eq("status", "active")
 ' ''
-  plant st_lessons_unfinished_book_shown "$BF" '    .eq("books.status", "ready")
-' ''
+  plant st_lessons_unfinished_book_shown "$BF" '      .is("books.deleted_at", null)
+      .eq("books.status", "ready");' '      .is("books.deleted_at", null);'
   plant st_quiz_warm_up_dropped "$BF" 'e.reason === "due" || e.reason === "warm_up"' 'e.reason === "due"'
   plant st_quiz_new_cards_reach_the_feed "$BF" '{ limitDue: FEED_MAX_QUIZZES, limitNew: 0 });
   const due = entries.filter((e) => e.reason === "due" || e.reason === "warm_up")' '{ limitDue: FEED_MAX_QUIZZES, limitNew: 5 });
@@ -85,9 +85,9 @@ plant lessons_status_filter_removed "$BF" '    .eq("status", "active")
 ' ''
 plant lessons_hidden_filter_removed "$BF" '    .is("books.deleted_at", null)
 ' ''
-plant lessons_ready_filter_removed "$BF" '    .eq("books.status", "ready")
-' ''
-plant lessons_limit_removed "$BF" '    .limit(FEED_MAX_LESSONS);' '    .limit(100000);'
+plant lessons_ready_filter_removed "$BF" '      .is("books.deleted_at", null)
+      .eq("books.status", "ready");' '      .is("books.deleted_at", null);'
+plant lessons_limit_removed "$BF" '.order("rank", { ascending: true }).limit(FEED_MAX_LESSONS);' '.order("rank", { ascending: true }).limit(100000);'
 plant quiz_warm_up_dropped "$BF" 'e.reason === "due" || e.reason === "warm_up"' 'e.reason === "due"'
 plant quiz_new_cards_asked "$BF" 'limitDue: FEED_MAX_QUIZZES, limitNew: 0' 'limitNew: 5, limitDue: FEED_MAX_QUIZZES'
 plant quiz_new_entries_kept "$BF" 'e.reason === "due" || e.reason === "warm_up"' 'true'
