@@ -548,5 +548,28 @@ describe("15h: an outage never throws an answer away", () => {
     for (let i = 0; i < 5; i++) last = await replayPendingReviews(client, storage, "sess-1");
     expect(last!.failures[0]?.classification).toBe("transient-exhausted");
   });
+
+  it("a permanent error is dropped even when its text also has outage wording (a refusal is never kept for ever)", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-a" }));
+    const rpc = vi.fn(async () => ({ data: null, error: { message: "submit_review: rating must be 1..4 (network error while checking)" }, status: 400 }));
+    const client = { rpc } as unknown as ReturnType<typeof createClient>;
+    const r = await replayPendingReviews(client, storage, "sess-1");
+    expect(r.failures[0]?.classification).toBe("permanent");
+    expect(await loadPendingReviews(storage)).toEqual([]);
+  });
+
+  it("an answer that an older build already counted past the limit is still kept during an outage", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-a" }));
+    const stored = JSON.parse((await storage.getItem("self-mastery.session.offline-review-queue.v1"))!);
+    stored[0].attempts = 9;
+    await storage.setItem("self-mastery.session.offline-review-queue.v1", JSON.stringify(stored));
+    const rpc = vi.fn(async () => ({ data: null, error: { message: "Failed to fetch" }, status: 0 }));
+    const client = { rpc } as unknown as ReturnType<typeof createClient>;
+    const r = await replayPendingReviews(client, storage, "sess-1");
+    expect(r.failures[0]?.classification).toBe("transient-retrying");
+    expect((await loadPendingReviews(storage)).map((x) => x.id)).toEqual(["a"]);
+  });
 });
 });
