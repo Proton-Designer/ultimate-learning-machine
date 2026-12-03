@@ -109,6 +109,15 @@ describe("reading the answer", () => {
     expect(read(words(50), "t".repeat(500))!.title).toHaveLength(MAX_TITLE_CHARS);
     expect(read(`a\u0000b\r\n${words(50)}`)!.story.startsWith("ab\nword")).toBe(true);
   });
+  it("never leaves half a character: not where the story or title is cut, and not one the AI sent", () => {
+    const start = `${words(60)} `;
+    const endless = `${start}${"x".repeat(MAX_STORY_CHARS - 1 - start.length)}😀 tail`; // the limit falls inside the emoji, and no sentence ends
+    expect(read(endless)!.story).toBe(endless.slice(0, MAX_STORY_CHARS - 1));
+    expect(read(words(50), `${"t".repeat(MAX_TITLE_CHARS - 1)}😀`)!.title).toBe("t".repeat(MAX_TITLE_CHARS - 1));
+    const sent = read(`half \ud83d ${words(50)}`, "one \ude00")!;
+    expect(sent.story.startsWith("half \ufffd word")).toBe(true);
+    expect(sent.title).toBe("one \ufffd");
+  });
   it("a fenced answer is accepted", () => {
     expect(readStory(`\`\`\`json\n${JSON.stringify({ story: words(50) })}\n\`\`\``, "L")).not.toBeNull();
   });

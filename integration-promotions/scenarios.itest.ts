@@ -135,6 +135,15 @@ describe("writing a missing scenario question, on the real tables", () => {
     psql(`update public.cards set suspended_at = null, suspended_reason = null where lesson_id = '${id("b", 32)}'`);
   });
 
+  it("a reply carrying half an emoji and a NUL still becomes a saved card", async () => {
+    const reply = JSON.parse(GOOD) as { scenario_prompt: string; answer: string };
+    ai.chat.mockReset();
+    ai.chat.mockResolvedValue({ ok: true, content: JSON.stringify({ scenario_prompt: reply.scenario_prompt.replace("induction", "induction \ud83d\u0000"), answer: `${reply.answer} \ude00 Then check.` }) });
+    expect(await scenarios.writeScenarios(dbB, B, id("b", 1))).toEqual({ status: "ran", written: 1, rejected: 0, left: 0, stopped: null });
+    expect(psql(`select prompt like '%induction \ufffd %', answer like '%\ufffd Then check.' from public.cards where lesson_id = '${id("b", 32)}' and prompt_type = 'application'`)).toBe("t|t");
+    psql(`delete from public.cards where lesson_id = '${id("b", 32)}' and prompt_type = 'application'`);
+  });
+
   it("writes the card and its schedule row for the lesson that has none; it waits like any other, then is served", async () => {
     ai.chat.mockReset();
     ai.chat.mockResolvedValue({ ok: true, content: GOOD });

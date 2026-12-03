@@ -61,6 +61,8 @@ echo "clean run ($MODE): passes"
 
 if [ "$MODE" = stack ]; then
   # NOT planted (equivalent on a real database): the user_id filters and the books "deleted_at" filter of the list (each a second layer behind a row rule; the unit plants cover their text)
+  plant st_story_cut_through_a_character "$STORY" 'const head = cutWhole(text, end);' 'const head = text.slice(0, end);'
+  plant st_title_cut_through_a_character "$STORY" 'cutWhole(named, MAX_TITLE_CHARS)' 'named.slice(0, MAX_TITLE_CHARS)'
   plant st_archived_listed "$STORE" '.eq("user_id", userId).eq("status", "active").in("id", ids)' '.eq("user_id", userId).in("id", ids)'
   plant st_unfinished_listed "$STORE" '.eq("status", "ready").is("deleted_at", null).in("id"' '.is("deleted_at", null).in("id"'
   plant st_oldest_first "$STORE" '.order("made_at", { ascending: false })' '.order("made_at", { ascending: true })'
@@ -82,6 +84,7 @@ if [ "$MODE" = stack ]; then
   sqlplant sql_read_by_all "alter policy lesson_stories_own_row on public.lesson_stories using (true) with check (true)"
   sqlplant sql_rls_off "alter table public.lesson_stories disable row level security"
   sqlplant sql_connector "drop policy lesson_stories_no_connector on public.lesson_stories"
+  sqlplant sql_connector_may_insert "drop policy lesson_stories_no_connector on public.lesson_stories; create policy lesson_stories_no_connector on public.lesson_stories as restrictive for select to authenticated using (coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'ulm_connector', '') <> 'true')"
   sqlplant sql_signed_out "grant select, insert, delete on public.lesson_stories to anon"
   fk() { echo "alter table public.lesson_stories drop constraint lesson_stories_lesson_fkey, add constraint lesson_stories_lesson_fkey foreign key $1 on delete $2"; }
   sqlplant sql_any_lesson "$(fk '(lesson_id) references public.lessons (id)' cascade)" "$(fk '(user_id, lesson_id) references public.lessons (user_id, id)' cascade)"
@@ -92,6 +95,9 @@ if [ "$MODE" = stack ]; then
   [ $bad -eq 0 ]; exit $?
 fi
 # ---- storage ----
+plant story_cut_through_a_character "$STORY" 'const head = cutWhole(text, end);' 'const head = text.slice(0, end);'
+plant title_cut_through_a_character "$STORY" 'cutWhole(named, MAX_TITLE_CHARS)' 'named.slice(0, MAX_TITLE_CHARS)'
+plant story_half_character_kept "$STORY" 'storable(text).replace(' 'text.replace(/\u0000/g, "").replace('
 plant list_without_owner "$STORE" 'select("lesson_id, title, story, made_at").eq("user_id", userId)' 'select("lesson_id, title, story, made_at")'
 plant load_without_owner "$STORE" 'select("lesson_id, title, story").eq("user_id", userId)' 'select("lesson_id, title, story")'
 plant remove_without_owner "$STORE" '.delete().eq("user_id", userId).eq("lesson_id", lessonId)' '.delete().eq("lesson_id", lessonId)'

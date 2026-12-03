@@ -14,10 +14,12 @@ import { signJwt } from "../integration/fake-services";
 import type { Database } from "@/lib/supabase/database.types";
 
 const sent: string[] = [];
+/** What the fake AI answers next, when a test sets it. */
+let next: string | null = null;
 vi.mock("@/lib/ai/gateway", () => ({
   gatewayChat: async (_c: unknown, user: string, _f: string, messages: { content: string }[]) => {
     sent.push(messages.map((m) => m.content).join("\n"));
-    return { ok: true, content: JSON.stringify({ example: `made for ${user.slice(0, 1)}` }) };
+    return { ok: true, content: JSON.stringify({ example: next ?? `made for ${user.slice(0, 1)}` }) };
   },
 }));
 
@@ -146,6 +148,8 @@ describe("About you and examples, as two people", () => {
     await expect(store.saveAbout(connectorA, A, { role: "by an app", businesses: "", goals: "" })).rejects.toMatchObject({ code: "42501" });
     expect((await connectorA.from("user_context").update({ role: "by an app" }).eq("user_id", A).select()).data).toEqual([]);
     expect((await connectorA.from("lesson_examples").update({ example: "by an app" }).eq("user_id", A).select()).data).toEqual([]);
+    // a plain insert too, on a lesson of theirs that has none yet
+    expect((await connectorA.from("lesson_examples").insert({ user_id: A, lesson_id: id("a", 11), example: "by an app" })).error?.code).toBe("42501");
     await store.removeExample(connectorA, A, id("a", 10));
     await store.saveAbout(connectorA, A, { role: "", businesses: "", goals: "" });
     expect(counts()).toBe("2:2");
@@ -170,6 +174,19 @@ describe("About you and examples, as two people", () => {
     for (const text of ["   ", "a".repeat(2001)]) await expect(store.saveExample(dbA, A, id("a", 11), text)).rejects.toMatchObject({ code: "23514" });
     await store.saveAbout(dbA, A, { role: "a".repeat(200), businesses: "b".repeat(1000), goals: "g".repeat(1000) });
     await store.saveExample(dbA, A, id("a", 11), "e".repeat(2000));
+  });
+
+  it("an answer cut in the middle of an emoji, or carrying half of one or a NUL, is really saved: the paid answer is not lost", async () => {
+    await expect(store.saveExample(dbA, A, id("a", 11), "half \ud83d")).rejects.toBeTruthy(); // why: the database refuses half a character
+    for (const [made, kept] of [
+      [`${"a".repeat(1498)}😀${"b".repeat(20)}`, `${"a".repeat(1498)}…`],
+      ["half \ud83d of one\u0000, whole 😀", "half \ufffd of one, whole 😀"],
+    ]) {
+      next = made!;
+      expect(await example.makeExample(dbA, A, id("a", 11))).toEqual({ status: "made", example: kept });
+      expect((await store.loadExamples(dbA, A, [id("a", 11)])).examples.get(id("a", 11))).toBe(kept);
+    }
+    next = null;
   });
 
   it("applying the file again keeps the rows and the rules", async () => {

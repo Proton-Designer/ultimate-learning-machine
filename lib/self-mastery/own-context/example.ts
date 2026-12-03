@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { gatewayChat } from "@/lib/ai/gateway";
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import type { Database } from "@/lib/supabase/database.types";
 import { isEmptyAbout, type AboutYou } from "./fields";
 import { loadAbout, loadExamples, saveExample } from "./store";
@@ -61,9 +62,9 @@ export function readExample(content: string): string | null {
   }
   const parsed = Answer.safeParse(json);
   if (!parsed.success) return null;
-  const example = parsed.data.example.replace(/\u0000/g, "").trim();
+  const example = storable(parsed.data.example).trim();
   if (!example) return null;
-  return example.length > MAX_EXAMPLE_CHARS ? `${example.slice(0, MAX_EXAMPLE_CHARS - 1).trimEnd()}…` : example;
+  return example.length > MAX_EXAMPLE_CHARS ? `${cutWhole(example, MAX_EXAMPLE_CHARS - 1).trimEnd()}…` : example;
 }
 
 export type ExampleBlocker = "not_set_up" | "no_profile" | "no_lesson" | "no_key";

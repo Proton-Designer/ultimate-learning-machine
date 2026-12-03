@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { gatewayChat } from "@/lib/ai/gateway";
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import type { Database } from "@/lib/supabase/database.types";
 import { MAX_LESSON_FIELD_CHARS, fetchLesson, type ExampleLesson } from "@/lib/self-mastery/own-context/example";
 import { loadStories, saveStory, type Story } from "./store";
@@ -43,7 +44,7 @@ export function questionFor(lesson: ExampleLesson): string {
 
 const Answer = z.object({ title: z.string().optional(), story: z.string() });
 const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
-const clean = (text: string) => text.replace(/\u0000/g, "").replace(/\r\n?/g, "\n").trim();
+const clean = (text: string) => storable(text).replace(/\r\n?/g, "\n").trim();
 
 /** Cut to the word and character limits, back to the end of the last whole sentence that fits. */
 function fit(text: string): string {
@@ -51,7 +52,7 @@ function fit(text: string): string {
   let end = words.length > MAX_STORY_WORDS ? words[MAX_STORY_WORDS - 1]!.index + words[MAX_STORY_WORDS - 1]![0].length : text.length;
   end = Math.min(end, MAX_STORY_CHARS);
   if (end >= text.length) return text;
-  const head = text.slice(0, end);
+  const head = cutWhole(text, end);
   const sentence = head.match(/^[\s\S]*[.!?]["”'’)]*(?=\s|$)/)?.[0];
   return (sentence && sentence.length > head.length / 2 ? sentence : head).trimEnd();
 }
@@ -69,7 +70,8 @@ export function readStory(content: string, lessonTitle: string): Story | null {
   if (!parsed.success) return null;
   const story = fit(clean(parsed.data.story));
   if (wordCount(story) < MIN_STORY_WORDS) return null;
-  const title = (clean(parsed.data.title ?? "") || clean(lessonTitle) || "A story").replace(/\s+/g, " ").slice(0, MAX_TITLE_CHARS).trim();
+  const named = (clean(parsed.data.title ?? "") || clean(lessonTitle) || "A story").replace(/\s+/g, " ");
+  const title = cutWhole(named, MAX_TITLE_CHARS).trim();
   return { title, story };
 }
 
