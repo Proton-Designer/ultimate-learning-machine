@@ -463,6 +463,26 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"lesson_angles": {
+                  Row: {
+                    "content": Json,"kind": string,"lesson_id": string,"made_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "content": Json,"kind": string,"lesson_id": string,"made_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "content"?: Json,"kind"?: string,"lesson_id"?: string,"made_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lesson_angles_lesson_fkey"
+      columns: ["user_id","lesson_id"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"lesson_stories": {
                   Row: {
                     "lesson_id": string,"made_at": string,"story": string,"title": string,"user_id": string

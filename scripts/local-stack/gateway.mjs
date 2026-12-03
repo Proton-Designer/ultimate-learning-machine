@@ -176,6 +176,12 @@ function fakeText(json) {
     while (lines.length < 10) lines.push({ speaker: lines.length % 2 ? "B" : "A", text: filler });
     return JSON.stringify({ title: `Local fake conversation ${n}`, lines });
   }
+  // "more on this idea": a made-up full lesson in four parts, or one made-up text
+  if (typeof system === "string" && /about_the_reader/.test(system)) {
+    const line = "This is a made-up sentence for the local check, and no real AI service was used to write it. ";
+    if (/in four parts/.test(system)) return JSON.stringify({ why: line.repeat(8), idea: line.repeat(8), example: line.repeat(8), use: line.repeat(8) });
+    return JSON.stringify({ text: line.repeat(6) });
+  }
   if (typeof system === "string" && /short spoken story/i.test(system)) {
     const n = ++fakeStories;
     return JSON.stringify({ title: `Local fake story ${n}`, story: "Maya runs a small bakery and tries this lesson on a quiet morning. ".repeat(4) + "\n\n" + "By the end of the week she can see the difference it makes. No real AI service was used." });
