@@ -609,8 +609,124 @@ describe("RetrievalSessionOverlay", () => {
       await user.click(screen.getByRole("button", { name: "Good" }));
 
       await waitFor(() => expect(screen.getByText(/couldn.t be saved/i)).toBeInTheDocument());
+      expect(document.body.textContent).not.toMatch(/submit_review|must be 1\.\.4/); // the database's own words are never shown (15h)
       // Still advances -- one card's permanent failure doesn't strand the rest of the session.
       await waitFor(() => expect(screen.getByText("Second")).toBeInTheDocument());
+    });
+
+    describe("15h: a rating that is lost for good is said plainly, and never with raw database text", () => {
+      type Failure = { id: string; cardId: string; error: string; classification: string };
+      const RAW = "submit_review: rating must be 1..4 (SQLSTATE 22023) detail: Key (card_id)=(secret-1)";
+      async function gradeThrough(passes: { succeeded: string[]; failures: Failure[] }[], prompts = ["Only prompt", "Second"]) {
+        loadTodaysSessionMock.mockResolvedValue(builtSession(prompts.map((p, i) => card(`c${i + 1}`, p))));
+        revealCardAnswerMock.mockResolvedValue("Answer text");
+        finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 0, studyMethods: [] });
+        replayPendingReviewsMock.mockReset();
+        // call 1 is the mount flush; then one pass per grade
+        replayPendingReviewsMock.mockResolvedValueOnce({ succeeded: [], failures: [] });
+        for (const p of passes) replayPendingReviewsMock.mockResolvedValueOnce(p);
+        replayPendingReviewsMock.mockResolvedValue({ succeeded: ["x"], failures: [] });
+        const user = userEvent.setup();
+        render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+        return user;
+      }
+      async function gradeCard(user: ReturnType<typeof userEvent.setup>, prompt: string) {
+        await waitFor(() => expect(screen.getByText(prompt)).toBeInTheDocument());
+        await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+        await waitFor(() => expect(screen.getByRole("button", { name: "Good" })).toBeInTheDocument());
+        await user.click(screen.getByRole("button", { name: "Good" }));
+      }
+
+      it("a refused rating (permanent): names the card, says it was not saved, shows none of the database's words, and the session goes on", async () => {
+        const user = await gradeThrough([{ succeeded: [], failures: [{ id: "q1", cardId: "c1", error: RAW, classification: "permanent" }] }]);
+        await gradeCard(user, "Only prompt");
+        const note = await screen.findByTestId("lost-rating-notice");
+        expect(note).toHaveTextContent("Your rating for “Only prompt” couldn't be saved");
+        expect(note).toHaveTextContent("ULM turned it down");
+        expect(note).toHaveTextContent("will come back in a later session");
+        expect(document.body.textContent).not.toMatch(/SQLSTATE|submit_review|secret-1|must be 1\.\.4/);
+        await waitFor(() => expect(screen.getByText("Second")).toBeInTheDocument());
+      });
+
+      it("a rating given up on after several tries (transient-exhausted) is said too, in its own words", async () => {
+        const user = await gradeThrough([{ succeeded: [], failures: [{ id: "q1", cardId: "c1", error: RAW, classification: "transient-exhausted" }] }]);
+        await gradeCard(user, "Only prompt");
+        const note = await screen.findByTestId("lost-rating-notice");
+        expect(note).toHaveTextContent("Your rating for “Only prompt” couldn't be saved after several tries");
+        expect(document.body.textContent).not.toMatch(/SQLSTATE|submit_review|secret-1/);
+        await waitFor(() => expect(screen.getByText("Second")).toBeInTheDocument());
+      });
+
+      it("the message stays while the person goes on grading, and is on the end screen too, until it is dismissed", async () => {
+        const user = await gradeThrough([{ succeeded: [], failures: [{ id: "q1", cardId: "c1", error: RAW, classification: "permanent" }] }]);
+        await gradeCard(user, "Only prompt");
+        await screen.findByTestId("lost-rating-notice");
+        await gradeCard(user, "Second");
+        await waitFor(() => expect(screen.getByText("Session complete.")).toBeInTheDocument());
+        expect(screen.getByTestId("lost-rating-notice")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Dismiss lost rating message" }));
+        expect(screen.queryByTestId("lost-rating-notice")).not.toBeInTheDocument();
+      });
+
+      it("a long card prompt is shortened in the message", async () => {
+        const long = "Why does spacing out the repetitions of a fact make it last so much longer than cramming it all in one evening?";
+        const user = await gradeThrough([{ succeeded: [], failures: [{ id: "q1", cardId: "c1", error: RAW, classification: "permanent" }] }], [long, "Second"]);
+        await gradeCard(user, long);
+        const note = await screen.findByTestId("lost-rating-notice");
+        expect(note.textContent).toContain("…");
+        expect(note.textContent).not.toContain("cramming it all in one evening");
+      });
+
+      it("two lost ratings in one pass: one message with the count (and the first card named)", async () => {
+        const user = await gradeThrough([
+          { succeeded: [], failures: [{ id: "q1", cardId: "c1", error: RAW, classification: "permanent" }, { id: "q2", cardId: "c2", error: RAW, classification: "transient-exhausted" }] },
+        ]);
+        await gradeCard(user, "Only prompt");
+        const note = await screen.findByTestId("lost-rating-notice");
+        expect(note).toHaveTextContent("2 ratings couldn't be saved");
+        expect(note).toHaveTextContent("Only prompt");
+      });
+
+      it("a rating from an earlier session (a card not in this one) is called 'An earlier rating'", async () => {
+        const user = await gradeThrough([{ succeeded: [], failures: [{ id: "old", cardId: "not-here", error: RAW, classification: "permanent" }] }]);
+        await gradeCard(user, "Only prompt");
+        expect(await screen.findByTestId("lost-rating-notice")).toHaveTextContent("An earlier rating couldn't be saved");
+      });
+
+      it("the same lost rating reported twice is one message, not two", async () => {
+        const f = { id: "q1", cardId: "c1", error: RAW, classification: "permanent" };
+        const user = await gradeThrough([{ succeeded: [], failures: [f] }, { succeeded: [], failures: [f] }]);
+        await gradeCard(user, "Only prompt");
+        await screen.findByTestId("lost-rating-notice");
+        await gradeCard(user, "Second");
+        await waitFor(() => expect(screen.getByText("Session complete.")).toBeInTheDocument());
+        expect(screen.getByTestId("lost-rating-notice").textContent).not.toMatch(/2 ratings/);
+      });
+
+      it("a lost rating found by the flush when the session opens (an earlier interrupted session) is said too", async () => {
+        loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+        replayPendingReviewsMock.mockReset();
+        replayPendingReviewsMock.mockResolvedValue({ succeeded: [], failures: [{ id: "old", cardId: "gone", error: RAW, classification: "transient-exhausted" }] });
+        render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+        expect(await screen.findByTestId("lost-rating-notice")).toHaveTextContent("An earlier rating couldn't be saved");
+        expect(document.body.textContent).not.toMatch(/SQLSTATE|submit_review/);
+      });
+
+      it("a rating that is only WAITING (transient-retrying) is not a lost one: the waiting notice shows, no lost message", async () => {
+        const user = await gradeThrough([{ succeeded: [], failures: [{ id: "q1", cardId: "c1", error: "Failed to fetch", classification: "transient-retrying" }] }]);
+        await gradeCard(user, "Only prompt");
+        await waitFor(() => expect(screen.getByText("Second")).toBeInTheDocument());
+        expect(screen.queryByTestId("lost-rating-notice")).not.toBeInTheDocument();
+        // and the person is told it is waiting (not saved yet, kept on this device, will be sent)
+        expect(screen.getByTestId("grade-queued-notice")).toHaveTextContent(/isn.t saved yet. It is kept on this device and will be saved when ULM answers/);
+      });
+
+      it("the waiting message does not show when the answer was saved", async () => {
+        const user = await gradeThrough([{ succeeded: ["q1"], failures: [] }]);
+        await gradeCard(user, "Only prompt");
+        await waitFor(() => expect(screen.getByText("Second")).toBeInTheDocument());
+        expect(screen.queryByTestId("grade-queued-notice")).not.toBeInTheDocument();
+      });
     });
 
     describe("15g: 'You reviewed N cards' counts only ratings that were saved or are safely queued", () => {

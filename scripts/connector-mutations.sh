@@ -41,6 +41,7 @@ MIG=supabase/migrations/20261202000300_connector_session_guard.sql
 # policies, so applying it again replaces them), run the stack tests, then apply the real file again. Stack mode only.
 sqlplant() { # name regex replacement
   local name="$1" pattern="$2" repl="$3" tmp
+  if [ -n "${ONLY:-}" ] && [[ ",$ONLY," != *",$name,"* ]]; then return; fi
   n=$((n + 1))
   tmp=$(mktemp)
   if ! python3 - "$MIG" "$tmp" "$pattern" "$repl" <<'PY'
@@ -61,6 +62,8 @@ PY
   else echo "PLANT $name: caught -> $(echo "$out" | grep -m1 -E '^ *(FAIL|AssertionError|Error)|×' | cut -c1-150)"; fi
 }
 
+MIG2=supabase/migrations/20261202000400_connector_session_guard_more.sql
+sqlplant2() { local keep=$MIG; MIG=$MIG2; sqlplant "$@"; MIG=$keep; } # the same, for the 14c1 file
 O=lib/mcp/oauth.ts; T=lib/mcp/tokens.ts; AU=lib/mcp/active-user.ts; AA=lib/mcp/act-as.ts; S=lib/mcp/session.ts
 PO=lib/mcp/public-origin.ts; EN=lib/mcp/enabled.ts; AP=lib/mcp/authorize-page.ts; AF=lib/mcp/auth-failure-limit.ts
 RA=app/api/mcp/oauth/authorize/route.ts; RT=app/api/mcp/oauth/token/route.ts; RR=app/api/mcp/oauth/register/route.ts
@@ -117,6 +120,21 @@ if [ "$MODE" = stack ]; then
   sqlplant st_guard_claim_name_differs "'ulm_connector'" "'ulm_connect'"
   sqlplant st_guard_claim_value_differs "<> 'true'" "<> 'yes'"
   sqlplant st_guard_everyone_refused "<> 'true'\)" "<> 'true' and false)"
+  # 14c1: the same pattern on five more tables (supabase/migrations/20261202000400_connector_session_guard_more.sql). Each policy made permissive
+  # (so the table's own row rule lets the connector through again) must be noticed by guard-more.itest.ts; three over-wide policies as well.
+  for pol in user_api_keys:insert user_api_keys:update user_api_keys:delete user_api_keys:select user_ai_preferences:insert user_ai_preferences:update \
+             user_ai_preferences:delete user_settings:insert user_settings:update user_settings:delete profiles:insert profiles:update profiles:delete \
+             push_subscriptions:insert push_subscriptions:update push_subscriptions:delete push_subscriptions:select; do
+    t=${pol%%:*}; c=${pol##*:}
+    sqlplant2 "st_more_${t}_${c}_permissive" "(create policy ${t}_no_connector_${c} on public\\.${t} as) restrictive" '\1 permissive'
+  done
+  sqlplant2 st_more_profiles_update_also_blocks_reads '(create policy profiles_no_connector_update on public\.profiles as restrictive for) update' '\1 all'
+  sqlplant2 st_more_settings_delete_also_blocks_reads '(create policy user_settings_no_connector_delete on public\.user_settings as restrictive for) delete' '\1 all'
+  sqlplant2 st_more_ai_preferences_update_also_blocks_reads '(create policy user_ai_preferences_no_connector_update on public\.user_ai_preferences as restrictive for) update' '\1 all'
+  sqlplant2 st_more_claim_name_differs "'ulm_connector'" "'ulm_connect'"
+  sqlplant2 st_more_claim_value_differs "<> 'true'" "<> 'yes'"
+  sqlplant2 st_more_everyone_refused "<> 'true'\)" "<> 'true' and false)"
+  sqlplant2 st_more_api_keys_select_unguarded '(create policy user_api_keys_no_connector_select on public\.user_api_keys as restrictive for select) to authenticated' '\1 to anon'
   echo "stack plants: $n planted, $bad not caught"
   [ $bad -eq 0 ]; exit $?
 fi
