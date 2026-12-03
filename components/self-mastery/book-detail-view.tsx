@@ -131,6 +131,10 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
             totalCount={book.lessons.reduce((n, l) => n + l.cards.length, 0)}
           />
           {finalTest ? <BookTestCard bookId={bookId} test={finalTest} /> : null}
+          <Link href={`/library/${bookId}/recall`} className="flex min-h-11 flex-col justify-center rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="recall-link">
+            <span className="text-sm font-medium text-foreground">Write what you remember</span>
+            <span className="text-xs text-muted-foreground">From memory first, then compare with this book&apos;s ideas.</span>
+          </Link>
           <Link href={`/library/${bookId}/podcast`} className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="podcast-link">
             <Mic className="size-5 shrink-0 text-muted-foreground" aria-hidden />
             <span className="flex min-w-0 flex-col">

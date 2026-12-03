@@ -49,4 +49,11 @@ describe("the concept map screen", () => {
     render(<ConceptMapView map={mapOf(shared, { truncated: true })} />);
     expect(screen.getByRole("status")).toHaveTextContent("this map shows the first 2 lessons");
   });
+  it("links to the two-books page once there are two books, and not before", () => {
+    const view = render(<ConceptMapView map={mapOf([shared[0]!])} />);
+    expect(screen.queryByTestId("two-authors-link")).toBeNull();
+    view.unmount();
+    render(<ConceptMapView map={mapOf(shared, { matchingAvailable: false })} />);
+    expect(screen.getByTestId("two-authors-link")).toHaveAttribute("href", "/library/concepts/two-authors");
+  });
 });
