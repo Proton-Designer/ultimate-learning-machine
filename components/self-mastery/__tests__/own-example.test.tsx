@@ -5,6 +5,7 @@ import { LessonCard } from "../lesson-card";
 
 const makeOwnExample = vi.fn();
 const removeOwnExample = vi.fn();
+vi.mock("@/app/(app)/library/[bookId]/story-actions", () => ({ makeLessonStory: vi.fn(), removeLessonStory: vi.fn() }));
 vi.mock("@/app/(app)/library/[bookId]/example-actions", () => ({ makeOwnExample: (id: string) => makeOwnExample(id), removeOwnExample: (id: string) => removeOwnExample(id) }));
 vi.mock("@/components/promotions/promote-lesson-sheet", () => ({ PromoteLessonSheet: () => null }));
 vi.mock("../provenance-drill-down", () => ({ ProvenanceDrillDown: () => null }));
@@ -128,6 +129,17 @@ describe("the lesson reads in order", () => {
     const at = ["Why it works", "THE-WHY", "The idea", "THE-IDEA", "THE-QUOTE", "From your world", "THE-EXAMPLE", "How to use it", "THE-HOW"].map((s) => text.indexOf(s));
     expect(at.every((n) => n >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+  it("the story sits after how to use it; not offered or unreadable, the lesson still reads", () => {
+    const full = render(<LessonCard lesson={lesson as never} story={{ story: { title: "THE-STORY", story: "Once." } }} />);
+    const text = full.container.textContent!;
+    expect(text.indexOf("THE-STORY")).toBeGreaterThan(text.indexOf("THE-HOW"));
+    full.unmount();
+    const none = render(<LessonCard lesson={lesson as never} />);
+    expect(screen.queryByTestId("lesson-story")).toBeNull();
+    none.unmount();
+    render(<LessonCard lesson={lesson as never} story="failed" />);
+    expect(screen.getByText(/story couldn't be loaded just now/)).toBeInTheDocument();
   });
   it("not offered: the lesson reads without the section", () => {
     render(<LessonCard lesson={lesson as never} />);

@@ -1,0 +1,130 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useNarration } from "@/components/reader/use-narration";
+import { playlist, storyAt } from "@/lib/self-mastery/stories/playlist";
+import type { ListedStory } from "@/lib/self-mastery/stories/store";
+import { StoryText } from "./lesson-story";
+
+export const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
+export const CANNOT_READ = "This browser can't read aloud. You can read every story below.";
+
+/**
+ * The Stories list: play, pause, speed, previous and next; one story follows another. The voice is the browser's own (the reader's narrator). The text to read
+ * is fixed when the player appears: the page gives it a new key when the stories change (see StoriesView).
+ */
+export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
+  const [{ words, starts }] = useState(() => playlist(stories));
+  const [current, setCurrent] = useState(0);
+  const [rate, setRate] = useState<number>(1);
+  const [ended, setEnded] = useState(false);
+  /** The word to go on from. */
+  const at = useRef(0);
+
+  const narration = useNarration({
+    words,
+    rate,
+    voiceUri: null,
+    onWord: (word) => {
+      at.current = word;
+      setCurrent(storyAt(starts, word));
+    },
+    onFinish: () => {
+      at.current = 0;
+      setCurrent(0);
+      setEnded(true);
+    },
+  });
+  const { restart, pause, start, speaking, supported, error } = narration;
+
+  // a new speed applies at once to what is being read
+  useEffect(() => {
+    restart();
+  }, [rate, restart]);
+
+  const playFrom = (word: number) => {
+    setEnded(false);
+    at.current = word;
+    setCurrent(storyAt(starts, word));
+    start(word);
+  };
+  /** Previous and next: keep playing when playing, otherwise only move there. */
+  const go = (index: number) => {
+    setEnded(false);
+    at.current = starts[index]!;
+    setCurrent(index);
+    if (speaking) start(starts[index]!);
+  };
+
+  const here = Math.min(current, stories.length - 1);
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {supported ? (
+        <div className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card p-4" data-testid="story-controls">
+          <p className="text-sm [overflow-wrap:anywhere]" data-testid="now-story">
+            Story {here + 1} of {stories.length}: <span className="font-medium">{stories[here]?.title}</span>
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" className="min-h-11" disabled={here === 0} onClick={() => go(here - 1)}>
+              <SkipBack aria-hidden className="size-4" /> Previous
+            </Button>
+            {speaking ? (
+              <Button type="button" className="min-h-11" onClick={() => (at.current = pause())}>
+                <Pause aria-hidden className="size-4" /> Pause
+              </Button>
+            ) : (
+              <Button type="button" className="min-h-11" onClick={() => playFrom(at.current)}>
+                <Play aria-hidden className="size-4" /> Play
+              </Button>
+            )}
+            <Button type="button" variant="outline" className="min-h-11" disabled={here >= stories.length - 1} onClick={() => go(here + 1)}>
+              Next <SkipForward aria-hidden className="size-4" />
+            </Button>
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              Speed
+              <select value={rate} onChange={(e) => setRate(Number(e.target.value))} className="h-11 rounded-md border bg-background px-2">
+                {SPEEDS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}×
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">One story follows another. Keep this page open; some phones stop reading when the screen locks.</p>
+          <p aria-live="polite" className="text-sm empty:hidden" data-testid="story-status">
+            {error ? "The browser's voice stopped. Press Play to try again, or read the story below." : ended ? "That was the last story." : null}
+          </p>
+        </div>
+      ) : (
+        <p className="text-sm" role="status" data-testid="cannot-read">
+          {CANNOT_READ}
+        </p>
+      )}
+
+      <ol className="flex min-w-0 flex-col gap-3">
+        {stories.map((s, i) => (
+          <li key={s.lessonId} id={`story-${s.lessonId}`} aria-current={supported && i === here ? "true" : undefined} className="flex min-w-0 scroll-mt-20 flex-col items-start gap-2 rounded-2xl border border-border/40 bg-card p-4 aria-[current=true]:border-foreground/60">
+            <h2 className="text-base font-semibold [overflow-wrap:anywhere]">{s.title}</h2>
+            <Link href={`/library/${s.bookId}#lesson-${s.lessonId}`} className="inline-flex min-h-11 items-center text-xs text-muted-foreground underline underline-offset-4 [overflow-wrap:anywhere]">
+              {s.bookTitle}
+            </Link>
+            {supported ? (
+              <Button type="button" variant="outline" className="min-h-11" aria-label={`Play from here: ${s.title}`} onClick={() => playFrom(starts[i]!)}>
+                <Play aria-hidden className="size-4" /> Play from here
+              </Button>
+            ) : null}
+            <details className="w-full min-w-0" open={!supported}>
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm">Read the text</summary>
+              <StoryText text={s.story} />
+            </details>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}

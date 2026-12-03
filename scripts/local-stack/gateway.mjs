@@ -145,6 +145,7 @@ function logAi(line) {
 }
 const FAKE_TEXT = "This is a local fake answer. No real AI service was used.";
 let fakeExamples = 0;
+let fakeStories = 0;
 /** Plain answers: the "explain it back" check wants a JSON object with follow-up questions and gap feedback; everything else gets the plain fake sentence. */
 function fakeText(json) {
   const system = (json.messages ?? []).find((m) => m.role === "system")?.content;
@@ -162,6 +163,10 @@ function fakeText(json) {
     let role = "";
     try { role = JSON.parse(about ?? "{}").role ?? ""; } catch { /* not JSON */ }
     return JSON.stringify({ example: `Local fake example ${++fakeExamples}: imagine, as ${role || "yourself"}, you try this on your next piece of work. No real AI service was used.` });
+  }
+  if (typeof system === "string" && /short spoken story/i.test(system)) {
+    const n = ++fakeStories;
+    return JSON.stringify({ title: `Local fake story ${n}`, story: "Maya runs a small bakery and tries this lesson on a quiet morning. ".repeat(4) + "\n\n" + "By the end of the week she can see the difference it makes. No real AI service was used." });
   }
   if (typeof system === "string" && /scenario question/i.test(system)) {
     return JSON.stringify({

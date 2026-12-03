@@ -8,6 +8,8 @@ import { ProvenanceDrillDown } from "./provenance-drill-down";
 import { MemoryStrengthBar } from "./memory-strength-bar";
 import { PromoteLessonSheet } from "@/components/promotions/promote-lesson-sheet";
 import { OwnExample } from "./own-example";
+import { LessonStory } from "./lesson-story";
+import type { Story } from "@/lib/self-mastery/stories/store";
 import type { PromotionOfLesson } from "@/lib/promotions/types";
 import type { BookDetailLesson, EvidenceStrength } from "@/lib/self-mastery/types";
 
@@ -29,9 +31,12 @@ const CARD_STATE_LABEL: Record<string, string> = {
 /** The lesson's "From your world": null = not offered; "failed" = couldn't be read just now (the lesson still reads without it). */
 export type OwnExampleState = { example: string | null; hasProfile: boolean } | "failed" | null;
 
+/** The lesson's "Story": null = not offered; "failed" = couldn't be read just now. */
+export type LessonStoryState = { story: Story | null } | "failed" | null;
+
 // readerHref: the reader page of this book, or null when it cannot be read there (the source-passage dialog then offers no link).
 // The order is the reading order: why it works, the idea, an example (the book's words, then the person's world), how to use it.
-export function LessonCard({ lesson, readerHref = null, promotion = null, own = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | null; own?: OwnExampleState }) {
+export function LessonCard({ lesson, readerHref = null, promotion = null, own = null, story = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | null; own?: OwnExampleState; story?: LessonStoryState }) {
   const [drillDownOpen, setDrillDownOpen] = useState(false);
   const reviewedCount = lesson.cards.filter((c) => c.state !== "new").length;
 
@@ -80,6 +85,12 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, own = 
             <p className="text-sm text-foreground">{lesson.actionTemplate}</p>
           </div>
         </div>
+      ) : null}
+
+      {story === "failed" ? (
+        <p className="text-sm text-muted-foreground">This lesson&apos;s story couldn&apos;t be loaded just now. Reload to try again.</p>
+      ) : story ? (
+        <LessonStory lessonId={lesson.id} lessonTitle={lesson.title} initial={story.story} />
       ) : null}
 
       <PromoteLessonSheet lessonId={lesson.id} lessonTitle={lesson.title} actionTemplate={lesson.actionTemplate} existingPromotion={promotion} />

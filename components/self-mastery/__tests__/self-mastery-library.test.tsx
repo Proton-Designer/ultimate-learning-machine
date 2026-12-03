@@ -50,6 +50,18 @@ beforeEach(() => {
 });
 
 describe("SelfMasteryLibrary", () => {
+  it("a ready book gives the way to the concept map and to the stories; no ready book, neither", async () => {
+    getDueSummary.mockResolvedValue(summary);
+    getLibrary.mockResolvedValue([book({})]);
+    const first = render(await SelfMasteryLibrary());
+    expect(screen.getByTestId("stories-link")).toHaveAttribute("href", "/library/stories");
+    expect(screen.getByTestId("concept-map-link")).toHaveAttribute("href", "/library/concepts");
+    first.unmount();
+    getLibrary.mockResolvedValue([book({ status: "processing" })]);
+    render(await SelfMasteryLibrary());
+    expect(screen.queryByTestId("stories-link")).toBeNull();
+    expect(screen.queryByTestId("concept-map-link")).toBeNull();
+  });
   it("an empty library says so plainly: no grid, no review card, no broken buttons", async () => {
     getLibrary.mockResolvedValue([]);
     getDueSummary.mockResolvedValue({ ...summary, dueCount: 0, sessionDueCount: 0, hasBooks: false });

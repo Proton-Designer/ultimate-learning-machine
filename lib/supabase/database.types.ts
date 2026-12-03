@@ -345,6 +345,26 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"lesson_stories": {
+                  Row: {
+                    "lesson_id": string,"made_at": string,"story": string,"title": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "lesson_id": string,"made_at"?: string,"story": string,"title": string,"user_id": string
+                  }
+                  Update: {
+                    "lesson_id"?: string,"made_at"?: string,"story"?: string,"title"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lesson_stories_lesson_fkey"
+      columns: ["user_id","lesson_id"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"lessons": {
                   Row: {
                     "action_template": string | null,"book_id": string,"core_claim": string | null,"created_at": string,"embedding": string | null,"embedding_model": string | null,"evidence_strength": Database["public"]['Enums']["evidence_strength"] | null,"extracted_by": Database["public"]['Enums']["extracted_by"] | null,"id": string,"mechanism": string | null,"page_ref": number | null,"provenance_quote": string,"rank": number | null,"relevance_floor": Database["public"]['Enums']["relevance_floor_status"],"section_id": string | null,"source_chunk_id": string | null,"status": Database["public"]['Enums']["lesson_status"],"title": string,"user_id": string

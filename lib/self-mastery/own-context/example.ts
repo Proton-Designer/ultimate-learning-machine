@@ -70,7 +70,7 @@ export type ExampleBlocker = "not_set_up" | "no_profile" | "no_lesson" | "no_key
 export type ExampleResult = { status: "made"; example: string } | { status: "blocked"; blocker: ExampleBlocker } | { status: "limit" | "failed"; message: string };
 
 /** The person's own active lesson of a ready book that is not in the bin; anything else is "no such lesson". */
-async function fetchLesson(client: TypedClient, userId: string, lessonId: string): Promise<ExampleLesson | null> {
+export async function fetchLesson(client: TypedClient, userId: string, lessonId: string): Promise<ExampleLesson | null> {
   const { data, error } = await client
     .from("lessons")
     .select("book_id, title, core_claim, mechanism, action_template, provenance_quote")
