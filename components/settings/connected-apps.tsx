@@ -14,6 +14,8 @@ export interface ConnectionItem {
   permissions: string[];
   createdText: string;
   lastUsedText: string;
+  /** Its access has run out but the app can renew it: said, so the person knows it is still a way in. */
+  dormant: boolean;
 }
 
 export type ConnectionsInitial = { ok: true; connections: ConnectionItem[] } | { ok: false };
@@ -113,6 +115,11 @@ export function ConnectedApps({ initial, connectorOn, passwordNotice = false }: 
               <p className="text-xs text-muted-foreground" data-testid="connection-when">
                 {item.createdText} · {item.lastUsedText}
               </p>
+              {item.dormant ? (
+                <p className="text-xs" data-testid="connection-dormant">
+                  Not used for a while: its access has run out, but the app can still renew it. End it if you no longer want it.
+                </p>
+              ) : null}
               {asking?.kind === "one" && asking.id === item.id ? (
                 <div role="group" aria-label={`End ${item.appName}?`} className="flex flex-col gap-2 rounded-md bg-muted/50 p-3">
                   <p className="text-sm">

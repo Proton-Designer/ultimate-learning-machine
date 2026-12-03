@@ -140,13 +140,14 @@ describe("pages", () => {
   });
 
   it("settings has a Connected AI apps section: the person's connections with their words, from the person's own data", async () => {
-    getMyConnections.mockResolvedValue({ ok: true, connections: [{ id: "c1", appName: "Claude", host: "claude.ai", permissions: ["Read your books, lessons, cards and review history"], createdAt: "2026-12-01T10:00:00Z", lastUsedAt: null }] });
+    getMyConnections.mockResolvedValue({ ok: true, connections: [{ id: "c1", appName: "Claude", host: "claude.ai", permissions: ["Read your books, lessons, cards and review history"], createdAt: "2026-12-01T10:00:00Z", lastUsedAt: null, dormant: true }] });
     const { default: Settings } = await import("../settings/page");
     render(await Settings());
     expect(screen.getByRole("heading", { name: "Connected AI apps" })).toBeInTheDocument();
     expect(screen.getByTestId("connection-name")).toHaveTextContent("Claude");
     expect(screen.getByTestId("connection-host")).toHaveTextContent("From claude.ai");
     expect(screen.getByTestId("connection-when")).toHaveTextContent("Connected 1 Dec 2026 · never used");
+    expect(screen.getByTestId("connection-dormant")).toBeInTheDocument();
     expect(screen.getByTestId("connector-off")).toBeInTheDocument(); // no connector settings in this test: off
     expect(screen.queryByTestId("connections-password-notice")).toBeNull();
     expect(document.querySelector("section#connected-apps")).not.toBeNull(); // the address the password-change warning points to

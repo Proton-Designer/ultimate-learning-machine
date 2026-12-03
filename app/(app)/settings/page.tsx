@@ -45,6 +45,7 @@ async function loadConnections(): Promise<ConnectionsInitial> {
       permissions: c.permissions,
       createdText: createdText(c.createdAt, timeZone),
       lastUsedText: lastUsedText(c.lastUsedAt, now, timeZone),
+      dormant: c.dormant,
     })),
   };
 }

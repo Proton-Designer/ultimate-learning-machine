@@ -8,8 +8,8 @@ vi.mock("@/app/(app)/settings/connection-actions", () => ({ endMyConnection: (id
 
 import { ConnectedApps, type ConnectionItem } from "../connected-apps";
 
-const claude: ConnectionItem = { id: "id-claude", appName: "Claude", host: "claude.ai", permissions: ["Read your books, lessons, cards and review history"], createdText: "Connected 1 Dec 2026", lastUsedText: "used 3 hours ago" };
-const gpt: ConnectionItem = { id: "id-gpt", appName: "ChatGPT", host: null, permissions: ["Read your books, lessons, cards and review history", "Do AI work for ULM, such as writing answer feedback and grading teach-backs"], createdText: "Connected 2 Dec 2026", lastUsedText: "never used" };
+const claude: ConnectionItem = { id: "id-claude", appName: "Claude", host: "claude.ai", permissions: ["Read your books, lessons, cards and review history"], createdText: "Connected 1 Dec 2026", lastUsedText: "used 3 hours ago", dormant: false };
+const gpt: ConnectionItem = { id: "id-gpt", appName: "ChatGPT", host: null, permissions: ["Read your books, lessons, cards and review history", "Do AI work for ULM, such as writing answer feedback and grading teach-backs"], createdText: "Connected 2 Dec 2026", lastUsedText: "never used", dormant: false };
 const initial = (c: ConnectionItem[]) => ({ ok: true as const, connections: c });
 
 beforeEach(() => {
@@ -29,6 +29,14 @@ describe("what the screen says", () => {
     expect(within(rows[1]!).queryByTestId("connection-host")).toBeNull(); // an unknown website is not invented
     expect(rows[1]).toHaveTextContent("Do AI work for ULM");
     expect(within(rows[1]!).getByTestId("connection-when")).toHaveTextContent("never used");
+  });
+  it("an app whose access has run out but that can renew it is listed, said as 'not used for a while', and can be ended", () => {
+    render(<ConnectedApps initial={initial([{ ...claude, dormant: true }, gpt])} connectorOn />);
+    const rows = screen.getAllByTestId("connection");
+    expect(within(rows[0]!).getByTestId("connection-dormant")).toHaveTextContent("Not used for a while");
+    expect(within(rows[0]!).getByTestId("connection-dormant")).toHaveTextContent("can still renew");
+    expect(within(rows[0]!).getByRole("button", { name: "End access for Claude" })).toBeEnabled();
+    expect(within(rows[1]!).queryByTestId("connection-dormant")).toBeNull();
   });
   it("none connected, connector on: says so plainly, offers nothing to end", () => {
     render(<ConnectedApps initial={initial([])} connectorOn />);

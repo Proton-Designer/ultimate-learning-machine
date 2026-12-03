@@ -12,7 +12,8 @@ import { isTokenExpired, type McpScope } from "./tokens";
  * registered (the registration table has no person rule), and removing the app's renewal keys (the refresh-token table is written by the
  * server only). Both are limited to ids that belong to this person's own rows.
  *
- * ENDING a connection has two parts, in this order:
+ * ENDING a connection (lib steps below), in this order:
+ *   0. the person's unused sign-in codes (all, or the app's) are deleted: a code can still be traded for a new token for two minutes;
  *   1. the access token is marked revoked (it stops working at once: every connector request checks it);
  *   2. the app's renewal key rows are DELETED. The renewal step already refuses a revoked token, so (1) alone locks the app out; deleting the
  *      rows too means a later try is answered "unknown key" and not "key used twice" (which would, by design, also end the person's OTHER
@@ -65,6 +66,8 @@ export interface ConnectionView {
   permissions: string[];
   createdAt: string;
   lastUsedAt: string | null;
+  /** Its access token has run out but the app still holds an unused renewal key, so it can get a new one at any time. */
+  dormant: boolean;
 }
 
 type Person = SupabaseClient;
@@ -98,7 +101,11 @@ function fallbackName(label: string | null, kind: string | null): string {
 
 export type ListResult = { ok: true; connections: ConnectionView[] } | { ok: false };
 
-/** The person's live connections: not revoked, not expired, newest first. Another person's rows never appear (id filter and row rules). */
+/**
+ * Every connection that can still reach the person's account: an access token that is not revoked and either has not run out, or has run
+ * out but still has an UNUSED renewal key (the renewal step looks only at "revoked", never at the expiry, so such an app can come back at any
+ * time and must be shown and be endable). Newest first. Another person's rows never appear (id filter and row rules).
+ */
 export async function listConnections(deps: ConnectionDeps): Promise<ListResult> {
   const { person, service, userId } = deps;
   const now = deps.now ?? new Date();
@@ -109,22 +116,33 @@ export async function listConnections(deps: ConnectionDeps): Promise<ListResult>
     .is("revoked_at", null)
     .order("created_at", { ascending: false });
   if (tokens.error || !tokens.data) return { ok: false };
-  const live = (tokens.data as TokenRow[]).filter((t) => !isTokenExpired(t.expires_at, now));
-  if (live.length === 0) return { ok: true, connections: [] };
+  const candidates = tokens.data as TokenRow[];
+  if (candidates.length === 0) return { ok: true, connections: [] };
 
-  // which registered app each token belongs to: through the renewal keys (readable by the person), then the registration (server only)
-  const clientOf = new Map<string, string>();
-  const names = new Map<string, { name: string | null; hosts: string[] }>();
+  // the renewal keys (readable by the person): which registered app each token belongs to, and whether an unused key is left
   const links = await person
     .from("mcp_oauth_refresh_tokens")
-    .select("access_token_id, client_id")
+    .select("access_token_id, client_id, rotated_at")
     .eq("user_id", userId)
     .in(
       "access_token_id",
-      live.map((t) => t.id),
+      candidates.map((t) => t.id),
     );
-  if (!links.error && links.data) for (const l of links.data as { access_token_id: string; client_id: string }[]) clientOf.set(l.access_token_id, l.client_id);
-  const clientIds = [...new Set(clientOf.values())];
+  const expired = (t: TokenRow) => isTokenExpired(t.expires_at, now);
+  // without the keys an expired token cannot be judged; saying "none" could hide a way back in, so say "could not load" instead
+  if ((links.error || !links.data) && candidates.some(expired)) return { ok: false };
+  const clientOf = new Map<string, string>();
+  const renewable = new Set<string>();
+  for (const l of (links.data ?? []) as { access_token_id: string; client_id: string; rotated_at: string | null }[]) {
+    clientOf.set(l.access_token_id, l.client_id);
+    if (l.rotated_at === null) renewable.add(l.access_token_id);
+  }
+  const live = candidates.filter((t) => !expired(t) || renewable.has(t.id));
+  if (live.length === 0) return { ok: true, connections: [] };
+
+  // the app's name and website come from its registration (server only), for the apps of these tokens
+  const names = new Map<string, { name: string | null; hosts: string[] }>();
+  const clientIds = [...new Set(live.map((t) => clientOf.get(t.id)).filter((c): c is string => !!c))];
   if (service && clientIds.length > 0) {
     try {
       const clients = await service.from("mcp_oauth_clients").select("client_id, client_name, redirect_uris").in("client_id", clientIds);
@@ -149,6 +167,7 @@ export async function listConnections(deps: ConnectionDeps): Promise<ListResult>
         permissions: permissionWords(t.scopes ?? []),
         createdAt: t.created_at,
         lastUsedAt: t.last_used_at,
+        dormant: expired(t),
       };
     }),
   };
@@ -164,12 +183,15 @@ export interface EndResult {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COULD_NOT = "That didn't work, so the app may still be connected. Try again.";
 
-/** Part 2 of ending: delete the renewal keys of this person (all of them, or those of one token). Needs the server key. */
-async function deleteRenewalKeys(service: Server, userId: string, accessTokenId: string | null): Promise<boolean> {
+/** How many rounds of "revoke again, look again" before giving up and saying it did not work. */
+const MAX_ROUNDS = 10;
+
+/** Removes the person's renewal keys (all of them, or those of the given tokens). Needs the server key. */
+async function deleteRenewalKeys(service: Server, userId: string, tokenIds: string[] | null): Promise<boolean> {
   if (!service) return false;
   try {
     let q = service.from("mcp_oauth_refresh_tokens").delete().eq("user_id", userId);
-    if (accessTokenId !== null) q = q.eq("access_token_id", accessTokenId);
+    if (tokenIds !== null) q = q.in("access_token_id", tokenIds);
     const { error } = await q;
     return !error;
   } catch {
@@ -177,68 +199,167 @@ async function deleteRenewalKeys(service: Server, userId: string, accessTokenId:
   }
 }
 
-/** Does this person have renewal keys at all? (read through their own session). Null = could not tell. */
-async function hasRenewalKeys(person: Person, userId: string, accessTokenId: string | null): Promise<boolean | null> {
+/** Removes the person's UNUSED sign-in codes (a code lives two minutes and can still be traded for a new token): all, or those of the apps. */
+async function deleteSignInCodes(service: Server, userId: string, clientIds: string[] | null): Promise<boolean> {
+  if (!service) return false;
+  try {
+    let q = service.from("mcp_oauth_codes").delete().eq("user_id", userId).is("used_at", null);
+    if (clientIds !== null) q = q.in("client_id", clientIds);
+    const { error } = await q;
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/** Does the person have renewal keys at all (read through their own session)? Null = could not tell. */
+async function hasRenewalKeys(person: Person, userId: string, tokenIds: string[] | null): Promise<boolean | null> {
   let q = person.from("mcp_oauth_refresh_tokens").select("id", { count: "exact", head: true }).eq("user_id", userId);
-  if (accessTokenId !== null) q = q.eq("access_token_id", accessTokenId);
+  if (tokenIds !== null) q = q.in("access_token_id", tokenIds);
   const { count, error } = await q;
   if (error) return null;
   return (count ?? 0) > 0;
 }
 
-/** After a revoke that changed no row: is a live token of the person still there (so the revoke did not take)? Null = could not tell. */
-async function stillLive(person: Person, userId: string, tokenId: string | null): Promise<boolean | null> {
+async function hasSignInCodes(person: Person, userId: string, clientIds: string[] | null): Promise<boolean | null> {
+  let q = person.from("mcp_oauth_codes").select("id", { count: "exact", head: true }).eq("user_id", userId).is("used_at", null);
+  if (clientIds !== null) q = q.in("client_id", clientIds);
+  const { count, error } = await q;
+  if (error) return null;
+  return (count ?? 0) > 0;
+}
+
+/** Gets the unused sign-in codes out of the way (nothing to do is fine, without needing the server key). False = they may still be there. */
+async function clearSignInCodes(deps: ConnectionDeps, clientIds: string[] | null): Promise<boolean> {
+  if (clientIds !== null && clientIds.length === 0) return true;
+  const has = await hasSignInCodes(deps.person, deps.userId, clientIds);
+  if (has === null) return false;
+  return !has || deleteSignInCodes(deps.service, deps.userId, clientIds);
+}
+
+/** Marks tokens revoked with the person's own session (all of the person's, or the given ones). Null = the database refused. */
+async function revoke(deps: ConnectionDeps, tokenIds: string[] | null): Promise<number | null> {
+  let q = deps.person
+    .from("mcp_access_tokens")
+    .update({ revoked_at: (deps.now ?? new Date()).toISOString() })
+    .eq("user_id", deps.userId)
+    .is("revoked_at", null);
+  if (tokenIds !== null) q = q.in("id", tokenIds);
+  const { data, error } = await q.select("id");
+  return error ? null : (data ?? []).length;
+}
+
+/** Is a token of the person (or one of the given ones) still not revoked? Null = could not tell. */
+async function stillLive(person: Person, userId: string, tokenIds: string[] | null): Promise<boolean | null> {
   let q = person.from("mcp_access_tokens").select("id").eq("user_id", userId).is("revoked_at", null);
-  if (tokenId !== null) q = q.eq("id", tokenId);
+  if (tokenIds !== null) q = q.in("id", tokenIds);
   const { data, error } = await q.limit(1);
   if (error || !data) return null;
   return data.length > 0;
 }
 
-/** End ONE of the person's connections. Idempotent: one that is already ended, or is not theirs, ends nothing and says so. */
+type KeyRow = { access_token_id: string; client_id: string; rotated_at: string | null };
+
+async function keysOf(person: Person, userId: string, tokenIds: string[]): Promise<KeyRow[] | null> {
+  const { data, error } = await person.from("mcp_oauth_refresh_tokens").select("access_token_id, client_id, rotated_at").eq("user_id", userId).in("access_token_id", tokenIds);
+  return error || !data ? null : (data as KeyRow[]);
+}
+
+/**
+ * The tokens that came out of a renewal of the given token's keys. The renewal step marks the used key and makes the new token and key in ONE
+ * transaction, so the new key's creation time is exactly the used key's "used at" time (same app, same person).
+ */
+async function successorsOf(person: Person, userId: string, key: KeyRow): Promise<string[] | null> {
+  if (key.rotated_at === null) return [];
+  const { data, error } = await person.from("mcp_oauth_refresh_tokens").select("access_token_id").eq("user_id", userId).eq("client_id", key.client_id).eq("created_at", key.rotated_at);
+  return error || !data ? null : (data as { access_token_id: string }[]).map((r) => r.access_token_id);
+}
+
+const CUT_OFF_ONE = "The app was cut off, but we could not finish clearing its sign-in keys. Try again.";
+const CUT_OFF_ALL = "The apps were cut off, but we could not finish clearing their sign-in keys. Try again.";
+
+/**
+ * End ONE of the person's connections. Idempotent: one that is already ended, or is not theirs, ends nothing and says so.
+ *
+ * A renewal can be in flight (or have happened since the screen was drawn): after the revoke, every token that came out of this token's keys
+ * is followed and revoked too, until no new one appears. A renewal that is already running holds the old token's row, so the revoke waits for
+ * it and then sees its new token; a renewal that starts later sees the revoked token and gets nothing.
+ */
 export async function endConnection(deps: ConnectionDeps, tokenId: string): Promise<EndResult> {
   const { person, service, userId } = deps;
   if (typeof tokenId !== "string" || !UUID.test(tokenId)) return { ok: false, ended: 0, message: "That connection could not be found." };
-  const revoked = await person
-    .from("mcp_access_tokens")
-    .update({ revoked_at: (deps.now ?? new Date()).toISOString() })
-    .eq("id", tokenId)
-    .eq("user_id", userId)
-    .is("revoked_at", null)
-    .select("id");
-  if (revoked.error) return { ok: false, ended: 0, message: COULD_NOT };
-  const ended = (revoked.data ?? []).length;
-  // renewal keys are only cleared for a token that really is revoked: a refused revoke (no right to the row) changes no row, and must not
-  // be followed by taking its keys away
-  if (ended === 0 && (await stillLive(person, userId, tokenId)) !== false) return { ok: false, ended: 0, message: COULD_NOT };
 
-  const has = await hasRenewalKeys(person, userId, tokenId);
-  if (has === null) return { ok: false, ended, message: COULD_NOT };
-  if (has && !(await deleteRenewalKeys(service, userId, tokenId))) {
-    return { ok: false, ended, message: "The app was cut off, but we could not finish clearing its sign-in keys. Try again." };
+  // unused sign-in codes of this app first, so no new token can be traded for one while we work
+  const first = await keysOf(person, userId, [tokenId]);
+  if (first === null) return { ok: false, ended: 0, message: COULD_NOT };
+  const codesCleared = await clearSignInCodes(deps, [...new Set(first.map((k) => k.client_id))]);
+
+  let ended = 0;
+  const family = [tokenId];
+  let fresh = [tokenId];
+  for (let round = 0; fresh.length > 0; round++) {
+    if (round >= MAX_ROUNDS) return { ok: false, ended, message: COULD_NOT };
+    const n = await revoke(deps, fresh);
+    if (n === null) return { ok: false, ended, message: COULD_NOT };
+    ended += n;
+    // a revoke that changed nothing while the token is still live was refused (no right to the row): nothing else may be done for it
+    if (n === 0 && (await stillLive(person, userId, fresh)) !== false) return { ok: false, ended, message: COULD_NOT };
+    const keys = await keysOf(person, userId, fresh);
+    if (keys === null) return { ok: false, ended, message: COULD_NOT };
+    const next: string[] = [];
+    for (const k of keys) {
+      const after = await successorsOf(person, userId, k);
+      if (after === null) return { ok: false, ended, message: COULD_NOT };
+      for (const id of after) {
+        if (family.includes(id)) continue;
+        family.push(id);
+        next.push(id);
+      }
+    }
+    fresh = next;
   }
+
+  const has = await hasRenewalKeys(person, userId, family);
+  if (has === null) return { ok: false, ended, message: COULD_NOT };
+  if (has && !(await deleteRenewalKeys(service, userId, family))) return { ok: false, ended, message: CUT_OFF_ONE };
+
+  // and look once more: nothing of this connection may be left live
+  const late = await revoke(deps, family);
+  if (late === null || (await stillLive(person, userId, family)) !== false) return { ok: false, ended, message: COULD_NOT };
+  ended += late;
+  if (!codesCleared) return { ok: false, ended, message: CUT_OFF_ONE };
   if (ended === 0) return { ok: true, ended: 0, message: "That connection was already ended." };
-  return { ok: true, ended, message: "Ended. That app can no longer use your ULM account, and it cannot sign in again unless you connect it again." };
+  return { ok: true, ended: 1, message: "Ended. That app can no longer use your ULM account, and it cannot sign in again unless you connect it again." };
 }
 
-/** End EVERY connection of the person (also used after a password change). Same two parts; nothing is said to have worked unless both did. */
+/** End EVERY connection of the person (also used after a password change). Nothing is said to have worked unless every part did. */
 export async function endAllConnections(deps: ConnectionDeps): Promise<EndResult> {
   const { person, service, userId } = deps;
-  const revoked = await person
-    .from("mcp_access_tokens")
-    .update({ revoked_at: (deps.now ?? new Date()).toISOString() })
-    .eq("user_id", userId)
-    .is("revoked_at", null)
-    .select("id");
-  if (revoked.error) return { ok: false, ended: 0, message: COULD_NOT };
-  const ended = (revoked.data ?? []).length;
-  if (ended === 0 && (await stillLive(person, userId, null)) !== false) return { ok: false, ended: 0, message: COULD_NOT };
+  // unused sign-in codes first, so no new token can be traded for one while we work
+  const codesCleared = await clearSignInCodes(deps, null);
+
+  // revoke, and revoke again until nothing new turns up (a renewal that was running makes a new token the first statement cannot see)
+  let ended = 0;
+  for (let round = 0; ; round++) {
+    if (round >= MAX_ROUNDS) return { ok: false, ended, message: COULD_NOT };
+    const n = await revoke(deps, null);
+    if (n === null) return { ok: false, ended, message: COULD_NOT };
+    ended += n;
+    if (n === 0) {
+      if ((await stillLive(person, userId, null)) !== false) return { ok: false, ended, message: COULD_NOT };
+      break;
+    }
+  }
 
   const has = await hasRenewalKeys(person, userId, null);
   if (has === null) return { ok: false, ended, message: COULD_NOT };
-  if (has && !(await deleteRenewalKeys(service, userId, null))) {
-    return { ok: false, ended, message: "The apps were cut off, but we could not finish clearing their sign-in keys. Try again." };
-  }
+  if (has && !(await deleteRenewalKeys(service, userId, null))) return { ok: false, ended, message: CUT_OFF_ALL };
+
+  // after the keys are gone, revoke once more: a renewal that committed in between left a new token whose keys we have just removed
+  const late = await revoke(deps, null);
+  if (late === null || (await stillLive(person, userId, null)) !== false) return { ok: false, ended, message: COULD_NOT };
+  ended += late;
+  if (!codesCleared) return { ok: false, ended, message: CUT_OFF_ALL };
   if (ended === 0) return { ok: true, ended: 0, message: "There was nothing to end." };
   return {
     ok: true,

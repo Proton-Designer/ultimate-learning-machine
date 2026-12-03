@@ -13,6 +13,7 @@
 import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { signJwt } from "../integration/fake-services";
 
@@ -23,6 +24,8 @@ const A = "aaaaaaaa-9999-0000-0000-00000000000a";
 const B = "bbbbbbbb-9999-0000-0000-00000000000b";
 const CLAUDE_REDIRECT = "https://claude.ai/api/mcp/auth_callback";
 const GPT_REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect";
+const VERIFIER = "a-code-verifier-that-is-long-enough-0123456789-0123456789";
+const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 
 function psql(sql: string): string {
   return execFileSync("docker", ["exec", CONTAINER, "psql", "-U", "postgres", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql], { encoding: "utf8" }).trim();
@@ -81,7 +84,7 @@ beforeAll(async () => {
   gptId = await newClient("ChatGPT", GPT_REDIRECT);
 });
 beforeEach(() => {
-  if (CONTAINER) psql(`delete from public.mcp_access_tokens where user_id in ('${A}', '${B}')`); // renewal keys go with them
+  if (CONTAINER) psql(`delete from public.mcp_access_tokens where user_id in ('${A}', '${B}'); delete from public.mcp_oauth_codes where user_id in ('${A}', '${B}')`); // renewal keys go with the tokens
 });
 afterAll(() => {
   if (CONTAINER) psql(`delete from auth.users where id in ('${A}', '${B}')`);
@@ -230,5 +233,104 @@ describe("ending all", () => {
     await conns.endAllConnections(deps(pA, A));
     const r = await conns.listConnections(deps(pA, A));
     expect(r).toEqual({ ok: true, connections: [] });
+  });
+});
+
+/** An unused sign-in code, minted as the consent screen does it (with the person's own session). */
+async function mintCode(db: SupabaseClient, userId: string, clientId: string, redirect: string): Promise<string> {
+  const r = await oauth.mintAuthorizationCode(db, { clientId, userId, redirectUri: redirect, codeChallenge: CHALLENGE, codeChallengeMethod: "S256", scopes: ["read"] });
+  if (!r.ok) throw new Error(r.message);
+  return r.code;
+}
+const trade = (code: string, clientId: string, redirect: string) => oauth.consumeAuthorizationCode(service, { rawCode: code, clientId, redirectUri: redirect, codeVerifier: VERIFIER });
+const makeExpired = (tokenId: string) => psql(`update public.mcp_access_tokens set created_at = now() - interval '40 days', expires_at = now() - interval '10 days' where id = '${tokenId}'`);
+
+describe("a run-out access token with a live renewal key is still a way in: listed, endable, then refused", () => {
+  it("is listed as dormant for its person only; ending it removes the key, and the renewal is refused", async () => {
+    const a = await issuePair(A, claudeId);
+    const b = await issuePair(B, claudeId);
+    makeExpired(a.accessId);
+    makeExpired(b.accessId);
+    const r = await conns.listConnections(deps(pA, A));
+    expect(r.ok && r.connections.map((c) => [c.id, c.dormant])).toEqual([[a.accessId, true]]);
+    expect(await conns.endConnection(deps(pA, A), a.accessId)).toMatchObject({ ok: true, ended: 1 });
+    expect(await grant(a.refresh)).toEqual({ outcome: "invalid" });
+    expect(renewalKeys(B)).toBe(1);
+    expect((await grant(b.refresh)).outcome, "the other person's run-out connection can still renew").toBe("ok");
+  });
+  it("before ending it, the app really could come back with it (the reason it must be shown)", async () => {
+    const a = await issuePair(A, claudeId);
+    makeExpired(a.accessId);
+    expect(await tokens.verifyAccessToken(service, a.access)).toBeNull();
+    expect((await grant(a.refresh)).outcome).toBe("ok");
+  });
+  it("a run-out token whose key was already used is not listed", async () => {
+    const a = await issuePair(A, claudeId);
+    const g = await grant(a.refresh);
+    expect(g.outcome).toBe("ok");
+    if (g.outcome !== "ok") return;
+    makeExpired(g.accessTokenId);
+    psql(`update public.mcp_oauth_refresh_tokens set rotated_at = now() where access_token_id = '${g.accessTokenId}'`);
+    const r = await conns.listConnections(deps(pA, A));
+    expect(r.ok && r.connections).toEqual([]);
+  });
+});
+
+describe("an unused sign-in code does not survive ending", () => {
+  it("end all: the person's code can no longer be traded; another person's still can", async () => {
+    const mine = await mintCode(pA, A, claudeId, CLAUDE_REDIRECT);
+    const theirs = await mintCode(pB, B, claudeId, CLAUDE_REDIRECT);
+    expect(await conns.endAllConnections(deps(pA, A))).toMatchObject({ ok: true });
+    expect((await trade(mine, claudeId, CLAUDE_REDIRECT)).ok).toBe(false);
+    expect((await trade(theirs, claudeId, CLAUDE_REDIRECT)).ok).toBe(true);
+  });
+  it("end one: the codes of that app go, the codes of another app stay", async () => {
+    const a = await issuePair(A, claudeId);
+    const claudeCode = await mintCode(pA, A, claudeId, CLAUDE_REDIRECT);
+    const gptCode = await mintCode(pA, A, gptId, GPT_REDIRECT);
+    expect(await conns.endConnection(deps(pA, A), a.accessId)).toMatchObject({ ok: true, ended: 1 });
+    expect((await trade(claudeCode, claudeId, CLAUDE_REDIRECT)).ok).toBe(false);
+    expect((await trade(gptCode, gptId, GPT_REDIRECT)).ok).toBe(true);
+  });
+  it("without the server key and with an unused code: not ok, and it says so", async () => {
+    await mintCode(pA, A, claudeId, CLAUDE_REDIRECT);
+    const r = await conns.endAllConnections(deps(pA, A, false));
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/could not finish clearing/);
+  });
+});
+
+describe("a renewal around the ending leaves nothing alive", () => {
+  it("a renewal that happened since the screen was drawn: ending the OLD id ends the new token and its key (the real renewal step)", async () => {
+    const a = await issuePair(A, claudeId);
+    const other = await issuePair(A, claudeId);
+    const g1 = await grant(a.refresh);
+    expect(g1.outcome).toBe("ok");
+    if (g1.outcome !== "ok") return;
+    const g2 = await grant(g1.refreshToken);
+    expect(g2.outcome).toBe("ok");
+    if (g2.outcome !== "ok") return;
+    expect(await conns.endConnection(deps(pA, A), a.accessId)).toMatchObject({ ok: true, ended: 1 });
+    expect(await tokens.verifyAccessToken(service, g2.accessToken), "the newest token is ended").toBeNull();
+    expect(await grant(g2.refreshToken)).toEqual({ outcome: "invalid" });
+    expect(await tokens.verifyAccessToken(service, other.access), "the other connection of the same app is untouched").not.toBeNull();
+    expect((await grant(other.refresh)).outcome).toBe("ok");
+  });
+  it.each(["all", "one"] as const)("renewal and ending AT THE SAME TIME (end %s), many times: nothing of it can ever be used again", async (kind) => {
+    for (let i = 0; i < 15; i++) {
+      psql(`delete from public.mcp_access_tokens where user_id = '${A}'`);
+      const a = await issuePair(A, claudeId);
+      const [g, r] = await Promise.all([
+        grant(a.refresh),
+        kind === "all" ? conns.endAllConnections(deps(pA, A)) : conns.endConnection(deps(pA, A), a.accessId),
+      ]);
+      expect(r.ok, `round ${i}: ${r.message}`).toBe(true);
+      expect(liveTokens(A), `round ${i}: a token is still live after ${g.outcome}`).toBe(0);
+      expect(renewalKeys(A), `round ${i}: a renewal key is left`).toBe(0);
+      if (g.outcome === "ok") {
+        expect(await tokens.verifyAccessToken(service, g.accessToken), `round ${i}`).toBeNull();
+        expect((await grant(g.refreshToken)).outcome, `round ${i}`).not.toBe("ok");
+      }
+    }
   });
 });
