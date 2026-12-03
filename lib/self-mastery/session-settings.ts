@@ -8,7 +8,7 @@ export const DEFAULT_DAILY_NEW_LIMIT = 5; // the column default
 export const MIN_DAILY_NEW_LIMIT = 0;
 export const MAX_DAILY_NEW_LIMIT = 50; // user_settings_daily_new_limit_check
 
-export const DEFAULT_SESSION_MINUTES = 8; // the column default
+export const DEFAULT_SESSION_MINUTES = 12; // the column default (file 20261203001300)
 export const MIN_SESSION_MINUTES = 5;
 // No CHECK on session_target_minutes in the database, so this range is enforced only here. The top is the session
 // ceiling buildSession applies, so a longer target would never be honoured anyway.

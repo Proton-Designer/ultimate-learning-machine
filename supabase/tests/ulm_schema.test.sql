@@ -1218,6 +1218,25 @@ commit;
 do $$ begin if (select count(*) from public.group_members where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 1 or (select count(*) from public.group_books where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 1 then raise exception 'groups: user A lost rows'; end if; end $$;
 select public.purge_user_data('ffffffff-0000-0000-0000-00000000000f');
 
+\echo == 5n. daily session length (file 20261203001300): the settings row a first session makes starts at 12 minutes, and the person's own number is kept
+insert into auth.users (id, aud, role, email) values ('9b000000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'minutes@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9b000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '9b000000-0000-0000-0000-00000000000a', true);
+do $$
+declare n int;
+begin
+  perform public.start_session(current_date);
+  select session_target_minutes into n from public.user_settings where user_id = auth.uid();
+  if n is distinct from 12 then raise exception 'minutes: a new person starts at %, not 12', n; end if;
+  update public.user_settings set session_target_minutes = 8 where user_id = auth.uid();
+  perform public.start_session(current_date);
+  select session_target_minutes into n from public.user_settings where user_id = auth.uid();
+  if n is distinct from 8 then raise exception 'minutes: the person''s own 8 became %', n; end if;
+end $$;
+commit;
+select public.purge_user_data('9b000000-0000-0000-0000-00000000000a');
+
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$
 declare r record; n bigint;
