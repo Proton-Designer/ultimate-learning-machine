@@ -3,6 +3,8 @@
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { getNotificationState, removePushSubscription, savePushSubscription } from "@/app/(app)/settings/notification-actions";
 import { Switch } from "@/components/ui/switch";
+import { runSave, type SaveFailure, type SaveProblem } from "@/lib/client/run-save";
+import { SaveProblemNotice } from "@/components/ui/save-problem";
 import { disablePush, enablePush, hasThisDeviceSubscription, pushSupported } from "@/lib/pwa/push-subscribe";
 import type { NotificationState } from "@/lib/notifications/subscriptions";
 
@@ -16,7 +18,7 @@ const serverSnapshot = (): boolean | null => null;
 export function NotificationSettings({ initial }: { initial: NotificationState }) {
   const [state, setState] = useState(initial);
   const [thisDevice, setThisDevice] = useState<boolean | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [pending, startTransition] = useTransition();
   // Whether this browser can show notifications is only known in the browser. On the server, and in the browser's first (hydrating) render, the
   // answer is "not known yet" (null), so both render the same thing; the real answer arrives right after. (Reading pushSupported() while
@@ -50,19 +52,28 @@ export function NotificationSettings({ initial }: { initial: NotificationState }
   }
 
   function toggle(next: boolean) {
-    setMessage(null);
+    setProblem(null);
     startTransition(async () => {
-      const result = next ? await enablePush(state.publicKey ?? "", savePushSubscription) : await disablePush(removePushSubscription);
+      // Only the calls to the server are watched (a person may take as long as they like over the browser's permission question).
+      // Saving the same device again, or removing one already gone, is safe to repeat after "may not have been saved".
+      const seen: { failure: SaveFailure | null } = { failure: null };
+      const settle = async <T extends { ok: boolean; message?: string }>(run: () => Promise<T>): Promise<{ ok: false; message: string } | T> => {
+        const outcome = await runSave(run);
+        if (outcome.ok) return outcome.value;
+        seen.failure = outcome.failure;
+        return { ok: false, message: outcome.message };
+      };
+      const result = next
+        ? await enablePush(state.publicKey ?? "", (subscription) => settle(() => savePushSubscription(subscription)))
+        : await disablePush((endpoint) => settle(() => removePushSubscription(endpoint)));
       if (!result.ok) {
-        setMessage(result.message);
+        setProblem({ failure: seen.failure ?? "failed", message: result.message });
         return;
       }
       setThisDevice(next);
-      try {
-        setState(await getNotificationState());
-      } catch {
-        // the switch is right; the device count will catch up on the next visit
-      }
+      // the switch is right either way; if the count cannot be read in time it catches up on the next visit
+      const fresh = await runSave(() => getNotificationState());
+      if (fresh.ok) setState(fresh.value);
     });
   }
 
@@ -76,11 +87,7 @@ export function NotificationSettings({ initial }: { initial: NotificationState }
       <p className="text-xs text-muted-foreground" data-testid="notification-device-count">
         {state.deviceCount === 0 ? "Notifications are off on all your devices." : `Notifications are on for ${state.deviceCount} ${state.deviceCount === 1 ? "device" : "devices"}.`}
       </p>
-      {message ? (
-        <p role="alert" className="text-sm text-destructive">
-          {message}
-        </p>
-      ) : null}
+      {problem ? <SaveProblemNotice problem={problem} className="text-sm" /> : null}
     </div>
   );
 }

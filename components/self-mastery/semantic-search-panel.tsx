@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
+import { runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 import { searchMyLibrary, type SearchLibraryResult } from "@/app/(app)/library/search-actions";
 
 /**
@@ -26,11 +27,17 @@ export function SemanticSearchPanel() {
       return;
     }
     startTransition(async () => {
-      try {
-        setResult(await searchMyLibrary(trimmed));
-      } catch {
-        setResult({ mode: "unavailable", message: "Search isn't working right now. Try again in a moment." });
-      }
+      // Searching only reads (it may call the AI to embed the question: the long limit), so trying again is always safe.
+      const outcome = await runSave(() => searchMyLibrary(trimmed), {
+        timeoutMs: SLOW_SAVE_TIMEOUT_MS,
+        failedMessage: "Search isn't working right now. Try again in a moment.",
+        messages: {
+          timeout: "Search didn't answer in time. Try again in a moment.",
+          unreachable: "ULM can't be reached right now. Try again in a moment.",
+          signedOut: "You were signed out. Sign in again to search.",
+        },
+      });
+      setResult(outcome.ok ? outcome.value : { mode: "unavailable", message: outcome.message });
     });
   }
 

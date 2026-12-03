@@ -74,6 +74,59 @@ describe("createReaderImportCore", () => {
     expect(fake.tables.books[0]).toMatchObject({ reader_source: "url", reader_source_url: "https://example.com/a" });
   });
 
+  describe("one attempt makes one book (P8: a retry after no answer)", () => {
+    const ATTEMPT = "44444444-4444-4444-8444-444444444444";
+    // The fake database stamps rows with an old date, which the abandoned-import sweep would remove; a seeded row with the test's own "now" is what a first try leaves.
+    const firstTry = (over: Record<string, unknown> = {}) => ({ id: ATTEMPT, user_id: ME, ingestion_mode: "reader", reader_status: "preparing", created_at: NOW.toISOString(), marker: "first-try", ...over });
+
+    it("makes the book with the attempt's id", async () => {
+      const r = await createReaderImportCore(db(), ME, { kind: "paste", attemptId: ATTEMPT }, NOW);
+      expect(r).toMatchObject({ ok: true, bookId: ATTEMPT });
+      expect(fake.tables.books[0].id).toBe(ATTEMPT);
+      expect(fake.signedUploadOptions.at(-1)).toBeUndefined();
+    });
+
+    it("the same attempt again finds the first try's book (still preparing, the caller's own) and hands out a fresh upload: no second book", async () => {
+      fake.seed("books", [firstTry()]);
+      const again = await createReaderImportCore(db(), ME, { kind: "paste", attemptId: ATTEMPT }, NOW);
+      expect(again).toMatchObject({ ok: true, bookId: ATTEMPT, upload: { path: `${ME}/${ATTEMPT}/source.txt` } });
+      expect(fake.signedUploadOptions.at(-1)).toEqual({ upsert: true }); // 15d point 7: the file may already be there from the first try
+      expect(fake.tables.books).toHaveLength(1);
+      expect(fake.tables.books[0].marker).toBe("first-try"); // the first try's row itself, not a replacement
+    });
+
+    it("works for a link too (no upload), still one book", async () => {
+      fake.seed("books", [firstTry({ reader_source: "url" })]);
+      const again = await createReaderImportCore(db(), ME, { kind: "url", url: "https://example.com/a", attemptId: ATTEMPT }, NOW);
+      expect(again).toMatchObject({ ok: true, bookId: ATTEMPT, upload: null });
+      expect(fake.tables.books).toHaveLength(1);
+      expect(fake.tables.books[0].marker).toBe("first-try");
+    });
+
+    it("ignores an id that is not a UUID (the database picks one), so two ordinary imports are two books", async () => {
+      const a = await createReaderImportCore(db(), ME, { kind: "paste", attemptId: "not-a-uuid" }, NOW);
+      const b = await createReaderImportCore(db(), ME, { kind: "paste", attemptId: "not-a-uuid" }, NOW);
+      expect(a.ok && b.ok && a.bookId !== b.bookId).toBe(true);
+      expect(a.ok && a.bookId).not.toBe("not-a-uuid");
+    });
+
+    it("does not reuse a book that is already confirmed: it is never handed out as an import in progress", async () => {
+      fake.seed("books", [firstTry({ reader_status: "ready" })]);
+      await createReaderImportCore(db(), ME, { kind: "paste", attemptId: ATTEMPT }, NOW);
+      // Not reused: the call went on to make its own row (the real database refuses a second row with the same id, which is the error the person sees).
+      expect(fake.tables.books).toHaveLength(2);
+      expect(fake.tables.books.find((b) => b.marker === "first-try")).toMatchObject({ reader_status: "ready" });
+    });
+
+    it("does not reuse somebody else's book, whatever its state", async () => {
+      fake.seed("books", [firstTry({ user_id: OTHER })]);
+      await createReaderImportCore(db(), ME, { kind: "paste", attemptId: ATTEMPT }, NOW);
+      expect(fake.tables.books).toHaveLength(2);
+      expect(fake.tables.books.find((b) => b.marker === "first-try")).toMatchObject({ user_id: OTHER });
+      expect(fake.filtersSeen.filter((f) => f.table === "books").map((f) => f.col)).toEqual(expect.arrayContaining(["id", "user_id"]));
+    });
+  });
+
   it("sweeps this user's abandoned (old, unconfirmed) imports - and only theirs", async () => {
     const old = new Date(NOW.getTime() - 2 * 60 * 60 * 1000).toISOString();
     fake.seed("books", [

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ProvenanceQuote } from "./provenance-quote";
+import { runSave } from "@/lib/client/run-save";
 import { fetchSourceChunkText } from "@/app/(app)/personal/self-mastery-actions";
 import { findPhraseHref } from "@/lib/reader/find-word";
 import { buildContextView, type Paragraph } from "@/lib/self-mastery/context-window";
@@ -22,16 +23,12 @@ function SourceContext({ sourceChunkId, quote }: { sourceChunkId: string; quote:
 
   useEffect(() => {
     let cancelled = false;
-    fetchSourceChunkText(sourceChunkId)
-      .then((text) => {
-        if (!cancelled) setSourceText(text);
-      })
-      .catch(() => {
-        // A failed load leaves sourceText null: the dialog shows its "couldn't load" state instead of an unhandled error.
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    // A failed or unanswered load leaves sourceText null: the dialog shows its "couldn't load" state instead of an endless skeleton.
+    void runSave(() => fetchSourceChunkText(sourceChunkId)).then((outcome) => {
+      if (cancelled) return;
+      if (outcome.ok) setSourceText(outcome.value);
+      setLoading(false);
+    });
     return () => {
       cancelled = true;
     };
