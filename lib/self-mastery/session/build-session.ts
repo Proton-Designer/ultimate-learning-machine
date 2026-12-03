@@ -9,6 +9,7 @@ import { getUserFsrsWeights } from "@/lib/self-mastery/fsrs-tuning";
 import { cardRetrievability, averageRetrievability, type CardStateForStrength } from "@/lib/self-mastery/memory-strength";
 import { computeMedianElapsedMs, estimateSessionCapacity, allocateQueueLimits, remainingNewAllowance, MAX_SESSION_MINUTES } from "./queue-limits";
 import { groupQueueIntoPlan } from "./plan";
+import { fetchHeldScenarioCardIds, PAGE_ROWS } from "./level-up";
 import type { StudyMethodId } from "@/lib/self-mastery/study-methods";
 import type {
   BuiltSession,
@@ -103,6 +104,13 @@ export async function countNewCards(client: TypedClient, userId: string): Promis
   return count ?? 0;
 }
 
+/** The new cards a session may start now: the new cards above less the scenario questions that must still wait (level-up.ts). */
+export async function countIntroducibleNewCards(client: TypedClient, userId: string): Promise<number> {
+  const all = await countNewCards(client, userId);
+  if (all === 0) return 0;
+  return Math.max(0, all - (await fetchHeldScenarioCardIds(client, userId)).size);
+}
+
 /**
  * New cards the person has already started on their local `localDate`: reviews whose `state_before` was 'new', in that
  * day's window in `timezone`. This, not `study_sessions.new_cards_introduced` (077 added the column but no migration
@@ -181,6 +189,17 @@ export async function fetchQueueEntries(
     queuePosition: row.queue_position,
     reason: row.reason as QueueReason,
   }));
+}
+
+/**
+ * The queue of a session, without the scenario questions that must still wait (level-up.ts). The queue is asked for that many more new
+ * cards, so waiting ones never crowd out the ones that may start (up to the most one database answer holds).
+ */
+export async function fetchSessionQueue(client: TypedClient, userId: string, limits: { limitDue: number; limitNew: number }): Promise<QueueEntry[]> {
+  const held = limits.limitNew > 0 ? await fetchHeldScenarioCardIds(client, userId) : new Set<string>();
+  const entries = await fetchQueueEntries(client, { limitDue: limits.limitDue, limitNew: limits.limitNew > 0 ? Math.min(limits.limitNew + held.size, PAGE_ROWS) : 0 });
+  let fresh = 0;
+  return entries.filter((e) => e.reason !== "new" || (!held.has(e.cardId) && ++fresh <= limits.limitNew));
 }
 
 /**
@@ -431,7 +450,7 @@ export async function buildTodaysSession(
 
   const limits = allocateQueueLimits(capacity, totalDueCount, remainingNewAllowance(settings.dailyNewLimit, newIntroducedToday));
 
-  const entries = await fetchQueueEntries(client, limits);
+  const entries = await fetchSessionQueue(client, input.userId, limits);
   const hydrated = await hydrateQueueCards(client, entries);
   const plan = groupQueueIntoPlan(hydrated);
 

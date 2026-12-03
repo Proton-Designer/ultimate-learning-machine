@@ -14,7 +14,7 @@ import {
   completeTodaysSession,
   computeSessionBookStrengths,
   countDueCards,
-  countNewCards,
+  countIntroducibleNewCards,
   countNewCardsIntroduced,
   loadRecentElapsedMs,
   countDueTomorrow,
@@ -265,7 +265,7 @@ export async function getDueSummary(): Promise<DueSummary | null> {
   const supabase = await createClient();
   const [dueCount, newCount] = await Promise.all([
     countDueCards(supabase, user.id, new Date()),
-    countNewCards(supabase, user.id),
+    countIntroducibleNewCards(supabase, user.id),
   ]);
   if (dueCount === 0 && newCount === 0) {
     // Reader-only books (ingestion_mode 'reader') have no lessons or cards, so they don't make this a "caught up"
