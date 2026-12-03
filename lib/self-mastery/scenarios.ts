@@ -132,7 +132,8 @@ export async function writeScenarios(client: SupabaseClient, userId: string, boo
         { role: "system", content: SYSTEM },
         { role: "user", content: scenarioUserPrompt(lesson) },
       ],
-      { tier: "cheap", json: true, maxTokens: 400, timeoutMs: TIMEOUT_MS }
+      // one request per question, never a silent second try: the screen says how many requests a press makes, and pressing again is the retry
+      { tier: "cheap", json: true, maxTokens: 400, timeoutMs: TIMEOUT_MS, retry: { maxAttempts: 1 } }
     );
     if (!reply.ok) return end(reply.monthlyCapBlocked ? "limit" : reply.noKey ? "no_key" : "unavailable");
     const card = reply.content ? readScenarioReply(reply.content, lesson) : null;

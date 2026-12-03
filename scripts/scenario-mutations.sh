@@ -12,7 +12,7 @@ trap 'restore; rm -f "$ORIG"' EXIT
 trap 'exit 130' INT TERM
 
 run_tests() {
-  npx vitest run lib/self-mastery/session lib/self-mastery/__tests__/scenarios.test.ts "app/(app)/library" "app/(app)/personal/__tests__/self-mastery-session-actions.test.ts" \
+  npx vitest run lib/self-mastery/session lib/self-mastery/__tests__/scenarios.test.ts lib/self-mastery/__tests__/scenarios-requests.test.ts "app/(app)/library" "app/(app)/personal/__tests__/self-mastery-session-actions.test.ts" \
     components/self-mastery/__tests__/scenario-writer.test.tsx components/self-mastery/__tests__/book-detail-scenarios.test.tsx 2>&1
 }
 
@@ -80,6 +80,7 @@ plant more_than_five "$S" 'missing.slice(0, MAX_PER_RUN)' 'missing'
 plant no_time_budget "$S" 'if (now() - started > RUN_BUDGET_MS) break;' ''
 plant limit_called_unavailable "$S" 'reply.monthlyCapBlocked ? "limit"' 'reply.monthlyCapBlocked ? "unavailable"'
 plant goes_on_after_refusal "$S" 'if (!reply.ok) return end(' 'if (!reply.ok) continue; if (0) return end('
+plant gateway_retries "$S" 'timeoutMs: TIMEOUT_MS, retry: { maxAttempts: 1 } }' 'timeoutMs: TIMEOUT_MS }'
 plant expensive_model "$S" '{ tier: "cheap", json: true' '{ tier: "capable", json: true'
 plant title_in_question_ok "$S" 'if (prompt.toLowerCase().includes(lesson.title.trim().toLowerCase())) return null;' ''
 plant claim_leak_ok "$S" '  if (!passesAntiLeak({ promptType: "application", prompt, answer: lesson.core_claim }).passed) return null;
