@@ -139,7 +139,8 @@ export function FeedScreen({ items: loaded }: { items: FeedItem[] }) {
               key={item.kind === "lesson" ? `l-${item.id}` : `q-${item.cardId}`}
               aria-label={`${item.kind === "quiz" ? "Question" : "Idea"} ${i + 1} of ${items.length}`}
               // "relative": the screen-reader-only message inside a card is positioned absolutely; without it the page itself grows as tall as the whole feed
-              className="relative flex h-[calc(100dvh-9rem)] snap-start items-center justify-center overflow-hidden px-4 sm:h-[calc(100dvh-6rem)]"
+              // "pb-[4.5rem]": the room of the floating previous/next buttons. A card that fills the screen ends above them, so its last button can be pressed
+              className="relative flex h-[calc(100dvh-9rem)] snap-start items-center justify-center overflow-hidden px-4 pb-[4.5rem] sm:h-[calc(100dvh-6rem)]"
               data-testid="feed-item"
             >
               {item.kind === "lesson" ? (

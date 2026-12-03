@@ -131,6 +131,7 @@ plant feed_answer_not_saved "$FEED" 'answeredText: mine, confidence: null' 'answ
 plant feed_box_open_while_revealing "$FEED" '            disabled={phase !== "asking"}
 ' ''
 plant feed_own_words_not_shown "$FEED" '{mine.trim() ? (' '{false ? ('
+plant feed_card_under_arrows "$FEED" ' px-4 pb-[4.5rem] sm:' ' px-4 sm:'
 # ---- the header ----
 plant microphone_still_off "$HEADERS" 'value: "camera=(), microphone=(self), geolocation=()"' 'value: "camera=(), microphone=(), geolocation=()"'
 plant microphone_for_any_site "$HEADERS" 'value: "camera=(), microphone=(self), geolocation=()"' 'value: "camera=(), microphone=*, geolocation=()"'

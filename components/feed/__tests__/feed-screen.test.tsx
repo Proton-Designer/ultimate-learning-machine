@@ -63,6 +63,11 @@ describe("what the feed shows", () => {
     expect(screen.queryByText("Why it works")).toBeNull();
     expect(screen.queryByText("What to do")).toBeNull();
   });
+  it("every card ends above the floating previous/next buttons, so its last button can be pressed on a small phone", () => {
+    // the browser check proves it as drawn; this keeps the room from being taken away again
+    render(<FeedScreen items={items} />);
+    for (const li of screen.getAllByTestId("feed-item")) expect(li.className).toContain("pb-[4.5rem]");
+  });
   it("nothing to show: a plain message and a way on, not a blank screen", () => {
     render(<FeedScreen items={[]} />);
     expect(screen.getByTestId("feed-empty").textContent).toMatch(/Nothing to show yet/);
