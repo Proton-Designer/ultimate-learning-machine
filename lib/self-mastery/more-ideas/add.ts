@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { gatewayChat } from "@/lib/ai/gateway";
 import { NOT_SENT, notSent } from "@/lib/ai/not-sent";
-import { ENTAILMENT_SYSTEM_PROMPT, GENERATE_CARDS_SYSTEM_PROMPT, GatewayLlmProvider } from "@/lib/self-mastery/ingestion/llm/gateway-provider";
+import { ENTAILMENT_SYSTEM_PROMPT, GENERATE_CARDS_SYSTEM_PROMPT, GatewayLlmProvider, stripJsonFence } from "@/lib/self-mastery/ingestion/llm/gateway-provider";
 import type { CandidateLesson, GeneratedCard } from "@/lib/self-mastery/ingestion/llm/types";
 import { storable } from "@/lib/self-mastery/storable-text";
 import type { Database } from "@/lib/supabase/database.types";
@@ -16,16 +16,15 @@ type TypedClient = SupabaseClient<Database>;
  */
 export const FEATURE = "self-mastery-more-ideas";
 /** The page that runs the action may take 60 s; both requests together stay under it. */
-export const CHECK_TIMEOUT_MS = 18_000;
-export const CARDS_TIMEOUT_MS = 30_000;
+export const CHECK_TIMEOUT_MS = 15_000;
+export const CARDS_TIMEOUT_MS = 25_000;
 
 export type AddResult = { status: "added" | "rejected" | "gone" | "no_key" } | { status: "limit" | "failed"; message: string };
 
-/** The JSON object in the AI's answer, or null. */
+/** The JSON object in the AI's answer, or null. Read as processing reads these same answers: some AIs put a sentence before or after it. */
 function readObject(content: string | undefined | null): Record<string, unknown> | null {
-  const text = (content ?? "").trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
   try {
-    const json: unknown = JSON.parse(text);
+    const json: unknown = JSON.parse(stripJsonFence(content ?? ""));
     return typeof json === "object" && json !== null && !Array.isArray(json) ? (json as Record<string, unknown>) : null;
   } catch {
     return null;
@@ -113,6 +112,12 @@ async function save(client: TypedClient, userId: string, lesson: { id: string; b
   if (wonError) return { status: "failed", message: NOT_SAVED };
   if (!won || won.length === 0) return { status: "gone" };
 
+  // Cards an earlier try could neither finish nor take back. They have no place in review, so none was ever answered; without this they would come twice.
+  const { error: oldError } = await client.from("cards").delete().eq("user_id", userId).eq("lesson_id", lesson.id);
+  if (oldError) {
+    const { error: undoError } = await client.from("lessons").update({ status: "archived", rank: lesson.rank }).eq("id", lesson.id).eq("user_id", userId);
+    return { status: "failed", message: undoError ? "The idea was added, but its questions couldn't be saved." : NOT_SAVED };
+  }
   const { data: made, error: cardsError } = await client
     .from("cards")
     .insert(cards.map((c, i) => ({ lesson_id: lesson.id, book_id: lesson.book_id, user_id: userId, prompt_type: c.promptType, prompt: c.prompt, answer: c.answer, sort_order: i })))

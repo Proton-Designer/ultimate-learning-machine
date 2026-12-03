@@ -75,7 +75,7 @@ export function computePartialThreshold(targetCount: number, ceiling = 10, floor
  * `clusterAndRank`'s own header for why this specific, conservative signal
  * (and not a broader lexical-similarity score) is the right fallback.
  */
-function normalizeTitle(title: string): string {
+export function normalizeTitle(title: string): string {
   return title.trim().toLowerCase().replace(/\s+/g, " ");
 }
 

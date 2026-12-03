@@ -42,11 +42,11 @@ describe("adding one idea", () => {
     expect(await addIdea(client, "u", "l")).toEqual({ status: "added" });
     expect(gatewayChat).toHaveBeenCalledTimes(2);
     expect(gatewayChat.mock.calls.map((c) => c[4].retry.maxAttempts)).toEqual([1, 1]);
-    expect(CHECK_TIMEOUT_MS + CARDS_TIMEOUT_MS).toBeLessThan(55_000);
-    expect(writes.map((w) => `${w.table} ${w.verb}`)).toEqual(["lessons update", "cards insert", "card_states insert", "books update"]);
+    expect(CHECK_TIMEOUT_MS + CARDS_TIMEOUT_MS).toBeLessThanOrEqual(40_000);
+    expect(writes.map((w) => `${w.table} ${w.verb}`)).toEqual(["lessons update", "cards delete", "cards insert", "card_states insert", "books update"]);
     expect(writes[0]).toMatchObject({ values: { status: "active", rank: 8 } });
     expect(writes[0]!.where).toEqual([["id", "l"], ["user_id", "u"], ["status", "archived"]]);
-    expect((writes[1]!.values as { prompt_type: string }[]).map((c) => c.prompt_type)).toContain("free_recall");
+    expect((writes[2]!.values as { prompt_type: string }[]).map((c) => c.prompt_type)).toContain("free_recall");
   });
   it.each(["CONTRADICTS", "UNRELATED"])("%s: rejected, no second request, no cards", async (verdict) => {
     gatewayChat.mockReset().mockResolvedValueOnce(said({ verdict }));
@@ -84,6 +84,17 @@ describe("adding one idea", () => {
     expect(await addIdea(client, "u", "l")).toMatchObject({ status: "failed", message: expect.stringContaining(words) });
     expect(writes).toEqual([]);
   });
+  it.each(["Here is the result:\n", "```json\n"])("an answer with words around it is read (%#)", async (before) => {
+    const around = (o: unknown) => ({ ok: true, attempts: 1, content: `${before}${JSON.stringify(o)}${before.startsWith("`") ? "\n```\nHope this helps!" : "\nLet me know if you need more."}` });
+    gatewayChat.mockReset().mockResolvedValueOnce(around({ verdict: "SUPPORTS" })).mockResolvedValueOnce(around(CARDS));
+    expect(await addIdea(db(fine).client, "u", "l")).toEqual({ status: "added" });
+  });
+  it("leftover cards of an earlier try can't be cleared: nothing new is saved and the idea goes back to waiting", async () => {
+    const { client, writes } = db({ ...fine, "cards delete": { error: { message: "x" } } });
+    expect(await addIdea(client, "u", "l")).toMatchObject({ status: "failed" });
+    expect(writes.some((w) => w.verb === "insert")).toBe(false);
+    expect(writes.at(-1)).toMatchObject({ table: "lessons", values: { status: "archived", rank: null } });
+  });
   it("another press won: no cards are written", async () => {
     const { client, writes } = db({ ...fine, "lessons update": { data: [], error: null } });
     expect(await addIdea(client, "u", "l")).toEqual({ status: "gone" });
@@ -95,7 +106,7 @@ describe("adding one idea", () => {
       const { client, writes } = db({ ...fine, [broken]: { data: null, error: { message: "x" } } });
       expect(await addIdea(client, "u", "l")).toMatchObject({ status: "failed" });
       expect(writes.at(-1)).toMatchObject({ table: "lessons", verb: "update", values: { status: "archived", rank: null } });
-      expect(writes.some((w) => w.table === "cards" && w.verb === "delete")).toBe(broken === "card_states insert");
+      expect(writes.filter((w) => w.table === "cards" && w.verb === "delete")).toHaveLength(broken === "card_states insert" ? 2 : 1); // the leftovers before, the new ones after
     }
   });
 });

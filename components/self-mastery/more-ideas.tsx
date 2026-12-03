@@ -67,7 +67,7 @@ export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
         {left} more {left === 1 ? "idea" : "ideas"} found in this book
       </summary>
       <p className="mt-2 text-sm text-muted-foreground">
-        The book started with a selection of its ideas. Adding one uses your own AI key, up to 2 requests: one checks it against its quote, one writes its questions.
+        The book started with a selection of its ideas. Adding one uses your own AI key, up to 2 requests: one checks it against its quote, one writes its questions. Some may repeat an idea the book already has.
         {left > waiting.length ? ` The first ${waiting.length} are shown.` : ""}
       </p>
       {online ? null : <p className="mt-2 text-sm text-muted-foreground">You&apos;re offline. Connect to the internet to add one.</p>}

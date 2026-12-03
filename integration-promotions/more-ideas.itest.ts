@@ -109,6 +109,17 @@ describe("more ideas, as two people", () => {
     expect(lesson(id("b", 11))).toBe("archived|");
   });
 
+  it("an idea with the same title as one in the book, or as an earlier one in the list, is not offered; leftover cards of a failed try are replaced", async () => {
+    psql(`update public.lessons set title = ' lesson 10  bmark' where id = '${id("b", 12)}'; update public.lessons set title = 'LESSON 11 bmark' where id = '${id("b", 14)}'`);
+    who = { supabase: dbB, userId: B };
+    const mine = await list.loadMoreIdeas(id("b", 1));
+    expect(mine).toMatchObject({ total: 2 });
+    expect(JSON.stringify(mine)).not.toMatch(/lesson 10/i);
+    psqlAs(B, `insert into public.cards (lesson_id, book_id, user_id, prompt_type, prompt, answer, sort_order) values ('${id("b", 11)}', '${id("b", 1)}', '${B}', 'free_recall', 'left over', 'a', 0)`);
+    expect(await add.addIdea(dbB, B, id("b", 11))).toEqual({ status: "added" });
+    expect(psql(`select count(*) from public.cards where lesson_id = '${id("b", 11)}' and prompt = 'left over'`)).toBe("0");
+  });
+
   it("two presses at once: added once, its cards are there once", async () => {
     const both = await Promise.all([add.addIdea(dbB, B, id("b", 13)), add.addIdea(dbB, B, id("b", 13))]);
     expect(both.map((r) => r.status).sort()).toEqual(["added", "gone"]);
