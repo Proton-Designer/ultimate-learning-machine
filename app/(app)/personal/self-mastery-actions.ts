@@ -193,16 +193,32 @@ async function ensureIngestionJob(supabase: Awaited<ReturnType<typeof requireUse
   return !lookupError && data ? "ok" : "unknown";
 }
 
-/** Removes a rejected upload: its file (whichever extension it was stored under) and its row. */
-async function removeUpload(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, bookId: string): Promise<void> {
-  await supabase.storage.from(BOOKS_BUCKET).remove(ALL_SOURCE_EXTENSIONS.map((ext) => `${userId}/${bookId}.${ext}`));
-  await untypedFrom(supabase, "books").delete().eq("id", bookId);
+/**
+ * Removes a rejected upload: its file (whichever extension it was stored under) and its row. Both are tried even if the first fails, and it never
+ * throws. True ONLY when both answered without an error: that is the only time anyone may say the upload is gone.
+ */
+async function removeUpload(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, bookId: string): Promise<boolean> {
+  let fileGone = false;
+  try {
+    const { error } = await supabase.storage.from(BOOKS_BUCKET).remove(ALL_SOURCE_EXTENSIONS.map((ext) => `${userId}/${bookId}.${ext}`));
+    fileGone = !error;
+  } catch {
+    // the answer is "not removed"
+  }
+  let rowGone = false;
+  try {
+    const { error } = await untypedFrom(supabase, "books").delete().eq("id", bookId);
+    rowGone = !error;
+  } catch {
+    // the answer is "not removed"
+  }
+  return fileGone && rowGone;
 }
 
-/** Removes a rejected upload and says so, so the screen drops the attempt (the book and its file are gone) and keeps the message. */
+/** Removes a rejected upload. It says `removed: true` (so the screen drops the attempt) only when the removal really worked; otherwise the same message without it. */
 async function refuseAndRemove(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, bookId: string, message: string): Promise<UploadBookError> {
-  await removeUpload(supabase, userId, bookId);
-  return { ok: false, message, removed: true };
+  const removed = await removeUpload(supabase, userId, bookId);
+  return removed ? { ok: false, message, removed: true } : { ok: false, message };
 }
 
 /**

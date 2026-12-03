@@ -165,7 +165,7 @@ describe("POST /api/mcp/oauth/authorize", () => {
     const body = new URLSearchParams(fields);
     return new Request("https://ulm.example.com/api/mcp/oauth/authorize", {
       method: "POST",
-      // P4-13: the consent POST requires a same-origin Origin header (a real browser form submit sends one).
+      // the consent POST requires a same-origin Origin header (a real browser form submit sends one).
       headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://ulm.example.com", ...extraHeaders },
       body: body.toString(),
     });
@@ -229,7 +229,7 @@ describe("POST /api/mcp/oauth/authorize", () => {
   });
 });
 
-describe("P4-13 authorize hardening", () => {
+describe("authorize hardening", () => {
   function post(fields: Record<string, string>, headers: Record<string, string>) {
     return POST(
       new Request("https://ulm.example.com/api/mcp/oauth/authorize", {

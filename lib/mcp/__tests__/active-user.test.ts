@@ -6,7 +6,7 @@ function makeClient(getUserByIdImpl: () => Promise<{ data: { user: unknown } | n
   return { auth: { admin: { getUserById: vi.fn(getUserByIdImpl) } } } as unknown as SupabaseClient;
 }
 
-describe("isUserActive — R4a, the check GoTrue would have made that the signing path skips", () => {
+describe("isUserActive — the check GoTrue would have made that the signing path skips", () => {
   it("is ACTIVE for a real, unbanned, non-deleted user", async () => {
     const client = makeClient(async () => ({ data: { user: { id: "u1", banned_until: null, deleted_at: null } }, error: null }));
     expect(await isUserActive(client, "u1")).toBe(true);

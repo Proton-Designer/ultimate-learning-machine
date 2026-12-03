@@ -23,6 +23,10 @@ let jobLookupFails: boolean;
 let bookLooks: Array<typeof bookRow>;
 /** The conditional status change reaches no row (the book is no longer 'uploading': a slower first try or the worker got there first). */
 let updateReachesNothing: boolean;
+/** The removal of a refused upload fails: the file removal answers an error, the row delete answers an error, or the file removal throws. */
+let removeFileFails: boolean;
+let deleteRowFails: boolean;
+let removeFileThrows: boolean;
 let jobInsertLands: boolean; // the insert returns an error although the row was written (the answer was lost)
 let stored: { status: "found"; size: number | null; mimetype: string | null } | { status: "missing" } | { status: "error"; message: string };
 let signError: boolean;
@@ -30,7 +34,10 @@ let sniffBytes: number[] | null; // what the ranged read of the stored file retu
 let ingestionAvailable: boolean;
 let keyUsable: boolean;
 let agentConnected: boolean;
-const removeMock = vi.fn(async (..._a: unknown[]) => ({ data: null, error: null }));
+const removeMock = vi.fn(async (..._a: unknown[]) => {
+  if (removeFileThrows) throw new Error("storage down");
+  return { data: null, error: removeFileFails ? { message: "storage refused" } : null };
+});
 const createSignedUploadUrlMock = vi.fn(async (..._a: unknown[]) => (signError ? { data: null, error: { message: "no" } } : { data: { token: "tok" }, error: null }));
 const requireUserMock = vi.fn();
 
@@ -75,7 +82,7 @@ function tableFake(table: string) {
     record();
     return c;
   });
-  c.then = (resolve: (v: unknown) => void) => resolve(table === "books" && call.op === "update" ? { data: updateReachesNothing ? [] : [{ id: BOOK }], error: null } : table === "ingestion_jobs" && jobLookupFails ? { data: null, error: { message: "lookup failed" } } : { data: table === "books" ? (bookLooks.length ? bookLooks.shift() : bookRow) : table === "ingestion_jobs" ? jobRow : null, error: null });
+  c.then = (resolve: (v: unknown) => void) => resolve(table === "books" && call.op === "delete" && deleteRowFails ? { data: null, error: { message: "delete refused" } } : table === "books" && call.op === "update" ? { data: updateReachesNothing ? [] : [{ id: BOOK }], error: null } : table === "ingestion_jobs" && jobLookupFails ? { data: null, error: { message: "lookup failed" } } : { data: table === "books" ? (bookLooks.length ? bookLooks.shift() : bookRow) : table === "ingestion_jobs" ? jobRow : null, error: null });
   return c;
 }
 
@@ -113,6 +120,9 @@ beforeEach(() => {
   jobLookupFails = false;
   bookLooks = [];
   updateReachesNothing = false;
+  removeFileFails = false;
+  deleteRowFails = false;
+  removeFileThrows = false;
   stored = { status: "found", size: 1000, mimetype: "application/pdf" };
   signError = false;
   sniffBytes = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
@@ -583,4 +593,44 @@ describe("a refusal the server is SURE of says the book is gone, so the screen s
     jobLookupFails = true;
     expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
   });
+
+describe("15g: removed: true only when the removal really worked", () => {
+  const goodPath = `${USER}/${BOOK}.pdf`;
+  const refused = () => {
+    stored = { status: "found", size: 0, mimetype: "application/pdf" }; // an empty file: a sure refusal
+  };
+  it("file and row both removed: removed: true", async () => {
+    refused();
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: EMPTY_FILE_MESSAGE, removed: true });
+  });
+  it.each([
+    ["the file removal answers an error", () => { removeFileFails = true; }],
+    ["the file removal throws", () => { removeFileThrows = true; }],
+    ["the row delete answers an error", () => { deleteRowFails = true; }],
+  ])("%s: the same message, but NOT removed (the screen keeps the attempt, the book may still exist)", async (_n, breakIt) => {
+    refused();
+    breakIt();
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: EMPTY_FILE_MESSAGE });
+  });
+  it("the other sure refusals (too big, wrong type, damaged) follow the same rule", async () => {
+    const { finalizeBookUpload } = await actions();
+    stored = { status: "found", size: BOOK_MAX_BYTES + 1, mimetype: "application/pdf" };
+    deleteRowFails = true;
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: BOOK_MAX_SIZE_MESSAGE });
+    stored = { status: "found", size: 1000, mimetype: "image/png" };
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: UNSUPPORTED_BOOK_TYPE_MESSAGE });
+    stored = { status: "found", size: 1000, mimetype: "application/pdf" };
+    sniffBytes = [0, 1, 2, 3];
+    const damaged = await finalizeBookUpload(BOOK, goodPath);
+    expect(damaged).toMatchObject({ ok: false });
+    expect(damaged).not.toHaveProperty("removed");
+  });
+  it("cancelBookUpload still tries both removals and never throws when one fails", async () => {
+    removeFileThrows = true;
+    const { cancelBookUpload } = await actions();
+    await expect(cancelBookUpload(BOOK)).resolves.toBeUndefined();
+  });
+});
 });

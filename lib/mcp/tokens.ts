@@ -9,9 +9,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  *
  * UNTYPED `SupabaseClient` ON PURPOSE, same as lib/ai/resolve-key.ts: this
  * module is used both by the Settings actions (which have a `Database`-typed
- * client from requireUser(), assignable here without a cast) and by L3's
+ * client from requireUser(), assignable here without a cast) and by the
  * future MCP route (which will not). Typing against the generated
- * `Database` would also be a lie until migration 130 is applied and the
+ * `Database` would also be a lie until the database file is applied and the
  * types regenerated — see apply-migration.sh's own rule against hand-typing
  * tables that don't exist in the real database yet.
  *
@@ -27,23 +27,23 @@ export type McpScope = (typeof MCP_SCOPES)[number];
 /** The scopes an OAuth client (Claude, ChatGPT, ...) may request and the metadata advertises: all three. */
 export const OAUTH_SCOPES: readonly McpScope[] = MCP_SCOPES;
 
-/** What minted a token (migration 215's CHECK). Descriptive only -- scopes still decide what a token may do. */
+/** What minted a token (the table's CHECK). Descriptive only -- scopes still decide what a token may do. */
 export const MCP_CLIENT_KINDS = ["pat", "mcp_oauth", "agent"] as const;
 export type McpClientKind = (typeof MCP_CLIENT_KINDS)[number];
 
 /**
- * P4-12: at most this many LIVE (not revoked, not expired) tokens per user.
- * Duplicated in migration 215's `mcp_access_tokens_enforce_live_cap` trigger,
+ * at most this many LIVE (not revoked, not expired) tokens per user.
+ * Duplicated in the table's `mcp_access_tokens_enforce_live_cap` trigger,
  * which is the real guarantee (it also covers direct PostgREST inserts and
  * concurrent creates); this constant only lets createAccessToken refuse
  * early with a friendly message. Change both together.
  */
 export const MAX_LIVE_TOKENS_PER_USER = 20;
-/** The trigger's RAISE message prefix (migration 215). Change both together. */
+/** The trigger's RAISE message prefix (its database file). Change both together. */
 const TOKEN_CAP_DB_ERROR_PREFIX = "mcp_token_cap:";
 const TOKEN_CAP_MESSAGE = `You already have ${MAX_LIVE_TOKENS_PER_USER} active tokens, which is the limit. Revoke one you no longer use in Settings, then try again.`;
 
-/** P4-12: lifetime of an OAuth-minted access token. The token endpoint reports it as `expires_in`. */
+/** lifetime of an OAuth-minted access token. The token endpoint reports it as `expires_in`. */
 export const OAUTH_ACCESS_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export interface McpTokenStatus {
@@ -54,7 +54,7 @@ export interface McpTokenStatus {
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
-  /** Null = never expires (migration 215). */
+  /** Null = never expires (its database file). */
   expiresAt: string | null;
   clientKind: McpClientKind;
 }
@@ -137,7 +137,7 @@ export function tokenHasScope(scopes: McpScope[], required: McpScope): boolean {
 }
 
 /**
- * The only operations a `jobs` scope grants (queued-work agent, migration 277): list the person's jobs, and claim / submit / fail them.
+ * The only operations a `jobs` scope grants (queued-work agent, the database file): list the person's jobs, and claim / submit / fail them.
  * The agent that works those jobs reads third-party text (an announcement, a syllabus), so a token minted for it must not be able to
  * do anything else, however the text tries to steer it. Operation strings are `<domain>.<entity>.<action>` / `.read` as the dispatcher computes them.
  */
@@ -260,7 +260,7 @@ async function countLiveTokens(supabase: SupabaseClient, userId: string): Promis
   return (data as { expires_at: string | null }[]).filter((r) => !isTokenExpired(r.expires_at, now)).length;
 }
 
-/** Every token this user has ever created, revoked ones included — see migration 130's header on why revoked rows stay listed. */
+/** Every token this user has ever created, revoked ones included — see the table's header on why revoked rows stay listed. */
 export async function listAccessTokens(supabase: SupabaseClient, userId: string): Promise<McpTokenStatus[]> {
   const { data, error } = await supabase
     .from("mcp_access_tokens")
@@ -302,7 +302,7 @@ export interface VerifiedToken {
  * failed downstream call, or code that double-checks before acting) doesn't
  * misrepresent "looked at" as "used".
  *
- * R4a (PROGRAM-PLAN.md): this function is what a future MCP route (L3) will
+ * this function is what the MCP route will
  * call to decide who a bearer token belongs to before minting the locally-
  * signed ES256 session JWT for that user. A deliberately SEPARATE, explicit
  * step — not done here — must confirm that `auth.users` row is still real
@@ -316,7 +316,7 @@ export interface VerifiedToken {
  * `userId` to build a cookie/RLS-scoped client around. RLS's own `auth.uid()
  * = user_id` policies would make an RLS-scoped lookup unable to find ANY
  * row, for ANY token, which is indistinguishable from "every token is
- * invalid" — not a safe failure mode for an auth check. L3's route must pass
+ * invalid" — not a safe failure mode for an auth check. the route must pass
  * a service-role client here and ONLY here; everything downstream of a
  * successful verify (the minted per-user JWT, the RLS-scoped client built
  * from it) goes back to being user-scoped immediately.
@@ -340,7 +340,7 @@ export async function verifyAccessToken(
   // guards future callers, not today's query.
   if (!timingSafeEqualStrings(hash, row.token_hash)) return null;
   if (row.revoked_at) return null;
-  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked
+  if (isTokenExpired(row.expires_at)) return null; // expired is as dead as revoked
 
   const scopes = row.scopes.filter(isMcpScope);
   if (requiredScope && !tokenHasScope(scopes, requiredScope)) return null;
@@ -350,7 +350,7 @@ export async function verifyAccessToken(
 
 
 /**
- * L7's fire-time scope check (the scheduler's own non-negotiable
+ * the fire-time scope check (the non-negotiable
  * requirement #2 — team-lead: "the token's scope is checked at fire time,
  * not at schedule time. If the owner revokes a token, everything it
  * scheduled must stop working immediately"). Checks `revoked_at` AND
@@ -358,7 +358,7 @@ export async function verifyAccessToken(
  * DENIED, not silently keep firing with stale scopes.
  *
  * Keyed by `tokenId`, not the raw token — a scheduled action only ever
- * stores the id (migration 130's own design: there is no column anywhere
+ * stores the id (the table's own design: there is no column anywhere
  * that could recover a raw token's plaintext, by construction). This is
  * NOT an authentication check (proving possession of a secret) the way
  * `verifyAccessToken` is — it's a live-state lookup for a token that
@@ -372,13 +372,13 @@ export async function getLiveTokenById(supabase: SupabaseClient, tokenId: string
   if (error || !data) return null;
   const row = data as { user_id: string; scopes: string[]; revoked_at: string | null; expires_at?: string | null };
   if (row.revoked_at) return null;
-  if (isTokenExpired(row.expires_at)) return null; // P4-12: an expired token stops authorizing its scheduled actions too
+  if (isTokenExpired(row.expires_at)) return null; // an expired token stops authorizing its scheduled actions too
   return { userId: row.user_id, scopes: row.scopes.filter(isMcpScope) };
 }
 
 /** Records that a verified token was actually used. Best-effort — a failure here must never fail the request it's recording. */
 export async function touchLastUsed(supabase: SupabaseClient, tokenId: string): Promise<void> {
-  // .is(revoked_at, null) — P4-11 sweep: a token revoked mid-request must not
+  // .is(revoked_at, null) — a token revoked mid-request must not
   // show "last used" after its revocation in Settings.
   await supabase.from("mcp_access_tokens").update({ last_used_at: new Date().toISOString() }).eq("id", tokenId).is("revoked_at", null);
 }
