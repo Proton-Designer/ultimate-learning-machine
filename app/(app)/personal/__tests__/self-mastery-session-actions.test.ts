@@ -167,7 +167,7 @@ describe("Session actions", () => {
       expect(result).toEqual({ dueCount: 12, newCount: 4, sessionDueCount: 12, sessionNewCount: 4, newAllowanceSpent: false, estimatedMinutes: 6, hasBooks: true });
     });
 
-    it("falls back to the column defaults (8 min, 5 new) when no user_settings row exists yet", async () => {
+    it("falls back to the column defaults (12 min, 5 new) when no user_settings row exists yet", async () => {
       const dueChain = makeChain({ data: null, error: null, count: 3 });
       const newChain = makeChain({ data: null, error: null, count: 0 });
       let cardStatesCall = 0;
@@ -188,6 +188,29 @@ describe("Session actions", () => {
       const result = await getDueSummary();
 
       expect(result).toEqual({ dueCount: 3, newCount: 0, sessionDueCount: 3, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 1, hasBooks: true });
+    });
+
+    it("with no user_settings row, the session holds 12 minutes of cards: 36 at the seed 20s each", async () => {
+      const dueChain = makeChain({ data: null, error: null, count: 100 });
+      const newChain = makeChain({ data: null, error: null, count: 0 });
+      let cardStatesCall = 0;
+      const tables: Record<string, ReturnType<typeof makeChain>> = {
+        user_settings: makeChain({ data: null, error: null }),
+        reviews: makeChain({ data: [], error: null }),
+        profiles: makeChain({ data: { timezone: "America/Chicago" }, error: null }),
+      };
+      fromImpl = (table) => {
+        if (table === "card_states") {
+          cardStatesCall += 1;
+          return cardStatesCall === 1 ? dueChain : newChain;
+        }
+        return tables[table];
+      };
+      const { getDueSummary } = await import("../self-mastery-session-actions");
+
+      const result = await getDueSummary();
+
+      expect(result).toEqual({ dueCount: 100, newCount: 0, sessionDueCount: 36, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 12, hasBooks: true });
     });
 
     it("shows a fresh deck's never-reviewed cards even when dueCount is 0 -- day one, not caught up", async () => {

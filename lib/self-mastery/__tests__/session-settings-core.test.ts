@@ -24,7 +24,7 @@ describe("getSelfMasterySettingsCore", () => {
       dailyNewLimit: 12,
       sessionTargetMinutes: 15,
     });
-    expect(await getSelfMasterySettingsCore(client([{ data: null, error: null }]).client, "u1")).toEqual({ dailyNewLimit: 5, sessionTargetMinutes: 8 });
+    expect(await getSelfMasterySettingsCore(client([{ data: null, error: null }]).client, "u1")).toEqual({ dailyNewLimit: 5, sessionTargetMinutes: 12 });
   });
 
   it("a read error is thrown, not swallowed into the defaults", async () => {

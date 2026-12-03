@@ -25,6 +25,7 @@ import {
   type LessonContext,
 } from "@/lib/self-mastery/session/build-session";
 import { computeMedianElapsedMs, previewSession } from "@/lib/self-mastery/session/queue-limits";
+import { DEFAULT_SESSION_MINUTES } from "@/lib/self-mastery/session-settings";
 import { buildDrillSession } from "@/lib/self-mastery/weak-spots/drill";
 import type { BuiltSession, SessionCompletionResult } from "@/lib/self-mastery/session/types";
 import type { StudyMethodId } from "@/lib/self-mastery/study-methods";
@@ -298,7 +299,7 @@ export async function getDueSummary(): Promise<DueSummary | null> {
   const preview = previewSession({
     dueCount,
     newCount,
-    targetMinutes: data?.session_target_minutes ?? 8,
+    targetMinutes: data?.session_target_minutes ?? DEFAULT_SESSION_MINUTES,
     dailyNewLimit: data?.daily_new_limit ?? 5,
     newIntroducedToday,
     medianMs: computeMedianElapsedMs(recentElapsedMs),

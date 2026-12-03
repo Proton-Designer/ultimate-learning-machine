@@ -3,7 +3,7 @@
 // warm-up selection, and soft-delete filtering all live in get_session_queue
 // itself (071) and are never reimplemented here.
 
-/** The longest session length a person can choose (the top of the Settings range): ~2x the "5-10 minutes, completable every day" design target. */
+/** The longest session length a person can choose (the top of the Settings range). A new person starts at 12 (the feature list says 10 to 15). */
 export const MAX_SESSION_MINUTES = 20;
 
 /** Seed used before the user has any review history. */
