@@ -150,6 +150,12 @@ function fakeText(json) {
   if (typeof system === "string" && /teach-back/i.test(system)) {
     return JSON.stringify({ followUpQuestions: ["Local fake question: what would you do on a day you skip it?"], gapFeedback: "Local fake feedback: this is a made-up answer and no real AI service was used." });
   }
+  if (typeof system === "string" && /scenario question/i.test(system)) {
+    return JSON.stringify({
+      scenario_prompt: "Local fake: your new hires sat through one long briefing and by Friday nobody follows the closing routine. Which idea applies, and what would you change?",
+      answer: "Local fake answer: split the briefing into short rounds on separate days and have each person say the routine back from memory.",
+    });
+  }
   return json.response_format?.type === "json_object" ? JSON.stringify({ result: FAKE_TEXT }) : FAKE_TEXT;
 }
 
