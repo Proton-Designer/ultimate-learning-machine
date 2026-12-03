@@ -68,9 +68,9 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 2. `20261202000100_key_check_limit.sql`
 3. `20261202000200_due_card_timer.sql` (the timer for the "cards are due" notifications, see section 5, and the database rule that one person can have at most 10 notification devices)
 4. `20261202000300_connector_session_guard.sql` (the AI connector's sign-in tables cannot be written by a connector session)
-5. `20261202000400_connector_session_guard_more.sql` (**NEW, NOT applied to the real project yet**: a connector session also cannot change a person's AI key, AI choice, settings, profile or notification devices, and cannot read the AI key rows or the notification addresses)
+5. `20261202000400_connector_session_guard_more.sql` (a connector session also cannot change a person's AI key, AI choice, settings, profile or notification devices, and cannot read the AI key rows or the notification addresses)
 
-**Already applied to the real project: files 1 to 4 (20261202000000, 20261202000100, 20261202000200 and 20261202000300). Do not run those four again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them all, in order, for a new empty project (for example a practice one). File 5 is the only one still to apply to the real project; when it is applied, change this paragraph to say files 1 to 5.
+**Already applied to the real project: files 1 to 5 (20261202000000, 20261202000100, 20261202000200, 20261202000300 and 20261202000400). Do not run those five again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers
