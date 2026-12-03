@@ -159,7 +159,7 @@ function fakeText(json) {
     return JSON.stringify({ answers: asked.map((_, i) => ({ pair: i + 1, same: i === 0 })) });
   }
   // "Example from my world": the role that was sent is said back, so it can be seen what travelled; numbered, so "make again" visibly differs
-  if (typeof system === "string" && /<about_the_person>/.test(system)) {
+  if (typeof system === "string" && /<about_the_person>/.test(system) && !/scenario question/i.test(system)) { // a scenario question can carry About you too
     const about = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/<about_the_person>\n(.*)\n<\/about_the_person>/)?.[1];
     let role = "";
     try { role = JSON.parse(about ?? "{}").role ?? ""; } catch { /* not JSON */ }
