@@ -250,6 +250,18 @@ begin
 end;
 $$;
 
+-- Brings the caller's points up to date in the groups where they are shown, and nowhere else.
+create or replace function public.refresh_group_points(p_points integer, p_points_week integer) returns void
+  language plpgsql security definer
+  set search_path to 'pg_catalog', 'pg_temp'
+as $$
+declare
+  caller uuid := public.group_caller();
+begin
+  update public.group_members set points = p_points, points_week = p_points_week where user_id = caller and show_points;
+end;
+$$;
+
 -- Copies the title and the active ideas of one of the caller's own ready books into one of their groups (again: the copy is replaced).
 create or replace function public.share_group_book(p_group uuid, p_book uuid) returns integer
   language plpgsql security definer
@@ -313,11 +325,11 @@ do $$
 declare f text;
 begin
   foreach f in array array['group_caller()', 'in_group(uuid)', 'new_group_code()', 'make_group(text, text)', 'join_group(text, text)', 'leave_group(uuid)', 'group_code(uuid)', 'change_group_code(uuid)',
-    'remove_group_member(uuid, uuid)', 'set_group_points(uuid, boolean, integer, integer)', 'share_group_book(uuid, uuid)', 'unshare_group_book(uuid, uuid)', 'unshare_binned_book()'] loop
+    'remove_group_member(uuid, uuid)', 'set_group_points(uuid, boolean, integer, integer)', 'refresh_group_points(integer, integer)', 'share_group_book(uuid, uuid)', 'unshare_group_book(uuid, uuid)', 'unshare_binned_book()'] loop
     execute 'revoke all on function public.' || f || ' from public, anon, authenticated';
   end loop;
   foreach f in array array['in_group(uuid)', 'make_group(text, text)', 'join_group(text, text)', 'leave_group(uuid)', 'group_code(uuid)', 'change_group_code(uuid)',
-    'remove_group_member(uuid, uuid)', 'set_group_points(uuid, boolean, integer, integer)', 'share_group_book(uuid, uuid)', 'unshare_group_book(uuid, uuid)'] loop
+    'remove_group_member(uuid, uuid)', 'set_group_points(uuid, boolean, integer, integer)', 'refresh_group_points(integer, integer)', 'share_group_book(uuid, uuid)', 'unshare_group_book(uuid, uuid)'] loop
     execute 'grant execute on function public.' || f || ' to authenticated, service_role';
   end loop;
 end $$;

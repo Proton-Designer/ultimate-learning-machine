@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { isTableMissing } from "@/lib/self-mastery/own-context/store";
+import type { Group } from "./rules";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -9,27 +10,6 @@ type TypedClient = SupabaseClient<Database>;
  * through the database's functions, which take WHO from the session. A failed read throws: it is never "no groups".
  */
 
-export interface GroupMember {
-  userId: string;
-  name: string;
-  showPoints: boolean;
-  points: number | null;
-  week: number | null;
-}
-export interface GroupBook {
-  userId: string;
-  bookId: string;
-  title: string;
-  ideas: { title: string; claim: string }[];
-  sharedAt: string;
-}
-export interface Group {
-  id: string;
-  name: string;
-  isOwner: boolean;
-  members: GroupMember[];
-  books: GroupBook[];
-}
 export type Groups = { available: false } | { available: true; groups: Group[] };
 
 const ideasOf = (value: unknown): { title: string; claim: string }[] =>
@@ -57,13 +37,6 @@ export async function listGroups(client: TypedClient, userId: string): Promise<G
       books: (books.data ?? []).filter((b) => b.group_id === g.id).map((b) => ({ userId: b.user_id, bookId: b.book_id, title: b.title, ideas: ideasOf(b.ideas), sharedAt: b.shared_at })),
     })),
   };
-}
-
-/** Members who show their points, most points this week first; then in all; then by name. The others are not ranked. */
-export function leaderboard(members: readonly GroupMember[]): GroupMember[] {
-  return members
-    .filter((m) => m.showPoints && m.points !== null)
-    .sort((a, b) => (b.week ?? 0) - (a.week ?? 0) || (b.points ?? 0) - (a.points ?? 0) || a.name.localeCompare(b.name));
 }
 
 export type GroupFailure = "too_many_groups" | "too_many_tries" | "full" | "too_many_books" | "no_ideas" | "not_allowed" | "failed";

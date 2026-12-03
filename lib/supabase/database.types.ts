@@ -1079,6 +1079,8 @@ isOneToOne: false
 { Args: { "p_group": string,"p_user": string }; Returns: undefined },
 "set_group_points":
 { Args: { "p_group": string,"p_show": boolean,"p_points": number,"p_points_week": number }; Returns: undefined },
+"refresh_group_points":
+{ Args: { "p_points": number,"p_points_week": number }; Returns: undefined },
 "share_group_book":
 { Args: { "p_group": string,"p_book": string }; Returns: number },
 "unshare_group_book":
