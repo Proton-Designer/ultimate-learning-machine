@@ -5,6 +5,7 @@
 export const AUTH_MESSAGES = {
   signInFailed: "We couldn't sign you in. Check your email and password and try again.",
   tooManyAttempts: "Too many attempts. Wait a few minutes and try again.",
+  emailSendLimit: "We can't send the confirmation email right now. Try again in an hour.",
   signUpCheckEmail: "Check your email to finish creating your account, then sign in.",
   signUpFailed: "We couldn't create your account. Try again in a moment.",
   resetRequested: "If that email has an account, we've sent a link to reset the password.",
