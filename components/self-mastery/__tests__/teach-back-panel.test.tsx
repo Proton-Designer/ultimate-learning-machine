@@ -1,12 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { TeachBackPanel } from "../teach-back-panel";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GRADE_NOTE, NO_GRADE, TeachBackPanel } from "../teach-back-panel";
 import { FakeRecognizer, heard } from "@/components/shared/__tests__/fake-recognizer";
 import type { TeachableLesson, SubmitTeachBackResult } from "@/app/(app)/personal/teach-back-actions";
 
 const getTeachableLessonsMock = vi.fn(async (..._args: unknown[]): Promise<TeachableLesson[]> => []);
-const submitTeachBackMock = vi.fn(async (..._args: unknown[]): Promise<SubmitTeachBackResult> => ({ outcome: "evaluated", followUpQuestions: [], gapFeedback: "" }));
+const submitTeachBackMock = vi.fn(async (..._args: unknown[]): Promise<SubmitTeachBackResult> => ({ outcome: "evaluated", followUpQuestions: [], gapFeedback: "", grade: null }));
 const getLessonFeedbackStateMock = vi.fn(async (..._args: unknown[]): Promise<import("@/lib/self-mastery/feedback-notes").FeedbackState> => ({ notes: [], pending: false }));
 const markLessonFeedbackSeenMock = vi.fn(async (..._args: unknown[]) => {});
 vi.mock("@/app/(app)/personal/teach-back-actions", () => ({
@@ -63,6 +63,7 @@ describe("TeachBackPanel", () => {
     getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spaced repetition", coreClaim: null }]);
     submitTeachBackMock.mockResolvedValue({
       outcome: "evaluated",
+      grade: null,
       followUpQuestions: ["What if you review too early?"],
       gapFeedback: "You missed the retrieval-effort mechanism.",
     });
@@ -239,12 +240,12 @@ describe("TeachBackPanel", () => {
       await user.type(screen.getByLabelText("Your explanation"), "Spacing reviews out beats cramming because forgetting is gradual.");
       await user.click(screen.getByRole("button", { name: "Submit" }));
       await user.click(screen.getByRole("button", { name: "Lesson of B" }));
-      a.resolve({ outcome: "evaluated", gapFeedback: "Gap feedback about A only.", followUpQuestions: ["A question about A?"] });
+      a.resolve({ outcome: "evaluated", gapFeedback: "Gap feedback about A only.", followUpQuestions: ["A question about A?"], grade: null });
       await new Promise((r) => setTimeout(r, 20));
       expect(screen.queryByText(/Gap feedback about A only/)).not.toBeInTheDocument();
       expect(screen.queryByText(/A question about A/)).not.toBeInTheDocument();
       // and a result for the lesson that IS picked still shows
-      submitTeachBackMock.mockResolvedValue({ outcome: "evaluated", gapFeedback: "Gap feedback about B.", followUpQuestions: [] });
+      submitTeachBackMock.mockResolvedValue({ outcome: "evaluated", gapFeedback: "Gap feedback about B.", followUpQuestions: [], grade: null });
       await user.type(screen.getByLabelText("Your explanation"), "My own words about the second lesson, in two sentences. Here is the second one.");
       await user.click(screen.getByRole("button", { name: "Submit" }));
       expect(await screen.findByText(/Gap feedback about B/)).toBeInTheDocument();
@@ -308,5 +309,43 @@ describe("TeachBackPanel", () => {
       expect(screen.getByTestId("explanation-over")).toHaveTextContent("2 characters more than can be sent (4000). Shorten it; nothing is cut off by itself.");
       expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
     });
+  });
+
+  async function submitted(grade: Extract<SubmitTeachBackResult, { outcome: "evaluated" }>["grade"]) {
+    getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spacing", coreClaim: null }]);
+    submitTeachBackMock.mockResolvedValue({ outcome: "evaluated", followUpQuestions: ["Why does it work?"], gapFeedback: "Missed the mechanism.", grade });
+    const user = userEvent.setup();
+    render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+    await user.click(await screen.findByRole("button", { name: "Spacing" }));
+    await user.type(screen.getByLabelText("Your explanation"), "My own explanation of spacing, long enough.");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    await screen.findByText("Missed the mechanism.");
+    return user;
+  }
+
+  it.each<["got_it" | "almost" | "not_yet", string]>([["got_it", "Got it"], ["almost", "Almost"], ["not_yet", "Not yet"]])("shows the grade %s above the gaps, with why, said to be the AI's opinion that changes nothing", async (mark, words) => {
+    await submitted({ mark, why: "The mechanism is missing." });
+    const grade = screen.getByTestId("ai-grade");
+    expect(grade).toHaveTextContent(`AI's grade: ${words}The mechanism is missing.${GRADE_NOTE}`);
+    expect(GRADE_NOTE).toBe("This is your AI's opinion and can be wrong. The grade isn't saved and changes no review date or score.");
+    expect(grade.compareDocumentPosition(screen.getByText("Gap feedback")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId("ai-no-grade")).toBeNull();
+    expect(submitTeachBackMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("no grade could be read: said, the feedback is there as before, and no grade word appears", async () => {
+    await submitted(null);
+    expect(screen.getByTestId("ai-no-grade")).toHaveTextContent(NO_GRADE);
+    expect(screen.queryByTestId("ai-grade")).toBeNull();
+    expect(screen.queryByText(/Got it|Almost|Not yet|AI's grade/)).toBeNull();
+    expect(screen.getByText("Why does it work?")).toBeInTheDocument();
+  });
+
+  it("another lesson picked: the earlier grade is gone", async () => {
+    getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spacing", coreClaim: null }]);
+    const user = await submitted({ mark: "got_it", why: "All there." });
+    await user.click(screen.getByRole("button", { name: "Spacing" }));
+    expect(screen.queryByTestId("ai-grade")).toBeNull();
   });
 });

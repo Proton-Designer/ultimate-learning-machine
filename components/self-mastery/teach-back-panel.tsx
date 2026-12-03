@@ -8,6 +8,10 @@ import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { EXPLANATION_MAX_CHARS } from "@/lib/self-mastery/action-input";
 import { getTeachableLessons, submitTeachBack, getLessonFeedbackState, markLessonFeedbackSeen, type TeachableLesson, type SubmitTeachBackResult } from "@/app/(app)/personal/teach-back-actions";
 import type { FeedbackState } from "@/lib/self-mastery/feedback-notes";
+import { GRADE_WORDS } from "@/lib/self-mastery/teach-back-grade";
+
+export const NO_GRADE = "No grade could be read from your AI's answer. Its feedback is below.";
+export const GRADE_NOTE = "This is your AI's opinion and can be wrong. The grade isn't saved and changes no review date or score.";
 
 const OUTCOME_MESSAGE: Record<string, string> = {
   too_short: "Write a bit more — at least a couple of sentences of your own explanation.",
@@ -20,8 +24,8 @@ const OUTCOME_MESSAGE: Record<string, string> = {
 };
 
 /**
- * Explain it back: pick a ready book, pick one of its active lessons, write your own explanation, get probing
- * follow-up questions and gap feedback back in one evaluation (lib/self-mastery/teach-back.ts explains why this is
+ * Explain it back: pick a ready book, pick one of its active lessons, write your own explanation, get the AI's grade,
+ * gap feedback and probing follow-up questions back in one evaluation (lib/self-mastery/teach-back.ts explains why this is
  * one call, not an open-ended chat). Standalone, not part of the review session overlay. A failed call never clears
  * what was typed.
  */
@@ -92,7 +96,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-border/40 bg-card p-4 [overflow-wrap:anywhere]">
       <h3 className="text-sm font-medium">Explain it back</h3>
-      <p className="text-xs text-muted-foreground">Explain a lesson in your own words — get probing questions and honest gap feedback.</p>
+      <p className="text-xs text-muted-foreground">Explain a lesson in your own words — get a grade, honest gap feedback and probing questions from your AI.</p>
 
       <div className="flex flex-wrap gap-2">
         {books.map((b) => (
@@ -101,7 +105,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
             type="button"
             onClick={() => pickBook(b.id)}
             aria-pressed={bookId === b.id}
-            className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+            className={`rounded-full border px-3 py-1.5 text-xs transition-colors max-sm:min-h-11 ${
               bookId === b.id ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:border-border hover:text-foreground"
             }`}
           >
@@ -125,7 +129,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
               type="button"
               onClick={() => pickLesson(l.id)}
               aria-pressed={lessonId === l.id}
-              className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${
+              className={`rounded-full border px-3 py-1.5 text-xs transition-colors max-sm:min-h-11 ${
                 lessonId === l.id ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:border-border hover:text-foreground"
               }`}
             >
@@ -155,7 +159,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
             type="button"
             disabled={isPending || explanation.trim().length === 0 || over > 0}
             onClick={handleSubmit}
-            className="self-start rounded-md border border-border px-3 py-1.5 text-xs hover:border-border disabled:opacity-50"
+            className="self-start rounded-md border border-border px-3 py-1.5 text-xs hover:border-border disabled:opacity-50 max-sm:min-h-11"
           >
             {isPending ? "Evaluating…" : "Submit"}
           </button>
@@ -210,6 +214,17 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
       )}
       {result && result.outcome === "evaluated" && (
         <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-xs">
+          {result.grade ? (
+            <div data-testid="ai-grade">
+              <p className="text-sm font-semibold">AI&apos;s grade: {GRADE_WORDS[result.grade.mark]}</p>
+              <p className="mt-1">{result.grade.why}</p>
+              <p className="mt-1 text-muted-foreground">{GRADE_NOTE}</p>
+            </div>
+          ) : (
+            <p data-testid="ai-no-grade" className="text-muted-foreground">
+              {NO_GRADE}
+            </p>
+          )}
           <div>
             <span className="font-medium">Gap feedback</span>
             <p className="mt-1 text-muted-foreground">{result.gapFeedback}</p>

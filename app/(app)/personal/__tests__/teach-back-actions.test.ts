@@ -92,6 +92,13 @@ describe("submitTeachBack", () => {
     expect(result).toEqual({ outcome: "evaluated", followUpQuestions: ["q1", "q2"], gapFeedback: "Solid, but missed X." });
   });
 
+  it("hands the grade on as it was read, also when there is none", async () => {
+    for (const grade of [{ mark: "almost", why: "Nearly." }, null]) {
+      evaluateTeachBackMock.mockResolvedValue({ status: "evaluated", followUpQuestions: ["q1"], gapFeedback: "fb", grade });
+      expect(await submitTeachBack("lesson-1", "A real explanation of the lesson content.")).toStrictEqual({ outcome: "evaluated", followUpQuestions: ["q1"], gapFeedback: "fb", grade });
+    }
+  });
+
   it("passes through a non-evaluated status (no_key/unavailable/parse_failed) as the outcome", async () => {
     evaluateTeachBackMock.mockResolvedValue({ status: "no_key" });
     const result = await submitTeachBack("lesson-1", "A real explanation of the lesson content.");

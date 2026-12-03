@@ -325,6 +325,8 @@ commit;
 insert into public.mcp_oauth_clients (client_id, redirect_uris) values ('c1', array['https://x.invalid/cb']);
 insert into public.book_tests (id, user_id, book_id) values ('ab000000-0000-0000-0000-000000000001', :A, 'a1000000-0000-0000-0000-000000000001');
 insert into public.book_test_questions (user_id, test_id, card_id, lesson_id, position) values (:A, 'ab000000-0000-0000-0000-000000000001', 'a5000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 1);
+insert into public.book_recalls (user_id, id, book_id, written) values (:A, 'ac000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 'from memory');
+insert into public.book_recall_ideas (user_id, recall_id, lesson_id, mark) values (:A, 'ac000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'missed');
 insert into public.ingestion_jobs (book_id, user_id) values ('a1000000-0000-0000-0000-000000000001', :A);
 insert into public.ingestion_job_stage_attempts (job_id, user_id, stage) select id, user_id, 'queued' from public.ingestion_jobs where user_id = :A;
 insert into public.mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at)
@@ -875,6 +877,41 @@ begin
 end $$;
 commit;
 select public.purge_user_data('dddddddd-0000-0000-0000-00000000000d');
+
+\echo == 5i. free recall (file 20261203000600): a person of its own (E) saves one, saving again replaces the text until an idea is marked, then keeps it
+insert into auth.users (id, aud, role, email) values ('eeeeeeee-0000-0000-0000-00000000000e', 'authenticated', 'authenticated', 'recall@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-0000-0000-00000000000e","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'eeeeeeee-0000-0000-0000-00000000000e', true);
+insert into public.books (id, title, status) values ('e1000000-0000-0000-0000-0000000000f1', 'Book to recall', 'ready');
+insert into public.book_sections (id, book_id, title) values ('e2000000-0000-0000-0000-0000000000f1', 'e1000000-0000-0000-0000-0000000000f1', 'S');
+insert into public.source_chunks (id, book_id, section_id, text) values ('e3000000-0000-0000-0000-0000000000f1', 'e1000000-0000-0000-0000-0000000000f1', 'e2000000-0000-0000-0000-0000000000f1', 'chunk');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote)
+  select ('e4000000-0000-0000-0000-0000000000f' || g)::uuid, 'e1000000-0000-0000-0000-0000000000f1', 'e2000000-0000-0000-0000-0000000000f1', 'e3000000-0000-0000-0000-0000000000f1', 'R' || g, 'q' from generate_series(1, 2) g;
+do $$
+declare r uuid := 'e6000000-0000-0000-0000-0000000000f1'; b uuid := 'e1000000-0000-0000-0000-0000000000f1';
+begin
+  if public.save_recall(r, b, 'first') <> 'saved' then raise exception 'recall: not saved'; end if;
+  if public.save_recall(r, b, 'second') <> 'replaced' then raise exception 'recall: the same id was not replaced'; end if;
+  if (select count(*) from public.book_recalls) <> 1 or (select count(*) from public.book_recall_ideas) <> 2 then raise exception 'recall: expected one recall with two ideas'; end if;
+  update public.book_recall_ideas set mark = 'remembered' where lesson_id = 'e4000000-0000-0000-0000-0000000000f1';
+  if public.save_recall(r, b, 'third') <> 'kept' then raise exception 'recall: a marked recall was changed'; end if;
+  if (select written from public.book_recalls where id = r) <> 'second' then raise exception 'recall: the text of a marked recall changed'; end if;
+  perform ulm_test.expect_err($q$update public.book_recalls set made_at = now() - interval '1 year'$q$, '42501'); -- a recall's date could be changed
+  perform ulm_test.expect_err($q$update public.book_recall_ideas set lesson_id = 'e4000000-0000-0000-0000-0000000000f2'$q$, '42501'); -- an idea row could be moved
+  perform ulm_test.expect_err($q$update public.book_recall_ideas set mark = 'perfect'$q$, '23514'); -- any mark was accepted
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-0000-0000-00000000000e","role":"authenticated","ulm_connector":true}', true), set_config('request.jwt.claim.sub', 'eeeeeeee-0000-0000-0000-00000000000e', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.save_recall('e6000000-0000-0000-0000-0000000000f2', 'e1000000-0000-0000-0000-0000000000f1', 'by an app')$q$, '42501'); -- a connector session saved a recall
+  if exists (select 1 from public.book_recalls) or exists (select 1 from public.book_recall_ideas) then raise exception 'a connector session reads recalls'; end if;
+end $$;
+commit;
+select public.purge_user_data('eeeeeeee-0000-0000-0000-00000000000e');
 
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$

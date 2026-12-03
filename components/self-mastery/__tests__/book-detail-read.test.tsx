@@ -5,6 +5,7 @@ import { render, screen } from "@testing-library/react";
 let detail: Record<string, unknown> = {};
 vi.mock("@/lib/self-mastery/get-book-detail", () => ({ getBookDetail: async () => detail }));
 vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing: () => null }));
+vi.mock("../retry-book-button", () => ({ RetryBookButton: () => null }));
 vi.mock("../lesson-card", () => ({ LessonCard: ({ lesson, readerHref }: { lesson: { id: string }; readerHref: string | null }) => <div data-testid={`lesson-${lesson.id}`} data-reader-href={readerHref ?? ""} /> }));
 const { BookDetailView } = await import("../book-detail-view");
 
@@ -47,5 +48,18 @@ describe("BookDetailView reading", () => {
     detail = { ...base, lessons: [], ingestionMode: "reader" };
     render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
     expect(screen.getByText("This book is for reading: it has no lesson cards.")).toBeInTheDocument();
+  });
+
+  it("a ready book offers free recall; a book still processing, or with no ideas, does not", async () => {
+    const view = render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
+    expect(screen.getByTestId("recall-link")).toHaveAttribute("href", "/library/b1/recall");
+    expect(screen.getByTestId("recall-link")).toHaveTextContent("Write what you remember");
+    view.unmount();
+    for (const more of [{ status: "processing" }, { status: "failed" }, { lessons: [] }]) {
+      detail = { ...base, ...more };
+      const other = render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
+      expect(screen.queryByTestId("recall-link")).toBeNull();
+      other.unmount();
+    }
   });
 });
