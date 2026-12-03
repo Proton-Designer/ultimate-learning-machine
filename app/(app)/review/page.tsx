@@ -7,6 +7,8 @@ import { CalibrationCard } from "@/components/self-mastery/calibration-card";
 import { getDueSummary } from "@/app/(app)/personal/self-mastery-session-actions";
 import { getCalibration } from "@/lib/self-mastery/get-calibration";
 import { getSureMisses } from "@/lib/self-mastery/get-sure-misses";
+import { getXp } from "@/lib/self-mastery/xp/get-xp";
+import { XpCard } from "@/components/self-mastery/xp-card";
 import { CheckInList } from "@/components/promotions/verdict-card";
 import { getDueCheckIns } from "@/lib/promotions/read";
 
@@ -19,6 +21,7 @@ export default async function ReviewPage() {
   const [calibration, sure] = dueSummary?.hasBooks ? await Promise.all([getCalibration().catch(() => null), getSureMisses().catch(() => null)]) : [null, null];
   // what was tried and is ready to be answered; a failed read is said, never shown as "nothing due"
   const checkIns = await getDueCheckIns().catch(() => null);
+  const xp = dueSummary?.hasBooks ? await getXp().catch(() => null) : null;
 
   return (
     <PageContainer className="max-w-2xl">
@@ -41,6 +44,7 @@ export default async function ReviewPage() {
         </div>
       )}
       <CheckInList promotions={checkIns} />
+      {dueSummary?.hasBooks ? <XpCard xp={xp} /> : null}
       {dueSummary?.hasBooks ? <CalibrationCard verdict={calibration} sure={sure} /> : null}
     </PageContainer>
   );
