@@ -57,6 +57,7 @@ commit;
 const client = (claims: Record<string, string>) =>
   new PostgrestClient<Database>(`http://127.0.0.1:${PORT}`, { headers: { Authorization: `Bearer ${signJwt(SECRET, claims)}` } }) as unknown as SupabaseClient<Database>;
 
+let server: SupabaseClient<Database>;
 let dbA: SupabaseClient<Database>;
 let dbB: SupabaseClient<Database>;
 let connectorA: SupabaseClient<Database>;
@@ -133,6 +134,7 @@ beforeAll(async () => {
   dbB = client({ sub: B, role: "authenticated" });
   connectorA = client({ sub: A, role: "authenticated", ulm_connector: "true" });
   anon = client({ role: "anon" });
+  server = client({ role: "service_role" });
   store = await import("@/lib/self-mastery/book-test/store");
   answers = await import("@/lib/self-mastery/book-test/answer");
 });
@@ -333,6 +335,20 @@ describe("answering", () => {
     expect(reviews(card)).toBe(before + 1);
   });
 
+  it("a start that arrives while the failing last answer is still being saved waits for it, and is told to wait", async () => {
+    const b = book(A, 3, 3);
+    const test = await started(dbA, b.id);
+    const [c1, c2, c3] = asked(test);
+    await answer(dbA, A, test, c1!, 1);
+    await answer(dbA, A, test, c2!, 1);
+    const next = "jsonb_build_object('reps', 3, 'stability', 1, 'difficulty', 5, 'due_at', now() + interval '1 day', 'state', 'relearning', 'learning_steps', 0)";
+    const last = holdingAs(A, `select public.answer_book_test('${test}', '${c3}', 1::smallint, 1, '', ${next})`);
+    await last.holding;
+    expect((await start(dbA, b.id)).error?.message).toMatch(/start_book_test: wait/);
+    await last.done;
+    expect(row(test)).toBe("false");
+  });
+
   it("a card paused while the test is open (its lesson was adopted) can still be answered: the test never gets stuck", async () => {
     const b = book(A, 4, 4);
     const test = await started(dbA, b.id);
@@ -395,6 +411,9 @@ describe("answering", () => {
     expect(waiting).toMatchObject({ kind: "waiting" });
     if (waiting.kind !== "waiting") return;
     expect(waiting.missed).toHaveLength(2);
+    // what the screen says about another try is true here: 3 of 5 are learned, 4 are needed
+    expect(waiting.toGo).toBe(1);
+    expect(await store.loadTestPage(dbA, A, b.id)).toMatchObject({ kind: "result", passed: false, toGo: 1 });
     expect((Date.parse(waiting.retryAt) - Date.now()) / 3_600_000).toBeCloseTo(24, 1);
     expect((await start(dbA, b.id)).error?.message).toMatch(/start_book_test: wait/);
     psql(`update public.book_tests set started_at = started_at - interval '23 hours 59 minutes', finished_at = finished_at - interval '23 hours 59 minutes' where id = '${test}'`);
@@ -475,6 +494,27 @@ describe("who may do what", () => {
     await expect(answer(dbA, A, test, card, 3)).rejects.toMatchObject({ message: expect.stringMatching(/book not available/) });
     psql(`update public.books set deleted_at = null where id = '${b.id}'`);
     expect(await answer(dbA, A, test, card, 3)).toMatchObject({ status: "recorded" });
+  });
+});
+
+describe("even the server key cannot mix two people", () => {
+  // each of the four "must be the person's own" rules on its own
+  it("a test on another person's book, and a question on another person's test, card or lesson, are refused", async () => {
+    const mine = book(A, 3, 3);
+    const theirs = book(B, 3, 3);
+    expect((await server.from("book_tests").insert({ user_id: A, book_id: theirs.id })).error?.code).toBe("23503");
+    const test = await started(dbA, mine.id);
+    const theirTest = await started(dbB, theirs.id);
+    psql(`delete from public.book_test_questions where test_id in ('${test}', '${theirTest}')`);
+    const own = mine.lessons[0]!;
+    const other = theirs.lessons[0]!;
+    const row = { user_id: A, test_id: test, card_id: own.cards.free_recall!, lesson_id: own.id, position: 1 };
+    for (const wrong of [{ test_id: theirTest }, { card_id: other.cards.free_recall! }, { lesson_id: other.id }]) {
+      expect((await server.from("book_test_questions").insert({ ...row, ...wrong })).error?.code, JSON.stringify(wrong)).toBe("23503");
+    }
+    expect((await server.from("book_test_questions").insert(row)).error).toBeNull();
+    // the other person's rows are counted by the deletion test below: leave them as they were found
+    psql(`delete from public.book_tests where id = '${theirTest}'`);
   });
 });
 

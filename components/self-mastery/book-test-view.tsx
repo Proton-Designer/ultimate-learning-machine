@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/shell/page-header";
 import { formatWhen } from "@/lib/self-mastery/book-test/dates";
 import { WAIT_HOURS } from "@/lib/self-mastery/book-test/rules";
 import type { TestPage } from "@/lib/self-mastery/book-test/store";
-import { MissedIdeas } from "./book-test-card";
+import { MissedIdeas, TryAgain } from "./book-test-card";
 import { BookTestRunner } from "./book-test-runner";
 
 /** The test screen: the running test, or what the server decided about the newest one. */
@@ -26,7 +26,11 @@ export function BookTestView({ bookId, test, timeZone }: { bookId: string; test:
           <p className="text-sm">
             {test.right} of {test.total} rated Good or Easy. Passing takes 8 in 10.
           </p>
-          {retryAt ? <p className="text-sm text-muted-foreground">You can try again from {formatWhen(retryAt, timeZone)} (the book page shows the button then).</p> : null}
+          {retryAt ? (
+            <p className="text-sm text-muted-foreground">
+              <TryAgain when={formatWhen(retryAt, timeZone)} toGo={test.toGo} />
+            </p>
+          ) : null}
           <MissedIdeas bookId={bookId} missed={test.missed} />
         </div>
       ) : (

@@ -71,6 +71,14 @@ describe("what a book's test is", () => {
     expect(filters(f.calls, "book_test_questions")).toEqual([["test_id", "t"], ["user_id", "user-1"], ["rating", 3]]);
     expect(filters(f.calls, "lessons")).toEqual([["user_id", "user-1"], ["status", "active"]]);
   });
+  it("waiting with too few ideas learned: how many are still missing", async () => {
+    expect(await loadBookTestState(fakeClient({}, overview({ learned: 6, retry_at: "2026-12-04T10:00:00Z" })).client, "u", "b")).toMatchObject({ kind: "waiting", toGo: 2 });
+    expect(await loadBookTestState(fakeClient({}, overview({ retry_at: "2026-12-04T10:00:00Z" })).client, "u", "b")).not.toHaveProperty("toGo");
+  });
+  it("a failed read of the missed ideas' names is thrown, never an empty list", async () => {
+    const f = fakeClient({ book_test_questions: [{ data: [{ lesson_id: "l1", rating: 1, position: 1 }], error: null }], lessons: [{ error: new Error("lessons broke") }] });
+    await expect(loadMissed(f.client, "u", "t")).rejects.toThrow("lessons broke");
+  });
   it("a failed read is thrown, never read as 'nothing'", async () => {
     await expect(loadBookTestState(fakeClient({}, { error: Object.assign(new Error("boom"), { code: "XX000" }) }).client, "u", "b")).rejects.toThrow("boom");
     await expect(loadMissed(fakeClient({ book_test_questions: [{ error: new Error("boom") }] }).client, "u", "t")).rejects.toThrow("boom");
@@ -104,6 +112,22 @@ describe("the test screen's reading", () => {
     expect(await loadTestPage(f.client, "u", "b")).toMatchObject({ kind: "result", passed: false, total: 3, right: 2, finishedAt: "2026-12-03T10:00:00Z" });
     expect(f.calls.find(([t, n]) => t === "book_tests" && n === "order")![2]).toEqual(["started_at", { ascending: false }]);
   });
+  it("a failed read of an open test's questions or cards is thrown, never 'No test is running'", async () => {
+    const open: Reply = { data: [{ id: "t", finished_at: null, passed: null }], error: null };
+    const asked: Reply = { data: [{ card_id: "c1", position: 1, rating: null }], error: null };
+    await expect(loadTestPage(fakeClient({ books: [ownBook], book_tests: [{ ...open }], book_test_questions: [{ error: new Error("questions broke") }] }).client, "u", "b")).rejects.toThrow("questions broke");
+    await expect(loadTestPage(fakeClient({ books: [ownBook], book_tests: [{ ...open }], book_test_questions: [asked], cards: [{ error: new Error("cards broke") }] }).client, "u", "b")).rejects.toThrow("cards broke");
+  });
+  it("a failed result says how many ideas are missing; a passed one asks nothing more; that read failing is thrown", async () => {
+    const done = (passed: boolean): Record<string, Reply[]> => ({ books: [ownBook], book_tests: [{ data: [{ id: "t", finished_at: "2026-12-03T10:00:00Z", passed }], error: null }] });
+    const failed = fakeClient(done(false), overview({ learned: 7 }));
+    expect(await loadTestPage(failed.client, "u", "b9")).toMatchObject({ kind: "result", passed: false, toGo: 1 });
+    expect(failed.rpc).toHaveBeenCalledWith("book_test_overview", { p_book_id: "b9" });
+    const passed = fakeClient(done(true), overview({ learned: 0 }));
+    expect(await loadTestPage(passed.client, "u", "b")).not.toHaveProperty("toGo");
+    expect(passed.rpc).not.toHaveBeenCalled();
+    await expect(loadTestPage(fakeClient(done(false), { error: new Error("overview broke") }).client, "u", "b")).rejects.toThrow("overview broke");
+  });
   it("nothing started, or the database file not applied", async () => {
     expect(await loadTestPage(fakeClient({ books: [ownBook], book_tests: [{ data: [], error: null }] }).client, "u", "b")).toEqual({ kind: "no_test" });
     expect(await loadTestPage(fakeClient({ books: [ownBook], book_tests: [{ error: { code: "42P01" } }] }).client, "u", "b")).toEqual({ kind: "not_set_up" });
@@ -114,16 +138,28 @@ describe("the test screen's reading", () => {
     expect(filters(f.calls, "book_tests")).toEqual([["user_id", "user-1"], ["passed", true]]);
     expect([...(await loadMasteredBooks(fakeClient({ book_tests: [{ error: { code: "PGRST205" } }] }).client, "u", ["b"]))]).toEqual([]);
   });
+  it("a library of more than 200 books: every one is asked about, 200 at a time, and marked", async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `b${i}`);
+    const f = fakeClient({ book_tests: [{ data: [], error: null }, { data: [], error: null }, { data: [{ book_id: "b449", finished_at: "2026-01-01" }], error: null }] });
+    expect([...(await loadMasteredBooks(f.client, "u", ids))]).toEqual([["b449", "2026-01-01"]]);
+    const asked = f.calls.filter(([t, n, a]) => t === "book_tests" && n === "in" && a[0] === "book_id").map(([, , a]) => a[1] as string[]);
+    expect(asked.map((a) => a.length)).toEqual([200, 200, 50]);
+    expect(asked.flat()).toEqual(ids);
+  });
 });
 
 describe("for the book page and the library", () => {
   beforeEach(() => {
     getProfile.mockResolvedValue({ timezone: "Asia/Dubai" });
   });
-  it("a failed read is said on the book page; the library just shows no mark", async () => {
+  it("a failed read is said on the book page, and the library is told it failed", async () => {
     requireUser.mockResolvedValue({ supabase: fakeClient({ book_tests: [{ error: new Error("boom") }] }, { error: new Error("boom") }).client, userId: "u" });
     expect(await loadBookTest("b")).toBe("failed");
-    expect(await loadMasteredMarks(["b"])).toEqual({ mastered: new Map(), timeZone: "UTC" });
+    expect(await loadMasteredMarks(["b"])).toEqual({ mastered: new Map(), timeZone: "UTC", failed: true });
+  });
+  it("the library's marks carry the person's timezone; the database file not applied is not a failure", async () => {
+    requireUser.mockResolvedValue({ supabase: fakeClient({ book_tests: [{ error: { code: "42P01" } }] }).client, userId: "u" });
+    expect(await loadMasteredMarks(["b"])).toEqual({ mastered: new Map(), timeZone: "Asia/Dubai" });
   });
   it("carries the person's timezone", async () => {
     requireUser.mockResolvedValue({ supabase: fakeClient({}, overview()).client, userId: "u" });

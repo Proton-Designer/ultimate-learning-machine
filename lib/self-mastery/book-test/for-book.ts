@@ -15,14 +15,14 @@ export async function loadBookTest(bookId: string): Promise<BookTestForBook> {
   }
 }
 
-/** The mastered marks of the library list. When they cannot be read the list shows no mark (the book's own page says what failed). */
-export async function loadMasteredMarks(bookIds: string[]): Promise<{ mastered: Map<string, string>; timeZone: string }> {
+/** The mastered marks of the library list. `failed`: they could not be read, which the list says: no mark must not read as "not mastered". */
+export async function loadMasteredMarks(bookIds: string[]): Promise<{ mastered: Map<string, string>; timeZone: string; failed?: true }> {
   try {
     if (bookIds.length === 0) return { mastered: new Map(), timeZone: "UTC" };
     const { supabase, userId } = await requireUser();
     const timeZone = (await getProfile())?.timezone ?? "UTC";
     return { mastered: await loadMasteredBooks(supabase, userId, bookIds), timeZone };
   } catch {
-    return { mastered: new Map(), timeZone: "UTC" };
+    return { mastered: new Map(), timeZone: "UTC", failed: true };
   }
 }

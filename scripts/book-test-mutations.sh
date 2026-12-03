@@ -114,6 +114,15 @@ if [ "$MODE" = stack ]; then
   fileplant pass_too_easy "passed = good >= ceil(total * 0.8)" "passed = good >= ceil(total * 0.5)"
   fileplant pass_too_hard "passed = good >= ceil(total * 0.8)" "passed = good = total"
   fileplant hard_counts_to_pass "count(*) filter (where rating >= 3) into total, good" "count(*) filter (where rating >= 2) into total, good"
+  # each "must be the person's own" rule, loosened on its own, against the server key
+  fk() { # name table constraint weak real
+    sqlplant "$1" "alter table public.$2 drop constraint $3; alter table public.$2 add constraint $3 $4 not valid" "delete from public.book_tests; alter table public.$2 drop constraint $3; alter table public.$2 add constraint $3 $5"
+  }
+  fk sql_test_on_any_book book_tests book_tests_book_fkey "foreign key (book_id) references public.books (id) on delete cascade" "foreign key (user_id, book_id) references public.books (user_id, id) on delete cascade"
+  fk sql_question_on_any_test book_test_questions book_test_questions_test_fkey "foreign key (test_id) references public.book_tests (id) on delete cascade" "foreign key (user_id, test_id) references public.book_tests (user_id, id) on delete cascade"
+  fk sql_question_on_any_card book_test_questions book_test_questions_card_fkey "foreign key (card_id) references public.cards (id) on delete cascade" "foreign key (user_id, card_id) references public.cards (user_id, id) on delete cascade"
+  fk sql_question_on_any_lesson book_test_questions book_test_questions_lesson_fkey "foreign key (lesson_id) references public.lessons (id) on delete cascade" "foreign key (user_id, lesson_id) references public.lessons (user_id, id) on delete cascade"
+  fileplant start_ignores_answer_in_flight "finished_at is null for update;" "finished_at is null;"
   echo "stack plants: $n planted, $bad not caught"
   [ $bad -eq 0 ]; exit $?
 fi
@@ -164,5 +173,18 @@ plant typed_answer_dropped "$RUNNER" 'answerBookTest(testId, question.cardId, ra
 plant offline_rating_on "$RUNNER" '          <Button type="button" className="min-h-11 self-start" disabled={!online || busy !== null}' '          <Button type="button" className="min-h-11 self-start" disabled={busy !== null}'
 plant retry_time_not_said "$VIEW" '{retryAt ? ' '{false ? '
 plant library_mark_gone "$LIB" '{marks.mastered.has(book.id) ? (' '{false ? ('
+plant missed_lessons_failure_hidden "$STORE" '  if (lessons.error) throw lessons.error;' ''
+plant question_read_failure_hidden "$STORE" '  if (asked.error) throw asked.error;' ''
+plant card_read_failure_hidden "$STORE" '  if (cards.error) throw cards.error;' ''
+plant only_first_200_marked "$STORE" 'from < bookIds.length; from += 200' 'from < Math.min(bookIds.length, 200); from += 200'
+plant fitted_weights_dropped "$ANSWER" 'await getUserFsrsWeights(client, userId)' 'undefined'
+plant library_date_in_utc "$LIB" 'formatDay(marks.mastered.get(book.id)!, marks.timeZone)' 'formatDay(marks.mastered.get(book.id)!, "UTC")'
+plant marks_failure_silent "$LIB" '{marks.failed ? (' '{false ? ('
+plant marks_failure_not_flagged "$FORBOOK" 'return { mastered: new Map(), timeZone: "UTC", failed: true };' 'return { mastered: new Map(), timeZone: "UTC" };'
+plant retry_promised_bare "$CARDV" '  return toGo ? (' '  return false ? ('
+plant waiting_to_go_lost "$STORE" 'return { kind: "waiting", retryAt: o.retry_at, missed, ...stillToLearn(o) };' 'return { kind: "waiting", retryAt: o.retry_at, missed };'
+plant result_to_go_lost "$STORE" '      ...missing,' ''
+plant result_to_go_not_shown "$VIEW" 'toGo={test.toGo}' ''
+plant overview_failure_hidden "$STORE" '      if (overview.error) throw overview.error;' ''
 echo "unit plants: $n planted, $bad not caught"
 [ $bad -eq 0 ]

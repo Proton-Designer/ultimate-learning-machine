@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { generatorParameters } from "ts-fsrs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchCardState = vi.fn();
@@ -39,6 +40,13 @@ describe("saving one answer of a test", () => {
     expect(name).toBe("answer_book_test");
     expect(args).toMatchObject({ p_test_id: "t", p_card_id: "c", p_rating: 3, p_elapsed_ms: 10, p_answered_text: "mine", p_next_state: { reps: 3, state: "review" } });
     expect(Date.parse((args.p_next_state as { due_at: string }).due_at)).toBeGreaterThan(now().getTime());
+  });
+  it("uses the person's own fitted weights, read for this person", async () => {
+    const weights = generatorParameters().w.map((w, i) => (i === 0 ? w + 0.5 : w));
+    getUserFsrsWeights.mockResolvedValue(weights);
+    await saveTestAnswer(client, "user-1", input, now);
+    expect(getUserFsrsWeights).toHaveBeenCalledWith(client, "user-1");
+    expect(getScheduler).toHaveBeenCalledWith(0.85, weights);
   });
   it("makes the person's settings row before reading it, and never overwrites one that is there", async () => {
     const order: string[] = [];

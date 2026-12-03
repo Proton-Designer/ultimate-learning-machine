@@ -9,7 +9,21 @@ import { StartTestButton } from "./start-test-button";
 export const LEARNED_MEANS = "An idea counts as learned when you last rated one of its questions Good or Easy.";
 export const howItWorks = (questions: number) =>
   `${questions} questions from this book, one per idea, in random order. Answer from memory, look at the answer, then rate yourself. You pass with at least 8 in 10 rated Good or Easy.`;
-export const COUNTS_AS_REVIEW = `Each answer counts as a review and moves that card's next date. If you don't pass, you can try again after ${WAIT_HOURS} hours.`;
+export const COUNTS_AS_REVIEW = `Each answer counts as a review and moves that card's next date. If you don't pass, you can try again after ${WAIT_HOURS} hours if enough ideas are learned then: a missed one may need reviewing first.`;
+
+/** When another try can start. The wait alone is not enough: a missed idea stops counting as learned until one of its questions is rated Good or Easy again. */
+export function TryAgain({ when, toGo }: { when: string; toGo?: number }) {
+  const at = <span className="font-medium">{when}</span>;
+  return toGo ? (
+    <>
+      From {at} you can try again, once enough ideas are learned: {toGo} more to go. Review the missed ones first.
+    </>
+  ) : (
+    <>
+      You can try again from {at} if enough ideas are still learned then.
+    </>
+  );
+}
 
 /** The ideas a test missed, each a way back to its lesson. */
 export function MissedIdeas({ bookId, missed }: { bookId: string; missed: MissedIdea[] }) {
@@ -67,7 +81,7 @@ function Body({ bookId, test }: { bookId: string; test: Exclude<BookTestForBook,
       return (
         <>
           <p className="text-sm">
-            Not passed yet. You can try again from <span className="font-medium">{formatWhen(state.retryAt, timeZone)}</span>.
+            Not passed yet. <TryAgain when={formatWhen(state.retryAt, timeZone)} toGo={state.toGo} />
           </p>
           <p className="text-xs text-muted-foreground">The wait is on purpose: right after seeing the answers, a pass would show little about what you remember.</p>
           <MissedIdeas bookId={bookId} missed={state.missed} />

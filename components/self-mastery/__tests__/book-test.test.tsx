@@ -56,16 +56,21 @@ describe("Final test on a book page", () => {
     card({ kind: "ready", questions: 12, missed: [] });
     expect(screen.getByTestId("book-test")).toHaveTextContent("12 questions from this book, one per idea, in random order. Answer from memory, look at the answer, then rate yourself. You pass with at least 8 in 10 rated Good or Easy.");
     expect(screen.getByTestId("book-test")).toHaveTextContent(COUNTS_AS_REVIEW);
-    expect(COUNTS_AS_REVIEW).toContain("after 24 hours");
+    expect(COUNTS_AS_REVIEW).toContain("after 24 hours if enough ideas are learned then: a missed one may need reviewing first.");
     expect(screen.getByRole("button", { name: "Start the final test" })).toBeEnabled();
     expect(startBookTest).not.toHaveBeenCalled();
   });
   it("waiting: from when, why, and each missed idea as a link to its lesson", () => {
     card({ kind: "waiting", retryAt: "2026-12-04T14:05:00Z", missed });
-    expect(screen.getByTestId("book-test")).toHaveTextContent("Not passed yet. You can try again from 4 Dec 2026, 14:05.");
+    expect(screen.getByTestId("book-test")).toHaveTextContent("Not passed yet. You can try again from 4 Dec 2026, 14:05 if enough ideas are still learned then.");
     expect(screen.getByTestId("book-test")).toHaveTextContent("The wait is on purpose");
     expect(screen.getByRole("link", { name: "Spacing" })).toHaveAttribute("href", "/library/b1#lesson-l9");
     expect(screen.queryByRole("button")).toBeNull();
+  });
+  it("waiting with ideas missing: says how many, and that the missed ones are reviewed first; no bare promise", () => {
+    card({ kind: "waiting", retryAt: "2026-12-04T14:05:00Z", missed, toGo: 2 });
+    expect(screen.getByTestId("book-test")).toHaveTextContent("Not passed yet. From 4 Dec 2026, 14:05 you can try again, once enough ideas are learned: 2 more to go. Review the missed ones first.");
+    expect(screen.getByTestId("book-test")).not.toHaveTextContent("You can try again from");
   });
   it("open and mastered", () => {
     const first = card({ kind: "open", testId: "t" });
@@ -233,8 +238,13 @@ describe("the test screen", () => {
   it("failed: when to come back, and the missed ideas as links", () => {
     render(<BookTestView bookId="b1" timeZone="UTC" test={{ kind: "result", passed: false, total: 10, right: 6, finishedAt: "2026-12-03T10:00:00Z", missed }} />);
     expect(screen.getByTestId("test-result")).toHaveTextContent("Not passed yet.");
-    expect(screen.getByTestId("test-result")).toHaveTextContent("You can try again from 4 Dec 2026, 10:00");
+    expect(screen.getByTestId("test-result")).toHaveTextContent("You can try again from 4 Dec 2026, 10:00 if enough ideas are still learned then.");
+    expect(screen.getByTestId("test-result")).not.toHaveTextContent("shows the button then");
     expect(screen.getByRole("link", { name: "Spacing" })).toHaveAttribute("href", "/library/b1#lesson-l9");
+  });
+  it("failed with ideas missing: the result says how many have to be learned first", () => {
+    render(<BookTestView bookId="b1" timeZone="UTC" test={{ kind: "result", passed: false, total: 10, right: 6, finishedAt: "2026-12-03T10:00:00Z", missed, toGo: 1 }} />);
+    expect(screen.getByTestId("test-result")).toHaveTextContent("From 4 Dec 2026, 10:00 you can try again, once enough ideas are learned: 1 more to go. Review the missed ones first.");
   });
   it("nothing running, or not set up", () => {
     const first = render(<BookTestView bookId="b1" timeZone="UTC" test={{ kind: "no_test" }} />);

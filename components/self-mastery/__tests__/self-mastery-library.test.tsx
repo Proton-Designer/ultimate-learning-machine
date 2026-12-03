@@ -74,6 +74,22 @@ describe("SelfMasteryLibrary", () => {
     expect(screen.getByTestId("book-mastered-mark")).toHaveTextContent("Mastered · 3 Dec 2026");
     expect(loadMasteredMarks).toHaveBeenLastCalledWith(["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"]);
   });
+  it("a mark's date is the person's own day, not the server's", async () => {
+    getDueSummary.mockResolvedValue(summary);
+    getLibrary.mockResolvedValue([book({})]);
+    loadMasteredMarks.mockResolvedValueOnce({ mastered: new Map([["11111111-1111-4111-8111-111111111111", "2026-12-03T23:30:00Z"]]), timeZone: "Asia/Dubai" });
+    render(await SelfMasteryLibrary());
+    expect(screen.getByTestId("book-mastered-mark")).toHaveTextContent("Mastered · 4 Dec 2026");
+    expect(screen.queryByTestId("mastered-marks-failed")).toBeNull();
+  });
+  it("marks that could not be read are said so, never shown as not mastered", async () => {
+    getDueSummary.mockResolvedValue(summary);
+    getLibrary.mockResolvedValue([book({})]);
+    loadMasteredMarks.mockResolvedValueOnce({ mastered: new Map<string, string>(), timeZone: "UTC", failed: true } as never);
+    render(await SelfMasteryLibrary());
+    expect(screen.getByTestId("mastered-marks-failed")).toHaveTextContent("Mastered marks couldn't be loaded just now. Reload to try again.");
+    expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
+  });
   it("an empty library says so plainly: no grid, no review card, no broken buttons", async () => {
     getLibrary.mockResolvedValue([]);
     getDueSummary.mockResolvedValue({ ...summary, dueCount: 0, sessionDueCount: 0, hasBooks: false });

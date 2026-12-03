@@ -104,6 +104,12 @@ export async function SelfMasteryLibrary() {
 
       {books.length > 0 ? <WeeklyRecapCard recap={recap} /> : null}
 
+      {marks.failed ? (
+        <p className="text-sm text-muted-foreground" role="status" data-testid="mastered-marks-failed">
+          Mastered marks couldn&apos;t be loaded just now. Reload to try again.
+        </p>
+      ) : null}
+
       {books.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="library-empty">
           <BookOpen className="size-8 text-muted-foreground/50" strokeWidth={1.5} aria-hidden />

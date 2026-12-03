@@ -20,7 +20,8 @@ export type BookTestState =
   | { kind: "none" }
   | { kind: "mastered"; at: string }
   | { kind: "open"; testId: string }
-  | { kind: "waiting"; retryAt: string; missed: MissedIdea[] }
+  /** `toGo`: how many more ideas have to be learned before another try can start; absent when enough are learned now. */
+  | { kind: "waiting"; retryAt: string; missed: MissedIdea[]; toGo?: number }
   | { kind: "too_few"; ideas: number }
   | { kind: "locked"; ideas: number; learned: number; needed: number; missed: MissedIdea[] }
   | { kind: "ready"; questions: number; missed: MissedIdea[] };
@@ -39,6 +40,11 @@ const Overview = z.object({
   failed_test: z.string().nullable(),
   retry_at: z.string().nullable(),
 });
+
+/** What is still missing before a test can start, said only when something is. */
+function stillToLearn(o: { learned: number; needed: number }): { toGo?: number } {
+  return o.learned < o.needed ? { toGo: o.needed - o.learned } : {};
+}
 
 /** The ideas rated Again or Hard in one test, in the order they were asked; only ideas the book still shows. */
 export async function loadMissed(client: TypedClient, userId: string, testId: string): Promise<MissedIdea[]> {
@@ -61,7 +67,7 @@ export async function loadBookTestState(client: TypedClient, userId: string, boo
   if (o.mastered_at) return { kind: "mastered", at: o.mastered_at };
   if (o.open_test) return { kind: "open", testId: o.open_test };
   const missed = o.failed_test ? await loadMissed(client, userId, o.failed_test) : [];
-  if (o.retry_at) return { kind: "waiting", retryAt: o.retry_at, missed };
+  if (o.retry_at) return { kind: "waiting", retryAt: o.retry_at, missed, ...stillToLearn(o) };
   if (o.ideas < o.needed) return { kind: "too_few", ideas: o.ideas };
   if (o.learned < o.needed) return { kind: "locked", ideas: o.ideas, learned: o.learned, needed: o.needed, missed };
   return { kind: "ready", questions: questionsFor(o.learned), missed };
@@ -79,7 +85,7 @@ export type TestPage =
   | { kind: "no_test" }
   /** The questions still to answer, in order. Their answers are NOT here: each is fetched only when the person asks to see it. */
   | { kind: "running"; testId: string; total: number; answered: number; questions: TestQuestion[] }
-  | { kind: "result"; passed: boolean; total: number; right: number; finishedAt: string; missed: MissedIdea[] };
+  | { kind: "result"; passed: boolean; total: number; right: number; finishedAt: string; missed: MissedIdea[]; toGo?: number };
 
 /** The book's newest test, for the test screen. Null for a book that is not the person's own ready book out of the bin. */
 export async function loadTestPage(client: TypedClient, userId: string, bookId: string): Promise<TestPage | null> {
@@ -98,7 +104,15 @@ export async function loadTestPage(client: TypedClient, userId: string, bookId: 
   const rows = asked.data ?? [];
 
   if (test.finished_at) {
+    // after a fail another try needs enough ideas learned, not only the wait: say how many are missing
+    let missing: { toGo?: number } = {};
+    if (test.passed !== true) {
+      const overview = await client.rpc("book_test_overview", { p_book_id: bookId });
+      if (overview.error) throw overview.error;
+      if (overview.data !== null) missing = stillToLearn(Overview.parse(overview.data));
+    }
     return {
+      ...missing,
       kind: "result",
       passed: test.passed === true,
       total: rows.length,
