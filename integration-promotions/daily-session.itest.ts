@@ -19,6 +19,10 @@ const WHO = { new: "aaaaaaaa-1300-0000-0000-00000000000a", behind: "bbbbbbbb-130
 function psql(sql: string): string {
   return execFileSync("docker", ["exec", CONTAINER, "psql", "-U", "postgres", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql], { encoding: "utf8" }).trim();
 }
+/** As that person: the tables fill user_id from the caller. */
+function psqlAs(user: string, sql: string): string {
+  return psql(`begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${user}","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '${user}', true); ${sql}; commit;`);
+}
 type Session = typeof import("@/lib/self-mastery/session/build-session");
 type Client = Parameters<Session["buildTodaysSession"]>[0];
 const asPerson = (user: string) => new PostgrestClient(`http://127.0.0.1:${PORT}`, { headers: { Authorization: `Bearer ${signJwt(SECRET, { sub: user, role: "authenticated" })}` } }) as unknown as Client;
@@ -29,7 +33,7 @@ let session: Session;
 function seed(user: string, due: number, fresh: number) {
   const of = (kind: string, n: string) => `md5('${user}:${kind}:' || ${n})::uuid`;
   const book = of("book", "1");
-  psql(`insert into public.books (id, user_id, title, status) values (${book}, '${user}', 'Book', 'ready');
+  psqlAs(user, `insert into public.books (id, user_id, title, status) values (${book}, '${user}', 'Book', 'ready');
     insert into public.book_sections (id, user_id, book_id, title) values (${of("section", "1")}, '${user}', ${book}, 'S');
     insert into public.source_chunks (id, user_id, book_id, section_id, text) values (${of("chunk", "1")}, '${user}', ${book}, ${of("section", "1")}, 't');
     insert into public.lessons (id, user_id, book_id, section_id, source_chunk_id, title, core_claim, mechanism, provenance_quote, rank)
@@ -38,7 +42,7 @@ function seed(user: string, due: number, fresh: number) {
       select ${of("card", "n")}, '${user}', ${of("lesson", "n")}, ${book}, 'free_recall', 'prompt ' || n, 'answer', n from generate_series(1, ${due + fresh}) n;
     insert into public.card_states (card_id, user_id, book_id, state, due_at, stability, difficulty, reps, last_review_at)
       select ${of("card", "n")}, '${user}', ${book},
-        case when n <= ${due} then 'review' else 'new' end::public.card_state_type,
+        case when n <= ${due} then 'review' else 'new' end::public.fsrs_state,
         case when n <= ${due} then now() - interval '1 day' end,
         case when n <= ${due} then 5 end, case when n <= ${due} then 5 end,
         case when n <= ${due} then 1 else 0 end, case when n <= ${due} then now() - interval '6 days' end
@@ -78,7 +82,7 @@ describe("a 12-minute daily session, on the real queue", () => {
   });
 
   it("a saved 8 stays 8, also after the file is applied again", async () => {
-    psql(`insert into public.user_settings (user_id, session_target_minutes) values ('${WHO.kept}', 8)`);
+    psqlAs(WHO.kept, `insert into public.user_settings (user_id, session_target_minutes) values ('${WHO.kept}', 8)`);
     psql(readFileSync("supabase/migrations/20261203001300_session_default_12.sql", "utf8"));
     expect(saved(WHO.kept)).toBe("8");
     expect(await build(WHO.kept)).toEqual({ minutes: 8, due: 24, fresh: 0, waiting: 26 });
