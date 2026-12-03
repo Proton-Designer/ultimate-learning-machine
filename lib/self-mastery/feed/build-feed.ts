@@ -5,6 +5,7 @@ import { NO_RANKINGS, type AllRankings } from "@/lib/self-mastery/ranking/store"
 import { foundationsFirst } from "@/lib/self-mastery/foundations/rules";
 import type { Needs } from "@/lib/self-mastery/foundations/store";
 import { pickIdeas } from "./pick";
+import { loadSeen } from "./seen-store";
 import { shortIdea } from "./short";
 
 type TypedClient = Awaited<ReturnType<typeof createClient>>;
@@ -141,7 +142,8 @@ async function allRows<T>(read: (from: number, to: number) => PromiseLike<{ data
 
 /** The ideas of one visit of the swipe feed (see pickIdeas): chosen from all of the person's ideas, then read, and cut to about a minute's reading. */
 export async function fetchSwipeLessons(client: TypedClient, userId: string, rankings: AllRankings = NO_RANKINGS, needs: Needs = new Map(), random: () => number = Math.random): Promise<FeedLesson[]> {
-  const [ideas, answers] = await Promise.all([
+  const [swipes, ideas, answers] = await Promise.all([
+    loadSeen(client, userId),
     allRows<{ id: string }>((from, to) => ownIdeas(client, userId, "id, books!inner(deleted_at, status)").order("rank", { ascending: true }).order("id", { ascending: true }).range(from, to)),
     allRows<{ last_review_at: string; cards: { lesson_id: string } | { lesson_id: string }[] | null }>((from, to) =>
       client.from("card_states").select("last_review_at, cards!inner(lesson_id)").eq("user_id", userId).not("last_review_at", "is", null).order("id", { ascending: true }).range(from, to),
@@ -153,7 +155,12 @@ export async function fetchSwipeLessons(client: TypedClient, userId: string, ran
     const before = lesson ? answered.get(lesson) : undefined;
     if (lesson && (!before || Date.parse(row.last_review_at) > Date.parse(before))) answered.set(lesson, row.last_review_at);
   }
-  const ids = pickIdeas(ideas.map((i) => ({ id: i.id, tier: feedPlace(rankings.tiers.get(i.id)), answeredAt: answered.get(i.id) ?? null })), needs, FEED_MAX_LESSONS, random);
+  // seen: a card of it answered, or moved on from in the feed, whichever is later
+  const seenAt = (id: string) => {
+    const times = [answered.get(id), swipes.seen.get(id)].filter((t): t is string => t !== undefined);
+    return times.length === 0 ? null : times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+  };
+  const ids = pickIdeas(ideas.map((i) => ({ id: i.id, tier: feedPlace(rankings.tiers.get(i.id)), seenAt: seenAt(i.id) })), needs, FEED_MAX_LESSONS, swipes.available ? () => 0 : random);
   if (ids.length === 0) return [];
   const { data, error } = await ownIdeas(client, userId, LESSON_COLUMNS).in("id", ids);
   if (error) throw error;

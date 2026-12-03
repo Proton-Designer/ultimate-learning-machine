@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { runSave } from "@/lib/client/run-save";
 import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import { SignInLink } from "@/components/ui/save-problem";
+import { sendQuietly } from "@/lib/client/send-quietly";
 import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
 import { revealCardAnswer, gradeCard } from "@/app/(app)/personal/self-mastery-session-actions";
@@ -47,7 +48,7 @@ function elapsedSince(shownAt: number | null): number {
 /** An answer to tap: it wraps and grows. max-sm:h-auto because the shared button has a fixed height on phones. */
 const WRAPS = "h-auto max-sm:h-auto min-h-11 max-w-full justify-start whitespace-normal py-2 text-left [overflow-wrap:anywhere]";
 
-/** The feed: one idea per full-screen card, a question from a due card every few cards. Moving between cards does nothing but move; only an answer to a question is saved. */
+/** The feed: one idea per full-screen card, a question from a due card every few cards. Moving on from an idea is noted, quietly, so a later visit starts with others; nothing else is saved but an answer to a question. */
 export const RANKINGS_FAILED = "Your AI rankings couldn't be loaded just now: ideas are in the usual order.";
 
 export const FOUNDATIONS_FAILED = "What builds on what couldn't be loaded just now: ideas may come before their foundations.";
@@ -60,6 +61,18 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
   const scroller = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   const sessionPromise = useRef<Promise<string> | null>(null);
+
+  // the idea that was on screen is noted once the person moves on from it (not the one still on screen when they leave)
+  const shown = useRef(0);
+  const noted = useRef(new Set<string>());
+  useEffect(() => {
+    const left = items[shown.current];
+    if (shown.current === index) return;
+    shown.current = index;
+    if (left?.kind !== "lesson" || noted.current.has(left.id)) return;
+    noted.current.add(left.id);
+    sendQuietly("/api/feed/seen", { lessons: [left.id] });
+  }, [index, items]);
 
   /** The study session answers belong to is opened on the first answer (not when the feed opens: looking alone leaves no trace). */
   const getSessionId = useCallback((): Promise<string> => {
@@ -75,12 +88,20 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
     return sessionPromise.current;
   }, []);
 
+  /** The card a button or a key is scrolling to, until the screen gets there. The first frames of a smooth scroll are still nearest the card being left: following them would send the position back and note the card arrived at. A hand on the feed ends it. */
+  const heading = useRef<number | null>(null);
+  const takeOver = () => {
+    heading.current = null;
+  };
+
   const goTo = useCallback(
     (next: number) => {
       const el = scroller.current;
       if (!el) return;
       const clamped = Math.max(0, Math.min(items.length - 1, next));
-      el.scrollTo({ top: clamped * el.clientHeight, behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      const top = clamped * el.clientHeight;
+      heading.current = Math.abs(el.scrollTop - top) < 1 ? null : clamped; // already there: nothing will scroll
+      el.scrollTo({ top, behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       setIndex(clamped);
     },
     [items.length],
@@ -89,10 +110,14 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
   const onScroll = useCallback(() => {
     const el = scroller.current;
     if (!el || el.clientHeight === 0) return;
-    setIndex(Math.round(el.scrollTop / el.clientHeight));
+    const at = Math.round(el.scrollTop / el.clientHeight);
+    if (heading.current !== null && at !== heading.current) return;
+    heading.current = null;
+    setIndex(at);
   }, []);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    takeOver(); // a key that scrolls by itself (the space bar) is a hand on the feed too
     // arrow and page keys move between cards; keys meant for a button or a link inside a card are left alone
     if (e.target !== e.currentTarget) return;
     if (e.key === "ArrowDown" || e.key === "PageDown") {
@@ -148,6 +173,9 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
         aria-label="Feed"
         tabIndex={0}
         onScroll={onScroll}
+        onTouchStart={takeOver}
+        onPointerDown={takeOver}
+        onWheel={takeOver}
         onKeyDown={onKeyDown}
         className="h-[calc(100dvh-9rem)] snap-y snap-mandatory overflow-y-auto overscroll-contain scroll-smooth outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:scroll-auto sm:h-[calc(100dvh-6rem)]"
         data-testid="feed-scroller"

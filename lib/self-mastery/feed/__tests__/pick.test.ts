@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { pickIdeas, type Candidate } from "../pick";
 
-const idea = (id: string, over: Partial<Candidate> = {}): Candidate => ({ id, tier: "useful", answeredAt: null, ...over });
+const idea = (id: string, over: Partial<Candidate> = {}): Candidate => ({ id, tier: "useful", seenAt: null, ...over });
 const many = (n: number, over: Partial<Candidate> = {}) => Array.from({ length: n }, (_, i) => idea(`p${i}`, over));
 const none = new Map<string, string[]>();
 const first = () => 0;
 
 describe("which ideas a visit of the feed holds", () => {
-  it("ideas with no answered card come first, then the others, the longest unanswered first", () => {
-    const list = [idea("seen-lately", { answeredAt: "2026-12-02T10:00:00Z" }), idea("new1"), idea("seen-long-ago", { answeredAt: "2026-11-01T10:00:00Z" }), idea("new2")];
+  it("ideas not seen yet come first, then the others, the longest not seen first", () => {
+    const list = [idea("seen-lately", { seenAt: "2026-12-02T10:00:00Z" }), idea("new1"), idea("seen-long-ago", { seenAt: "2026-11-01T10:00:00Z" }), idea("new2")];
     expect(pickIdeas(list, none, 24, first)).toEqual(["new1", "new2", "seen-long-ago", "seen-lately"]);
   });
   it("core before the rest before nice to know, in both halves", () => {
-    const list = [idea("n", { tier: "nice" }), idea("u"), idea("c", { tier: "core" }), idea("su", { answeredAt: "2026-11-01T00:00:00Z" }), idea("sc", { tier: "core", answeredAt: "2026-12-01T00:00:00Z" })];
+    const list = [idea("n", { tier: "nice" }), idea("u"), idea("c", { tier: "core" }), idea("su", { seenAt: "2026-11-01T00:00:00Z" }), idea("sc", { tier: "core", seenAt: "2026-12-01T00:00:00Z" })];
     expect(pickIdeas(list, none, 24, first)).toEqual(["c", "u", "n", "sc", "su"]);
   });
   it("when the never answered can't all fit, a visit starts at another place in them, and wraps", () => {
@@ -29,7 +29,7 @@ describe("which ideas a visit of the feed holds", () => {
     expect(pickIdeas([idea("a"), idea("b", { tier: "nice" })], new Map([["a", ["b"]]]), 1, first)).toEqual(["b"]);
   });
   it("an idea already answered isn't pulled in front of the ones never answered", () => {
-    expect(pickIdeas([idea("a"), idea("old", { answeredAt: "2026-11-01T00:00:00Z" })], new Map([["a", ["old"]]]), 24, first)).toEqual(["a", "old"]);
+    expect(pickIdeas([idea("a"), idea("old", { seenAt: "2026-11-01T00:00:00Z" })], new Map([["a", ["old"]]]), 24, first)).toEqual(["a", "old"]);
   });
   it("holds no more than asked", () => {
     expect(pickIdeas(many(40), none, 24, first)).toHaveLength(24);
