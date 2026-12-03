@@ -20,6 +20,7 @@ vi.mock("@/lib/mcp/oauth", async (orig) => ({
   getOAuthClient: (...a: unknown[]) => getClient(...a),
   runRefreshGrant: (...a: unknown[]) => runRefresh(...a),
   registerOAuthClient: (...a: unknown[]) => register(...a),
+  signInCodeStillThere: async () => true,
 }));
 // (ULM note: Engineer 2's file did not mock the failed-try counter, so every refused request reached a fake service client with no rpc.)
 vi.mock("@/lib/mcp/auth-failure-limit", async (orig) => ({ ...(await orig<typeof import("@/lib/mcp/auth-failure-limit")>()), noteAuthFailure: async () => ({ limited: false as const }) }));

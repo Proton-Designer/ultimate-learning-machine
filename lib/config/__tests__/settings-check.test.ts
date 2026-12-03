@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSettings, describeProblems, OPTIONAL_SETTINGS, PROBLEM_TEXT, REQUIRED_SETTINGS, settingsReport, VAPID_SETTINGS } from "../settings-check";
+import { CONNECTOR_GROUP, checkSettings, describeProblems, OPTIONAL_SETTINGS, PROBLEM_TEXT, REQUIRED_SETTINGS, settingsReport, VAPID_SETTINGS } from "../settings-check";
 
 /** A set of settings that is fine. Every value is made up for the test. */
 const GOOD = {
@@ -29,6 +29,9 @@ describe("a good set of settings", () => {
       "VAPID_PRIVATE_KEY",
       "VAPID_SUBJECT",
       "CRON_SECRET",
+      "ULM_CONNECTOR_ENABLED",
+      "ULM_PUBLIC_URL",
+      "SUPABASE_LEGACY_JWT_SECRET",
     ]);
     expect([...VAPID_SETTINGS]).toEqual(["NEXT_PUBLIC_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"]);
   });
@@ -199,6 +202,67 @@ describe("CRON_SECRET (the cards-due timer's secret)", () => {
   });
 });
 
+const ON = { ULM_CONNECTOR_ENABLED: "true", ULM_PUBLIC_URL: "https://ulm.example.test", SUPABASE_LEGACY_JWT_SECRET: "legacy-0123456789-0123456789-0123456789" };
+
+describe("the AI connector settings (14d): the switch, the public address and the signing key", () => {
+  it("the group is these three names", () => {
+    expect([...CONNECTOR_GROUP]).toEqual(["ULM_CONNECTOR_ENABLED", "ULM_PUBLIC_URL", "SUPABASE_LEGACY_JWT_SECRET"]);
+  });
+  it("all three left out is fine (the connector is just off); a good set switched on is fine", () => {
+    expect(problemsOf({})).toEqual([]);
+    expect(problemsOf(ON)).toEqual([]);
+    expect(problemsOf({ ...ON, ULM_CONNECTOR_ENABLED: "false" })).toEqual([]);
+  });
+  it("the switch must be exactly true or false", () => {
+    for (const v of ["TRUE", "yes", "1", "", " true", "true "]) expect(problemsOf({ ULM_CONNECTOR_ENABLED: v }), JSON.stringify(v)).toContain("ULM_CONNECTOR_ENABLED:must_be_true_or_false");
+  });
+  it("switched ON, the address and the signing key are required (named as missing)", () => {
+    expect(problemsOf({ ULM_CONNECTOR_ENABLED: "true" })).toEqual(["ULM_PUBLIC_URL:missing", "SUPABASE_LEGACY_JWT_SECRET:missing"]);
+    expect(problemsOf({ ...ON, ULM_PUBLIC_URL: "" })).toEqual(["ULM_PUBLIC_URL:missing"]);
+    expect(problemsOf({ ...ON, SUPABASE_LEGACY_JWT_SECRET: "" })).toEqual(["SUPABASE_LEGACY_JWT_SECRET:missing"]);
+  });
+  it("switched off or left out, a value that IS there must still be well formed", () => {
+    expect(problemsOf({ ULM_PUBLIC_URL: "http://ulm.example.test" })).toEqual(["ULM_PUBLIC_URL:not_the_app_address"]);
+    expect(problemsOf({ ULM_CONNECTOR_ENABLED: "false", SUPABASE_LEGACY_JWT_SECRET: "short" })).toEqual(["SUPABASE_LEGACY_JWT_SECRET:too_short"]);
+  });
+  it("the address: https, a host, nothing after it; http only for this computer outside production", () => {
+    for (const ok of ["https://ulm.example.test", "https://ulm.example.test/", "https://ulm.example.test:8443", "http://localhost:3000", "http://127.0.0.1:3112"]) expect(problemsOf({ ...ON, ULM_PUBLIC_URL: ok }), ok).toEqual([]);
+    for (const bad of ["https://ulm.example.test/app", "https://ulm.example.test?x=1", "https://ulm.example.test#a", "https://user:pw@ulm.example.test", "http://ulm.example.test", "ftp://ulm.example.test", "ulm.example.test", "https://ulm.example.test/ x"]) {
+      expect(problemsOf({ ...ON, ULM_PUBLIC_URL: bad }).filter((p) => p.startsWith("ULM_PUBLIC_URL")), bad).toHaveLength(1);
+    }
+    expect(checkSettings({ ...GOOD, ...ON, ULM_PUBLIC_URL: "http://localhost:3000", NODE_ENV: "production" }).map((p) => `${p.name}:${p.kind}`)).toEqual(["ULM_PUBLIC_URL:not_the_app_address"]);
+  });
+  it("the signing key: 32 characters or more, no space, not a template placeholder, not the same as another secret", () => {
+    expect(problemsOf({ ...ON, SUPABASE_LEGACY_JWT_SECRET: "x".repeat(31) })).toEqual(["SUPABASE_LEGACY_JWT_SECRET:too_short"]);
+    expect(problemsOf({ ...ON, SUPABASE_LEGACY_JWT_SECRET: "x".repeat(32) })).toEqual([]);
+    expect(problemsOf({ ...ON, SUPABASE_LEGACY_JWT_SECRET: `${"x".repeat(32)} y` })).toEqual(["SUPABASE_LEGACY_JWT_SECRET:has_spaces"]);
+    expect(problemsOf({ ...ON, SUPABASE_LEGACY_JWT_SECRET: GOOD.API_KEY_ENCRYPTION_SECRET })).toEqual(["SUPABASE_LEGACY_JWT_SECRET:same_as_another"]);
+    expect(problemsOf({ ...ON, SUPABASE_LEGACY_JWT_SECRET: GOOD.SELF_MASTERY_INGESTION_SECRET })).toEqual(["SUPABASE_LEGACY_JWT_SECRET:same_as_another"]);
+  });
+  it("agrees with the app's own reading (enabled.ts and public-origin.ts): clean here and switched on means the connector is on there; the address rule is the same one", async () => {
+    const { connectorEnabled } = await import("../../mcp/enabled");
+    const { publicOrigin } = await import("../../mcp/public-origin");
+    const env = { ...GOOD, ...ON, NEXT_PUBLIC_SUPABASE_URL: "https://project.example.test" };
+    expect(checkSettings(env)).toEqual([]);
+    expect(connectorEnabled(env)).toBe(true);
+    for (const addr of ["https://a.example.test", "https://a.example.test/", "https://a.example.test/x", "http://a.example.test", "http://localhost:1", "https://u:p@a.example.test", "https://a.example.test?q", "ftp://a", "nonsense", "https://a.example.test//"]) {
+      const here = checkSettings({ ...env, ULM_PUBLIC_URL: addr }).filter((p) => p.name === "ULM_PUBLIC_URL").length === 0;
+      expect(here, addr).toBe(publicOrigin({ ULM_PUBLIC_URL: addr }) !== null);
+    }
+  });
+  it("the sentence for a wrong address is the fixed one, and names no value", () => {
+    expect(PROBLEM_TEXT.not_the_app_address).toBe("must be the app's own https address with nothing after the host name (like https://ulm.example.com)");
+    expect(describeProblems(checkSettings({ ...GOOD, ...ON, ULM_PUBLIC_URL: "https://ulm.example.test/app" }))).toEqual(["ULM_PUBLIC_URL must be the app's own https address with nothing after the host name (like https://ulm.example.com)"]);
+  });
+  it("no value, and no piece of one, of the three reaches the report", () => {
+    const report = settingsReport({ ...GOOD, ULM_CONNECTOR_ENABLED: "true", ULM_PUBLIC_URL: "https://secret-host-9911.example.test/secretpath", SUPABASE_LEGACY_JWT_SECRET: "tiny-8844" });
+    expect(report.ok).toBe(false);
+    for (const piece of ["9911", "secretpath", "secret-host", "8844", "tiny"]) expect(report.text).not.toContain(piece);
+    expect(report.text).toContain("ULM_PUBLIC_URL");
+    expect(report.text).toContain("SUPABASE_LEGACY_JWT_SECRET");
+  });
+});
+
 describe("every problem at once", () => {
   it("reports all of them, in a fixed order, from an empty set of settings", () => {
     expect(checkSettings({}).map((p) => p.name)).toEqual([...REQUIRED_SETTINGS]);
@@ -212,6 +276,9 @@ describe("a value is NEVER printed, nor any piece of it", () => {
   // A sentinel that no fixed phrase contains. If any part of a value reached the text, one of these checks would see it.
   const SENTINEL = "ZQXV7391-sentinel-value-0042";
   const BAD_VALUES: Record<string, string[]> = {
+    ULM_CONNECTOR_ENABLED: [SENTINEL, `${SENTINEL} x`],
+    ULM_PUBLIC_URL: [`https://${SENTINEL}.example.test/path`, `${SENTINEL} x`, `ftp://${SENTINEL}`],
+    SUPABASE_LEGACY_JWT_SECRET: [`${SENTINEL} x`, SENTINEL.slice(0, 15)],
     NEXT_PUBLIC_SUPABASE_URL: [`ftp://${SENTINEL}`, `${SENTINEL} x`, SENTINEL],
     NEXT_PUBLIC_SUPABASE_ANON_KEY: [`${SENTINEL} x`, SENTINEL.slice(0, 15)],
     SUPABASE_SERVICE_ROLE_KEY: [`${SENTINEL}\n`, SENTINEL.slice(0, 15)],

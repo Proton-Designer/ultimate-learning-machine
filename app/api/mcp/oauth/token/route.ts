@@ -8,6 +8,8 @@ import {
   getOAuthClient,
   formatOAuthTokenLabel,
   runRefreshGrant,
+  signInCodeStillThere,
+  withdrawExchange,
 } from "@/lib/mcp/oauth";
 import { BODY_LIMIT_TOKEN, NO_STORE, readLimitedText } from "@/lib/mcp/http-safety";
 import { connectorEnabled, connectorOffResponse } from "@/lib/mcp/enabled";
@@ -137,6 +139,12 @@ export async function POST(request: Request) {
 
     const refresh = await mintRefreshToken(supabase, { accessTokenId: minted.status.id, clientId, userId: consumed.userId });
     if (!refresh.ok) return tokenError(request, supabase, "server_error", refresh.message, 500);
+
+    // The person may have ended their connected apps while this exchange ran: that deletes the code row first, so look again AFTER minting.
+    if (!(await signInCodeStillThere(supabase, consumed.codeId))) {
+      await withdrawExchange(supabase, consumed.userId, minted.status.id);
+      return tokenError(request, supabase, "invalid_grant", "Authorization code is invalid, already used, or expired.");
+    }
 
     return NextResponse.json({
       access_token: minted.token,
