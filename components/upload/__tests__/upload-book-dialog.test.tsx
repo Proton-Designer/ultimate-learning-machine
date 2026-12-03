@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 type PrepareOutcome = { ok: true; bookId: string; path: string; token: string; contentType: string } | { ok: false; message: string };
-type FinalizeOutcome = { ok: true; bookId: string } | { ok: false; message: string };
+type FinalizeOutcome = { ok: true; bookId: string } | { ok: false; message: string; removed?: true };
 const prepareBookUploadMock = vi.fn(
   async (..._args: unknown[]): Promise<PrepareOutcome> => ({ ok: true, bookId: "book-1", path: "user-1/book-1.pdf", token: "tok-1", contentType: "application/pdf" })
 );
@@ -620,5 +620,28 @@ describe("UploadBookDialog when the server gives no answer (P8): one attempt, ne
     expect(prepareBookUploadMock).toHaveBeenCalledTimes(1);
     expect(uploadToSignedUrlMock).toHaveBeenCalledTimes(1);
     expect(finalizeBookUploadMock).toHaveBeenCalledTimes(2);
+  });
+  it("15d r2 point 5: a refusal the server removed the book for (a damaged file) keeps its message, and the next try starts a NEW attempt instead of asking to finish the removed book", async () => {
+    const user = setup();
+    finalizeBookUploadMock.mockResolvedValueOnce({ ok: false, message: "That file isn't a valid PDF.", removed: true });
+    await fillAndSubmit(user);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("That file isn't a valid PDF."));
+    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/library/book-1"));
+    // a fresh book and a fresh upload, not a second finish of the removed one
+    expect(prepareBookUploadMock).toHaveBeenCalledTimes(2);
+    expect(uploadToSignedUrlMock).toHaveBeenCalledTimes(2);
+    const ids = prepareBookUploadMock.mock.calls.map((c) => c[5]);
+    expect(ids[1]).not.toBe(ids[0]);
+    expect(cancelBookUploadMock).not.toHaveBeenCalled();
+  });
+
+  it("15d r2 point 5: closing the dialog after a removed refusal takes nothing out (the book is already gone)", async () => {
+    const user = setup();
+    finalizeBookUploadMock.mockResolvedValueOnce({ ok: false, message: "That file is empty.", removed: true });
+    await fillAndSubmit(user);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("That file is empty."));
+    await user.keyboard("{Escape}");
+    expect(cancelBookUploadMock).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
+import { SAVE_TIMEOUT_MS, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReaderImportPreview } from "@/lib/reader/types";
@@ -362,6 +362,11 @@ describe("ImportReaderDialog when the server gives no answer (P8, P13)", () => {
   // 15d points 1 and 2 ------------------------------------------------------------------------------------------------------------------
   const attemptOf = (n: number) => (createImport.mock.calls[n]?.[0] as { attemptId: string } | undefined)?.attemptId;
   const hang = () => createImport.mockReturnValueOnce(new Promise(() => undefined));
+  const slowTimeoutOnce = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SLOW_SAVE_TIMEOUT_MS + 100);
+    });
+  };
   const timeoutOnce = async () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 100);
@@ -451,5 +456,87 @@ describe("ImportReaderDialog when the server gives no answer (P8, P13)", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(createImport).toHaveBeenCalledTimes(2));
     expect(attemptOf(1)).toBe(attemptOf(0)); // the cancel was not confirmed: same attempt, so the first book is found, not duplicated
+  });
+  it("15d r2 point 1: once 'Start reading' was sent and got no answer, closing the dialog never deletes the book (it may be in the library already)", async () => {
+    const user = setup();
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText("Ready to read");
+    confirm.mockReturnValueOnce(new Promise(() => undefined));
+    await user.click(screen.getByRole("button", { name: /Start reading/ }));
+    await timeoutOnce();
+    expect(screen.getByRole("alert")).toHaveTextContent(/may not have been saved/);
+    await user.keyboard("{Escape}");
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("15d r2 point 1: ... and neither does the preview's Cancel, nor a clear refusal followed by closing", async () => {
+    const user = setup();
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText("Ready to read");
+    confirm.mockResolvedValueOnce({ ok: false, message: "Something went wrong. Try again." });
+    await user.click(screen.getByRole("button", { name: /Start reading/ }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/went wrong/));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.keyboard("{Escape}");
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("15d r2 point 1 (control): before 'Start reading' was ever sent, closing from the preview still takes the unconfirmed import out", async () => {
+    const user = setup();
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText("Ready to read");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith("b-1"));
+  });
+
+  it("15d r2 point 4: preparing that gave no answer, retried: goes on with the book that is there (no second create, no second upload) and shows the preview", async () => {
+    const user = setup();
+    prepare.mockReturnValueOnce(new Promise(() => undefined));
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await slowTimeoutOnce();
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    // by now the book is 'ready' on the server: making it again would fail every time
+    createImport.mockResolvedValue({ ok: false, message: "Something went wrong. Try again." });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("import-preview")).toBeInTheDocument();
+    expect(createImport).toHaveBeenCalledTimes(1);
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(prepare).toHaveBeenLastCalledWith("b-1");
+  });
+
+  it("15d r2 point 4: but changing the file after that starts from nothing: a new create and a new upload", async () => {
+    const user = setup();
+    prepare.mockReturnValueOnce(new Promise(() => undefined));
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await slowTimeoutOnce();
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    await user.upload(screen.getByTestId("import-file-input") as HTMLInputElement, new File(["PK2"], "other.epub"));
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByTestId("import-preview");
+    expect(createImport).toHaveBeenCalledTimes(2);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(attemptOf(1)).not.toBe(attemptOf(0));
+  });
+  it("15d r2 point 4: closing the dialog forgets the stored import: the next import (even the same file) is created and uploaded from nothing", async () => {
+    const user = setup();
+    prepare.mockReturnValueOnce(new Promise(() => undefined));
+    await openWithFile(user);
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await slowTimeoutOnce();
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    await user.keyboard("{Escape}"); // closing takes the unfinished import out and resets
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith("b-1"));
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    await user.upload(screen.getByTestId("import-file-input") as HTMLInputElement, new File(["PK"], "deep.epub"));
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByTestId("import-preview");
+    expect(createImport).toHaveBeenCalledTimes(2);
+    expect(upload).toHaveBeenCalledTimes(2);
   });
 });

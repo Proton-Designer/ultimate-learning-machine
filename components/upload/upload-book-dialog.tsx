@@ -176,6 +176,12 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
         // nothing is dropped. The retry only finishes (finalizing twice is safe); closing the dialog or changing the form takes it out.
         // One exception: "we couldn't find your upload" means the file is not in Storage, so the retry puts it there again (same attempt, same book).
         if (result.value.message === UPLOAD_NOT_FOUND_MESSAGE) uploaded.current = null;
+        // The other exception: the server removed the book and its file for sure (empty, too big, wrong type, damaged). There is nothing left to
+        // finish, so the next try starts a new attempt (a new book), and the message stays on screen. Closing then has nothing to take back out.
+        if (result.value.removed) {
+          attemptId.current = null;
+          uploaded.current = null;
+        }
         return fail(result.value.message);
       }
       attemptId.current = null; // done: closing must not cancel it

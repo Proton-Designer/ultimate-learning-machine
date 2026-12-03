@@ -13,15 +13,16 @@ export async function hasLiveAgentJob(
 ): Promise<boolean> {
   try {
     const { data, error } = await untypedFrom(supabase, "agent_jobs")
-      .select("id")
+      .select("id, input")
       .eq("user_id", userId)
       .eq("kind", q.kind)
       .eq("subject_id", q.subjectId)
       .in("status", ["pending", "claimed", "applying"])
-      .eq(`input->>${q.inputField}`, q.inputValue)
-      .limit(1)
-      .returns<{ id: string }[]>();
-    return !error && (data ?? []).length > 0;
+      .limit(60) // a person may have at most 50 jobs waiting (enqueue_agent_job)
+      .returns<{ id: string; input: Record<string, unknown> | null }[]>();
+    // The text is compared HERE, never sent as a filter: it can be thousands of characters of private writing, which does not belong in a
+    // request address (too long for some servers, and addresses are kept in logs).
+    return !error && (data ?? []).some((row) => row.input?.[q.inputField] === q.inputValue);
   } catch {
     return false;
   }

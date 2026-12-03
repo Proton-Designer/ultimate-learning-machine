@@ -19,6 +19,10 @@ let jobInsertError: boolean;
 let jobRow: { book_id: string } | null;
 let jobInsertErrorCode: string | undefined;
 let jobLookupFails: boolean;
+/** Successive book lookups (each lookup takes the next one); empty = always bookRow. Lets a test change what is there between two looks. */
+let bookLooks: Array<typeof bookRow>;
+/** The conditional status change reaches no row (the book is no longer 'uploading': a slower first try or the worker got there first). */
+let updateReachesNothing: boolean;
 let jobInsertLands: boolean; // the insert returns an error although the row was written (the answer was lost)
 let stored: { status: "found"; size: number | null; mimetype: string | null } | { status: "missing" } | { status: "error"; message: string };
 let signError: boolean;
@@ -71,7 +75,7 @@ function tableFake(table: string) {
     record();
     return c;
   });
-  c.then = (resolve: (v: unknown) => void) => resolve(table === "ingestion_jobs" && jobLookupFails ? { data: null, error: { message: "lookup failed" } } : { data: table === "books" ? bookRow : table === "ingestion_jobs" ? jobRow : null, error: null });
+  c.then = (resolve: (v: unknown) => void) => resolve(table === "books" && call.op === "update" ? { data: updateReachesNothing ? [] : [{ id: BOOK }], error: null } : table === "ingestion_jobs" && jobLookupFails ? { data: null, error: { message: "lookup failed" } } : { data: table === "books" ? (bookLooks.length ? bookLooks.shift() : bookRow) : table === "ingestion_jobs" ? jobRow : null, error: null });
   return c;
 }
 
@@ -107,6 +111,8 @@ beforeEach(() => {
   jobInsertErrorCode = undefined;
   jobInsertLands = false;
   jobLookupFails = false;
+  bookLooks = [];
+  updateReachesNothing = false;
   stored = { status: "found", size: 1000, mimetype: "application/pdf" };
   signError = false;
   sniffBytes = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
@@ -206,7 +212,7 @@ describe("finalizeBookUpload: Storage says what was really stored", () => {
   it("removes the file and the row when Storage's REAL size is over the limit, whatever the browser claimed", async () => {
     stored = { status: "found", size: BOOK_MAX_BYTES + 1, mimetype: "application/pdf" };
     const { finalizeBookUpload } = await actions();
-    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: BOOK_MAX_SIZE_MESSAGE });
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: BOOK_MAX_SIZE_MESSAGE, removed: true });
     expect(removeMock).toHaveBeenCalledWith(ALL_PATHS);
     expect(calls.books!.some((c) => c.op === "delete" && c.filters.id === BOOK)).toBe(true);
     expect(writes("ingestion_jobs")).toHaveLength(0);
@@ -226,7 +232,7 @@ describe("finalizeBookUpload: Storage says what was really stored", () => {
   ] as const)("removes the file and the row when %s", async (_n, s, message) => {
     stored = s as typeof stored;
     const { finalizeBookUpload } = await actions();
-    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message });
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message, removed: true });
     expect(removeMock).toHaveBeenCalledWith(ALL_PATHS);
     expect(calls.books!.some((c) => c.op === "delete")).toBe(true);
   });
@@ -474,5 +480,107 @@ describe("one attempt can never make two books (P8: a retry after no answer)", (
     expect(await finalizeBookUpload(BOOK, `${USER}/${BOOK}.pdf`)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
     bookRow = { id: BOOK, status: "deleted", file_path: null };
     expect(await finalizeBookUpload(BOOK, `${USER}/${BOOK}.pdf`)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+  });
+});
+
+describe("finalizeBookUpload changes a book's status only while it is still 'uploading' (15d r2 point 2)", () => {
+  const goodPath = `${USER}/${BOOK}.pdf`;
+  const statusFilter = (n: number) => writes("books").filter((c) => c.op === "update")[n]?.filters;
+
+  it("the move to 'processing' is conditional on status 'uploading' (and on the caller's own book), so a slow first try cannot pull a finished book back", async () => {
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(statusFilter(0)).toMatchObject({ id: BOOK, user_id: USER, status: "uploading" });
+  });
+
+  it("the move to 'failed' (no usable key) is conditional the same way", async () => {
+    keyUsable = false;
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(statusFilter(0)).toMatchObject({ id: BOOK, user_id: USER, status: "uploading" });
+  });
+
+  it("when no row changed because the other try already made the book 'ready' from this file: looks again and answers done, writing no job and deleting nothing", async () => {
+    updateReachesNothing = true;
+    bookLooks = [{ id: BOOK, status: "uploading", file_path: null }, { id: BOOK, status: "ready", file_path: goodPath }];
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(writes("ingestion_jobs")).toHaveLength(0);
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+
+  it("the same when the no-key move to 'failed' reached no row", async () => {
+    keyUsable = false;
+    updateReachesNothing = true;
+    bookLooks = [{ id: BOOK, status: "uploading", file_path: null }, { id: BOOK, status: "ready", file_path: goodPath }];
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(writes("ingestion_jobs")).toHaveLength(0);
+  });
+
+  it("the second look is scoped to the caller's own book (id and user), like the first", async () => {
+    updateReachesNothing = true;
+    bookLooks = [{ id: BOOK, status: "uploading", file_path: null }, { id: BOOK, status: "ready", file_path: goodPath }];
+    const { finalizeBookUpload } = await actions();
+    await finalizeBookUpload(BOOK, goodPath);
+    const looks = (calls.books ?? []).filter((c) => c.op === "select");
+    expect(looks).toHaveLength(2);
+    for (const look of looks) expect(look.filters).toEqual({ id: BOOK, user_id: USER });
+  });
+
+  it("the no-key move that reached no row also answers an error when the book is gone or from another file (never a plain ok)", async () => {
+    keyUsable = false;
+    updateReachesNothing = true;
+    for (const second of [null, { id: BOOK, status: "ready", file_path: `${USER}/${BOOK}.epub` }]) {
+      bookLooks = [{ id: BOOK, status: "uploading", file_path: null }, second];
+      const { finalizeBookUpload } = await actions();
+      expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    }
+  });
+
+  it("when no row changed and the book is 'processing' from this file, the answer is done and the job is made if it is missing", async () => {
+    updateReachesNothing = true;
+    bookLooks = [{ id: BOOK, status: "uploading", file_path: null }, { id: BOOK, status: "processing", file_path: goodPath }];
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: true, bookId: BOOK });
+    expect(jobRow).toEqual({ book_id: BOOK });
+  });
+
+  it("when no row changed and the book is something else (gone, another file, or still 'uploading'), it is an error, and nothing is deleted", async () => {
+    updateReachesNothing = true;
+    for (const second of [null, { id: BOOK, status: "ready", file_path: `${USER}/${BOOK}.epub` }, { id: BOOK, status: "uploading", file_path: null }]) {
+      bookLooks = [{ id: BOOK, status: "uploading", file_path: null }, second];
+      const { finalizeBookUpload } = await actions();
+      expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    }
+    expect(removeMock).not.toHaveBeenCalled();
+    expect(writes("books").filter((c) => c.op === "delete")).toHaveLength(0);
+  });
+});
+
+describe("a refusal the server is SURE of says the book is gone, so the screen starts fresh (15d r2 point 5)", () => {
+  const goodPath = `${USER}/${BOOK}.pdf`;
+  it.each([
+    ["an empty file", () => { stored = { status: "found", size: 0, mimetype: "application/pdf" }; }, EMPTY_FILE_MESSAGE],
+    ["a file that is too big", () => { stored = { status: "found", size: BOOK_MAX_BYTES + 1, mimetype: "application/pdf" }; }, BOOK_MAX_SIZE_MESSAGE],
+    ["the wrong stored type", () => { stored = { status: "found", size: 1000, mimetype: "image/png" }; }, UNSUPPORTED_BOOK_TYPE_MESSAGE],
+    ["a damaged file", () => { sniffBytes = [0x00, 0x01, 0x02, 0x03]; }, expect.stringMatching(/isn't a valid PDF/)],
+  ])("%s: the server removed it and says so (removed: true)", async (_n, setup, message) => {
+    setup();
+    const { finalizeBookUpload } = await actions();
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message, removed: true });
+    expect(removeMock).toHaveBeenCalled();
+  });
+
+  it("an UNCLEAR failure (storage error, file not found yet, job unknown) does NOT say removed", async () => {
+    const { finalizeBookUpload } = await actions();
+    stored = { status: "error", message: "x" };
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
+    stored = { status: "missing" };
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: UPLOAD_NOT_FOUND_MESSAGE });
+    stored = { status: "found", size: 1000, mimetype: "application/pdf" };
+    jobInsertError = true;
+    jobLookupFails = true;
+    expect(await finalizeBookUpload(BOOK, goodPath)).toEqual({ ok: false, message: GENERIC_UPLOAD_ERROR });
   });
 });
