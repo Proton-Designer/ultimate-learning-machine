@@ -16,7 +16,7 @@ type Row = Record<string, unknown>;
 const book = { title: "Make It Stick", deleted_at: null, status: "ready", reader_status: "ready", file_path: null };
 const chunk = (id: string, over: Row = {}) => ({ id, book_id: "b1", text: `Spacing helps memory because ${id}`, page_start: 12, page_end: 12, books: book, ...over });
 const asked: { table: string; filters: unknown[][] }[] = [];
-let rows: Row[] = [chunk("c1"), chunk("c2", { page_start: null, books: { ...book, status: "processing" } })];
+let rows: Row[] = [];
 let wordHits: Record<string, string[]> = {};
 function client() {
   return {
@@ -41,7 +41,7 @@ const ask = (question: unknown = "Why does spacing help memory?", earlier: unkno
 beforeEach(() => {
   vi.clearAllMocks();
   asked.length = 0;
-  rows = [chunk("c1"), chunk("c2", { page_start: null, books: { ...book, status: "processing" } })];
+  rows = [chunk("c1"), chunk("c2", { page_start: null, books: { ...book, reader_status: "failed" } })];
   wordHits = { spacing: ["c2"], memory: ["c1", "c2"] };
   usable.mockResolvedValue({ usable: true });
   searchLibrary.mockResolvedValue({ mode: "semantic", hits: [hit("c1")], unindexedHits: [] });
