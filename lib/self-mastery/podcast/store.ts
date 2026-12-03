@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { isTableMissing } from "@/lib/self-mastery/own-context/store";
 import { fromScript, toScript, type Line } from "./script";
-import { buildTopics, type LessonRow, type SavedPart, type Topic } from "./topics";
+import { buildTopics, inBookOrder, type LessonRow, type SavedPart, type Topic } from "./topics";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -30,21 +30,28 @@ export async function loadPodcast(client: TypedClient, userId: string, bookId: s
   if (book.error) throw book.error;
   if (!book.data) return null;
 
-  const lessons: LessonRow[] = [];
+  const read: (LessonRow & { chunkId: string | null; page: number | null; rank: number | null })[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await client
       .from("lessons")
-      .select("id, title, status, section_id")
+      .select("id, title, status, section_id, source_chunk_id, page_ref, rank")
       .eq("book_id", bookId)
       .eq("user_id", userId)
-      .order("rank", { ascending: true })
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw error;
-    lessons.push(...(data ?? []).map((l) => ({ id: l.id, title: l.title, active: l.status === "active", sectionId: l.section_id })));
+    read.push(...(data ?? []).map((l) => ({ id: l.id, title: l.title, active: l.status === "active", sectionId: l.section_id, chunkId: l.source_chunk_id, page: l.page_ref, rank: l.rank })));
     if ((data ?? []).length < PAGE) break;
   }
-  const sections = await client.from("book_sections").select("id, title").eq("book_id", bookId).eq("user_id", userId).limit(PAGE);
+  const chunkIds = [...new Set(read.flatMap((l) => (l.chunkId ? [l.chunkId] : [])))];
+  const passages = new Map<string, number>();
+  for (let from = 0; from < chunkIds.length; from += IDS) {
+    const { data, error } = await client.from("source_chunks").select("id, sort_order").eq("book_id", bookId).eq("user_id", userId).in("id", chunkIds.slice(from, from + IDS));
+    if (error) throw error;
+    for (const c of data ?? []) passages.set(c.id, c.sort_order);
+  }
+  const lessons = inBookOrder(read.map((l) => ({ ...l, passage: l.chunkId ? (passages.get(l.chunkId) ?? null) : null })));
+  const sections = await client.from("book_sections").select("id, title, sort_order").eq("book_id", bookId).eq("user_id", userId).limit(PAGE);
   if (sections.error) throw sections.error;
 
   const parts: Part[] = [];
@@ -64,7 +71,7 @@ export async function loadPodcast(client: TypedClient, userId: string, bookId: s
     if (isTableMissing(probe.error)) return { bookId, bookTitle: book.data.title, available: false, topics: [] };
     if (probe.error) throw probe.error;
   }
-  return { bookId, bookTitle: book.data.title, available: true, topics: buildTopics(lessons, sections.data ?? [], parts) };
+  return { bookId, bookTitle: book.data.title, available: true, topics: buildTopics(lessons, (sections.data ?? []).map((s) => ({ id: s.id, title: s.title, sortOrder: s.sort_order })), parts) };
 }
 
 export async function savePart(client: TypedClient, userId: string, lessonIds: string[], episode: { title: string; lines: Line[] }): Promise<void> {

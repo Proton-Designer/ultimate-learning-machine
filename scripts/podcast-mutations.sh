@@ -77,6 +77,8 @@ if [ "$MODE" = stack ]; then
   plant st_unfinished_book_used "$STORE" '.eq("status", "ready").is("deleted_at", null)' '.is("deleted_at", null)'
   plant st_archived_talked_about "$STORE" 'active: l.status === "active"' 'active: true'
   plant st_chapters_ignored "$STORE" 'sections.data ?? []' '[]'
+  plant st_picked_order_used "$TOPICS" 'known(a.passage) - known(b.passage) || known(a.page) - known(b.page) || ' ''
+  plant st_chapter_places_ignored "$TOPICS" '.sort(([a], [b]) => chapterPlace(a) - chapterPlace(b))' ''
   plant st_same_lessons_again "$TOPICS" 'const waiting = own.filter((l) => !covered.has(l.id));' 'const waiting = own;'
   plant st_half_character_kept "$SCRIPT" 'const oneLine = (text: string) => storable(text)' 'const oneLine = (text: string) => text'
   apply_sql() { docker exec -i "$ULM_PR_DB_CONTAINER" psql -U postgres -X -q -v ON_ERROR_STOP=1; }
@@ -113,11 +115,12 @@ plant book_of_anyone "$STORE" 'eq("id", bookId).eq("user_id", userId).eq("status
 plant binned_book "$STORE" '.eq("status", "ready").is("deleted_at", null)' '.eq("status", "ready")'
 plant lessons_of_anyone "$STORE" '      .eq("book_id", bookId)
       .eq("user_id", userId)' '      .eq("book_id", bookId)'
-plant sections_of_anyone "$STORE" 'select("id, title").eq("book_id", bookId).eq("user_id", userId)' 'select("id, title").eq("book_id", bookId)'
+plant sections_of_anyone "$STORE" 'select("id, title, sort_order").eq("book_id", bookId).eq("user_id", userId)' 'select("id, title, sort_order").eq("book_id", bookId)'
+plant passages_of_anyone "$STORE" 'select("id, sort_order").eq("book_id", bookId).eq("user_id", userId)' 'select("id, sort_order").eq("book_id", bookId)'
 plant parts_of_anyone "$STORE" '      .select("lesson_id, lesson_ids, title, script")
       .eq("user_id", userId)' '      .select("lesson_id, lesson_ids, title, script")'
 plant failed_lessons_hidden "$STORE" '    if (error) throw error;
-    lessons.push' '    lessons.push'
+    read.push' '    read.push'
 plant failed_parts_hidden "$STORE" '    if (error) throw error;
     parts.push' '    parts.push'
 plant missing_table_empty "$STORE" '    if (isTableMissing(error)) return { bookId, bookTitle: book.data.title, available: false, topics: [] };' '    if (isTableMissing(error)) break;'
@@ -159,6 +162,13 @@ plant line_cut_through "$SCRIPT" 'cutWhole(oneLine(raw.text), MAX_LINE_CHARS)' '
 plant title_cut_through "$SCRIPT" 'cutWhole(oneLine(parsed.data.title ?? "") || oneLine(fallbackTitle) || "An episode", MAX_TITLE_CHARS)' '(oneLine(parsed.data.title ?? "") || oneLine(fallbackTitle) || "An episode").slice(0, MAX_TITLE_CHARS)'
 plant half_character_kept "$SCRIPT" 'const oneLine = (text: string) => storable(text)' 'const oneLine = (text: string) => text'
 plant newline_kept "$SCRIPT" '.replace(/\s+/g, " ").trim();' '.trim();'
+plant picked_order_used "$TOPICS" 'known(a.passage) - known(b.passage) || known(a.page) - known(b.page) || ' ''
+plant page_ignored "$TOPICS" ' || known(a.page) - known(b.page)' ''
+plant unknown_place_first "$TOPICS" 'n ?? Number.MAX_SAFE_INTEGER;' 'n ?? -1;'
+plant chapters_as_lessons_come "$TOPICS" '.sort(([a], [b]) => chapterPlace(a) - chapterPlace(b))' ''
+plant passages_not_read "$STORE" '    if (error) throw error;
+    for (const c of data ?? []) passages.set(c.id, c.sort_order);' '    for (const c of data ?? []) passages.set(c.id, c.sort_order);'
+plant only_first_passages "$STORE" 'for (let from = 0; from < chunkIds.length; from += IDS) {' 'for (let from = 0; from < Math.min(chunkIds.length, IDS); from += IDS) {'
 # ---- voices and reading ----
 plant same_voice_twice "$VOICES" ' && v.uri !== first.uri && v.name !== first.name' ''
 plant other_language "$VOICES" 'base(v) === base(first) && ' ''

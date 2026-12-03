@@ -81,7 +81,7 @@ describe("the podcast page", () => {
   });
   it("chapters are named; a finished topic has no button", () => {
     const rows = [{ id: "l1", title: "A", active: true, sectionId: "s" }, { id: "l2", title: "B", active: true, sectionId: null }];
-    view(podcast([], { topics: buildTopics(rows, [{ id: "s", title: "Chapter One" }], [part(1, ["l1"])]) }));
+    view(podcast([], { topics: buildTopics(rows, [{ id: "s", title: "Chapter One", sortOrder: 1 }], [part(1, ["l1"])]) }));
     expect(screen.getByText("Parts follow the book's chapters.", { exact: false })).toBeInTheDocument();
     const [one, other] = screen.getAllByTestId("podcast-topic");
     expect(one).toHaveTextContent("Chapter One1 lesson · 1 part madeEvery lesson here is in a part.");

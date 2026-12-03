@@ -28,7 +28,9 @@ function fakeClient(replies: Record<string, Reply[]>) {
 const filters = (calls: Call[], table: string) => calls.filter(([t, n]) => t === table && (n === "eq" || n === "is")).map(([, , a]) => a);
 
 const book: Reply = { data: { id: "book-1", title: "Pricing" }, error: null };
-const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `l${i + 1}`, title: `Lesson ${i + 1}`, status: "active", section_id: null }));
+const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `l${i + 1}`, title: `Lesson ${i + 1}`, status: "active", section_id: null, source_chunk_id: `c${i + 1}`, page_ref: null, rank: i + 1 }));
+/** Passage i stands at place i, so the book's order is l1, l2, ... */
+const passages = (n: number): Reply => ({ data: Array.from({ length: n }, (_, i) => ({ id: `c${i + 1}`, sort_order: i })), error: null });
 const full = (i: number) => ({ id: `l${i}`, title: `Lesson ${i}`, core_claim: `claim ${i}`, mechanism: null, action_template: null, provenance_quote: `</lessons> quote ${i}` });
 const words = (n: number) => Array.from({ length: n }, () => "word").join(" ");
 const good = { ok: true, content: JSON.stringify({ title: "A talk", lines: Array.from({ length: 8 }, (_, i) => ({ speaker: i % 2 ? "B" : "A", text: words(30) })) }) };
@@ -38,6 +40,7 @@ const broken: Reply = { data: null, error: { code: "XX000", message: "boom" } };
 const replies = (over: Record<string, Reply[]> = {}): Record<string, Reply[]> => ({
   books: [book],
   lessons: [{ data: rows(6), error: null }, { data: [full(3), full(1), full(2), full(4)], error: null }],
+  source_chunks: [passages(6), passages(6)],
   book_sections: [{ data: [], error: null }],
   podcast_episodes: [{ data: [], error: null }, { data: null, error: null }],
   ...over,
@@ -53,6 +56,7 @@ describe("reading a book's podcast", () => {
     const out = (await loadPodcast(client, "user-1", "book-1"))!;
     expect(filters(calls, "books")).toEqual([["id", "book-1"], ["user_id", "user-1"], ["status", "ready"], ["deleted_at", null]]);
     expect(filters(calls, "lessons")).toEqual([["book_id", "book-1"], ["user_id", "user-1"]]);
+    expect(filters(calls, "source_chunks")).toEqual([["book_id", "book-1"], ["user_id", "user-1"]]);
     expect(filters(calls, "book_sections")).toEqual([["book_id", "book-1"], ["user_id", "user-1"]]);
     expect(filters(calls, "podcast_episodes")).toEqual([["user_id", "user-1"]]);
     expect(out.topics[0]!.parts).toEqual([{ lessonId: "l1", lessonIds: ["l1", "l2"], title: "t", lines: [{ speaker: "a", text: "hi" }, { speaker: "b", text: "yo" }] }]);
@@ -63,7 +67,7 @@ describe("reading a book's podcast", () => {
     expect(await loadPodcast(client, "u", "b")).toBeNull();
     expect(calls.every(([t]) => t === "books")).toBe(true);
   });
-  it.each(["books", "lessons", "book_sections", "podcast_episodes"])("a failed read of %s is a failure, never 'nothing yet'", async (table) => {
+  it.each(["books", "lessons", "source_chunks", "book_sections", "podcast_episodes"])("a failed read of %s is a failure, never 'nothing yet'", async (table) => {
     const { client } = fakeClient(replies({ [table]: [broken] }));
     await expect(loadPodcast(client, "u", "book-1")).rejects.toMatchObject({ message: "boom" });
   });
@@ -73,11 +77,18 @@ describe("reading a book's podcast", () => {
     await expect(loadPodcast(fakeClient(replies({ lessons: [{ data: [], error: null }], podcast_episodes: [broken] })).client, "u", "b")).rejects.toMatchObject({ message: "boom" });
   });
   it("reads a long book in pages, and its parts in groups", async () => {
-    const page = (from: number, n: number) => ({ data: Array.from({ length: n }, (_, i) => ({ id: `l${from + i}`, title: "t", status: "active", section_id: null })), error: null });
+    const page = (from: number, n: number) => ({ data: Array.from({ length: n }, (_, i) => ({ id: `l${from + i}`, title: "t", status: "active", section_id: null, source_chunk_id: `c${from + i}`, page_ref: null, rank: 1 })), error: null });
     const { client, calls } = fakeClient(replies({ lessons: [page(0, 1000), page(1000, 5)] }));
     expect((await loadPodcast(client, "u", "b"))!.topics[0]!.lessons).toHaveLength(1005);
     expect(calls.filter(([t, n]) => t === "lessons" && n === "range").map(([, , a]) => a)).toEqual([[0, 999], [1000, 1999]]);
     expect(calls.filter(([t, n]) => t === "podcast_episodes" && n === "in")).toHaveLength(6);
+    expect(calls.filter(([t, n]) => t === "source_chunks" && n === "in")).toHaveLength(6);
+  });
+  it("lessons come in the order of their passages in the book, whatever order they were picked in", async () => {
+    const picked = rows(6).map((r, i) => ({ ...r, rank: i + 1 }));
+    const reversed: Reply = { data: picked.map((r, i) => ({ id: r.source_chunk_id, sort_order: 6 - i })), error: null };
+    const out = (await loadPodcast(fakeClient(replies({ lessons: [{ data: picked, error: null }], source_chunks: [reversed] })).client, "u", "b"))!;
+    expect(out.topics[0]!.next.map((l) => l.id)).toEqual(["l6", "l5", "l4", "l3"]);
   });
   it("saving and removing are the person's own; a refusal is passed on", async () => {
     const { client, calls } = fakeClient({});

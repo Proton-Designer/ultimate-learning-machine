@@ -100,6 +100,51 @@ describe("a book's podcast, as two people", () => {
     expect((await parts(dbA, A, id("a", 5))).map((t) => t[0])).toEqual(["The whole book"]);
   });
 
+  it("the parts follow the book, not the order the lessons were picked in", async () => {
+    const book = id("a", 6);
+    psqlAs(A, `insert into public.books (id, title, status) values ('${book}', 'Order', 'ready')`);
+    psqlAs(A, `insert into public.book_sections (id, book_id, title, sort_order) values ('${id("a", 106)}', '${book}', 'Late chapter', 2), ('${id("a", 107)}', '${book}', 'Early chapter', 1)`);
+    // ranks run against the passages inside the early chapter; and the late chapter's one passage is set before them, so that only the chapters' own
+    // places can put it last
+    for (const [k, chapterNo, passage, rank] of [[60, 106, 0, 1], [61, 107, 1, 4], [62, 107, 2, 3], [63, 107, 3, 2]] as const) {
+      psqlAs(A, `insert into public.source_chunks (id, book_id, text, sort_order) values ('${id("a", 360 + k)}', '${book}', 't', ${passage})`);
+      psqlAs(A, `insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('${id("a", k)}', '${book}', '${id("a", chapterNo)}', '${id("a", 360 + k)}', 'L${k}', 'quote')`);
+      psql(`update public.lessons set rank = ${rank}, status = 'active' where id = '${id("a", k)}'`);
+    }
+    expect((await parts(dbA, A, book)).map((t) => [t[0], t[2]])).toEqual([
+      ["Early chapter", [id("a", 61), id("a", 62), id("a", 63)]],
+      ["Late chapter", [id("a", 60)]],
+    ]);
+    psql(`delete from public.books where id = '${book}'`);
+  });
+
+  it("after the real selection step kept some of many ideas, rank runs against the book, and the podcast still follows the book", async () => {
+    const book = id("a", 7);
+    // 48 pages: the step keeps 6 of the 18 ideas. The strongest ones stand at the end of the book.
+    psqlAs(A, `insert into public.books (id, title, status) values ('${book}', 'Long', 'processing')`);
+    psql(`update public.books set page_count = 48 where id = '${book}'`);
+    for (const n of [0, 1, 2]) psqlAs(A, `insert into public.book_sections (id, book_id, title, sort_order) values ('${id("a", 110 + n)}', '${book}', 'Part ${n + 1}', ${n})`);
+    for (let i = 0; i < 18; i++) {
+      const section = id("a", 110 + Math.floor(i / 6));
+      const evidence = i >= 12 ? "strong_research" : i >= 6 ? "single_study" : "author_anecdote";
+      psqlAs(A, `insert into public.source_chunks (id, book_id, section_id, text, page_start, sort_order) values ('${id("a", 500 + i)}', '${book}', '${section}', 't', ${i + 1}, ${i})`);
+      psqlAs(A, `insert into public.lessons (id, book_id, section_id, source_chunk_id, title, core_claim, mechanism, action_template, evidence_strength, page_ref, provenance_quote) values ('${id("a", 700 + i)}', '${book}', '${section}', '${id("a", 500 + i)}', 'Idea ${i}', 'Claim ${i}', 'm', 'a', '${evidence}', ${i + 1}, 'quote')`);
+    }
+    psql(`update public.lessons set status = 'archived', rank = null where book_id = '${book}'`);
+    const { STAGE_HANDLERS } = await import("@/lib/self-mastery/ingestion/worker-stages");
+    await STAGE_HANDLERS.merging!({ job: { id: id("a", 900), book_id: book, user_id: A, cursor_chunk_index: 0 } as never, supabase: client({ role: "service_role" }) as never });
+    const byRank = psql(`select string_agg(page_ref::text, ',' order by rank) from public.lessons where book_id = '${book}' and rank is not null`).split(",").map(Number);
+    console.log("pages of the kept ideas in rank order:", byRank.join(","));
+    expect(byRank).toHaveLength(6);
+    expect(byRank).not.toEqual([...byRank].sort((x, y) => x - y));
+    psql(`update public.lessons set status = 'active' where book_id = '${book}' and rank is not null; update public.books set status = 'ready' where id = '${book}'`);
+    const podcast = (await store.loadPodcast(dbA, A, book))!;
+    const inBook = [...byRank].sort((x, y) => x - y).map((page) => id("a", 700 + page - 1));
+    expect(podcast.topics.flatMap((t) => t.lessons.map((l) => l.id))).toEqual(inBook);
+    expect(podcast.topics.map((t) => t.title)).toEqual(["Part 1", "Part 2", "Part 3"]);
+    psql(`delete from public.books where id = '${book}'`);
+  });
+
   it("each press makes the next part from that person's own lessons only, until the chapter is covered", async () => {
     expect(await make.makePart(dbA, A, id("a", 1), chapter("a"))).toEqual({ status: "made" });
     expect(sent[0]).toContain("Claim 20 amark");
