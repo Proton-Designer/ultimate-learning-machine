@@ -16,7 +16,7 @@ describe("isActive", () => {
 });
 
 describe("AppNav", () => {
-  it("has Library, Review and Settings in both the top and the bottom bar, each a real link", () => {
+  it("has Library, Review, Feed and Settings in both the top and the bottom bar, each a real link", () => {
     pathname = "/review";
     render(
       <>
@@ -28,7 +28,7 @@ describe("AppNav", () => {
       const nav = screen.getByRole("navigation", { name });
       const links = within(nav).getAllByRole("link");
       expect(links.map((l) => l.textContent)).toEqual(NAV_ITEMS.map((i) => i.label));
-      expect(links.map((l) => l.getAttribute("href"))).toEqual(["/library", "/review", "/settings"]);
+      expect(links.map((l) => l.getAttribute("href"))).toEqual(["/library", "/review", "/feed", "/settings"]);
     }
   });
 

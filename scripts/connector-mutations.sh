@@ -63,6 +63,8 @@ PY
 }
 
 MIG2=supabase/migrations/20261202000400_connector_session_guard_more.sql
+MIG3=supabase/migrations/20261202000500_connector_function_guards.sql
+sqlplant3() { local keep=$MIG; MIG=$MIG3; sqlplant "$@"; MIG=$keep; } # the same, for the 14c1b file
 sqlplant2() { local keep=$MIG; MIG=$MIG2; sqlplant "$@"; MIG=$keep; } # the same, for the 14c1 file
 O=lib/mcp/oauth.ts; T=lib/mcp/tokens.ts; AU=lib/mcp/active-user.ts; AA=lib/mcp/act-as.ts; S=lib/mcp/session.ts
 PO=lib/mcp/public-origin.ts; EN=lib/mcp/enabled.ts; AP=lib/mcp/authorize-page.ts; AF=lib/mcp/auth-failure-limit.ts
@@ -135,6 +137,19 @@ if [ "$MODE" = stack ]; then
   sqlplant2 st_more_claim_value_differs "<> 'true'" "<> 'yes'"
   sqlplant2 st_more_everyone_refused "<> 'true'\)" "<> 'true' and false)"
   sqlplant2 st_more_api_keys_select_unguarded '(create policy user_api_keys_no_connector_select on public\.user_api_keys as restrictive for select) to authenticated' '\1 to anon'
+  # 14c1b: ten database functions refuse connector sessions (supabase/migrations/20261202000500_connector_function_guards.sql): the guard taken out of each
+  for fn in delete_book restore_book complete_session retry_book_ingestion unpark_ingestion_for_book confirm_storage_deleted cancel_book_agent_work mark_feedback_note_seen reader_save_position consume_key_check; do
+    sqlplant3 "st_fn_${fn}_guard_removed" "(?s)  if coalesce\\(nullif\\(current_setting\\('request\\.jwt\\.claims', true\\), ''\\)::jsonb ->> 'ulm_connector', ''\\) = 'true' then\\n    raise exception '${fn}: not for connector sessions' using errcode = '42501';\\n  end if;\\n" ''
+  done
+  sqlplant3 st_fn_claim_name_differs "'ulm_connector'" "'ulm_connect'"
+  sqlplant3 st_fn_claim_value_differs "= 'true' then" "= 'yes' then"
+  sqlplant3 st_fn_everyone_refused "= 'true' then" "<> 'zzz' then"
+  sqlplant3 st_fn_error_code_differs "using errcode = '42501'" "using errcode = '28000'"
+  sqlplant3 st_fn_restore_book_not_definer '(restore_book\(p_book_id uuid\) RETURNS public\.books\n    LANGUAGE plpgsql) SECURITY DEFINER' '\1'
+  sqlplant3 st_fn_delete_book_search_path_lost "(delete_book\\(p_book_id uuid\\) RETURNS jsonb\n    LANGUAGE plpgsql SECURITY DEFINER\n)    SET search_path TO 'public', 'pg_temp'\n" '\1'
+  sqlplant3 st_fn_complete_session_made_definer '(complete_session\(p_session_id uuid, p_book_strengths jsonb DEFAULT .\{\}.::jsonb\) RETURNS jsonb\n    LANGUAGE plpgsql)' '\1 SECURITY DEFINER'
+  sqlplant3 st_fn_body_changed_delete_book "hard_deleted := true;" "hard_deleted := false;"
+  # (a changed body that no behaviour test looks at, e.g. the key-check limit, is caught by the text comparison: unit plant fnfile_body_changed_consume_key_check)
   echo "stack plants: $n planted, $bad not caught"
   [ $bad -eq 0 ]; exit $?
 fi
@@ -377,6 +392,25 @@ plant guard_service_role_list_too_wide "$G" '  "/api/mcp",
   "/api/mcp/oauth/x",
 ].map('
 
+# ---- 14c1b: the function guards file changes nothing but the guard lines (the text comparison in __tests__/connector-function-guards.test.ts) -----
+M3=supabase/migrations/20261202000500_connector_function_guards.sql
+plant fnfile_body_changed_delete_book "$M3" 'hard_deleted := true;' 'hard_deleted := false;'
+plant fnfile_body_changed_complete_session "$M3" 'used_freeze boolean := false;' 'used_freeze boolean := true;'
+plant fnfile_body_changed_consume_key_check "$M3" 'v_max constant integer := 10;' 'v_max constant integer := 100;'
+plant fnfile_search_path_changed "$M3" "SET search_path TO 'public', 'pg_temp'" "SET search_path TO 'public'"
+plant fnfile_definer_dropped "$M3" 'LANGUAGE plpgsql SECURITY DEFINER' 'LANGUAGE plpgsql'
+plant fnfile_guard_text_differs "$M3" "'delete_book: not for connector sessions'" "'delete_book: not allowed'"
+plant fnfile_guard_not_first "$M3" "begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'ulm_connector', '') = 'true' then
+    raise exception 'restore_book: not for connector sessions' using errcode = '42501';
+  end if;
+  if caller is null then" "begin
+  if caller is null then"
+plant fnfile_grant_added "$M3" '-- Safe to apply twice (CREATE OR REPLACE).' '-- Safe to apply twice (CREATE OR REPLACE).
+grant execute on function public.delete_book(uuid) to anon;'
+plant fnfile_extra_function "$M3" '-- Safe to apply twice (CREATE OR REPLACE).' '-- Safe to apply twice (CREATE OR REPLACE).
+create or replace function public.book_is_deleted_x() returns integer language sql as $$ select 1 $$;'
+plant fnfile_guard_removed_from_one "$M3" "    raise exception 'unpark_ingestion_for_book: not for connector sessions' using errcode = '42501';" "    null;"
 
 echo "unit plants: $n planted, $bad not caught"
 [ $bad -eq 0 ]
