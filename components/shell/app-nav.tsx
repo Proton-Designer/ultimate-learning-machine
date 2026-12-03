@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Layers, Settings } from "lucide-react";
+import { BookOpen, GalleryVertical, Layers, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const NAV_ITEMS = [
   { href: "/library", label: "Library", icon: BookOpen },
   { href: "/review", label: "Review", icon: Layers },
+  { href: "/feed", label: "Feed", icon: GalleryVertical },
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
@@ -25,7 +26,7 @@ export function AppNav({ placement }: { placement: "top" | "bottom" }) {
       className={cn(
         placement === "top"
           ? "hidden items-center gap-1 sm:flex"
-          : "fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden",
+          : "fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden",
       )}
     >
       {NAV_ITEMS.map(({ href, label, icon: Icon }) => {

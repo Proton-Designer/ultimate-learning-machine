@@ -1,0 +1,395 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { FeedItem } from "@/lib/self-mastery/feed/build-feed";
+
+const revealCardAnswer = vi.fn();
+const gradeCard = vi.fn();
+const startFeedSession = vi.fn();
+vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({
+  revealCardAnswer: (...a: unknown[]) => revealCardAnswer(...a),
+  gradeCard: (...a: unknown[]) => gradeCard(...a),
+}));
+vi.mock("@/app/(app)/feed/actions", () => ({ startFeedSession: (...a: unknown[]) => startFeedSession(...a) }));
+let signedInBrowser = true;
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { getSession: async () => ({ data: { session: signedInBrowser ? {} : null } }) } }) }));
+vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
+
+import { FeedScreen } from "../feed-screen";
+
+const items: FeedItem[] = [
+  { kind: "lesson", id: "l1", title: "Space your practice", why: "Memory fades without a revisit.", action: "Review tomorrow, then in three days.", bookTitle: "Make It Stick" },
+  { kind: "lesson", id: "l2", title: "Test yourself", why: null, action: null, bookTitle: "Make It Stick" },
+  { kind: "quiz", cardId: "c1", lessonId: "l1", prompt: "Why does spacing help?" },
+  { kind: "quiz", cardId: "c2", lessonId: "l2", prompt: "What is retrieval practice?" },
+];
+
+function setOnline(value: boolean) {
+  Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => value });
+  act(() => {
+    window.dispatchEvent(new Event(value ? "online" : "offline"));
+  });
+}
+
+beforeEach(() => {
+  signedInBrowser = true;
+  revealCardAnswer.mockReset().mockResolvedValue("Because forgetting makes the next recall stronger.");
+  gradeCard.mockReset().mockResolvedValue({ scheduledDays: 3 });
+  startFeedSession.mockReset().mockResolvedValue({ sessionId: "session-1" });
+  Element.prototype.scrollTo = vi.fn() as never;
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+  setOnline(true);
+});
+afterEach(() => {
+  setOnline(true);
+});
+
+const quizCard = (n: number) => screen.getAllByTestId("feed-quiz")[n];
+
+describe("what the feed shows", () => {
+  it("one card per idea or question, each a labelled item of the feed, in the order given", () => {
+    render(<FeedScreen items={items} />);
+    const region = screen.getByRole("region", { name: "Feed" });
+    const listItems = within(region).getAllByRole("listitem");
+    expect(listItems.map((li) => li.getAttribute("aria-label"))).toEqual(["Idea 1 of 4", "Idea 2 of 4", "Question 3 of 4", "Question 4 of 4"]);
+    expect(screen.getByRole("heading", { name: "Space your practice" })).toBeTruthy();
+    expect(screen.getByText("Memory fades without a revisit.")).toBeTruthy();
+    expect(screen.getByText("Review tomorrow, then in three days.")).toBeTruthy();
+    expect(screen.getAllByText("Make It Stick").length).toBe(2);
+  });
+  it("an idea without text for why or what to do shows only its title", () => {
+    render(<FeedScreen items={[items[1]]} />);
+    expect(screen.getByRole("heading", { name: "Test yourself" })).toBeTruthy();
+    expect(screen.queryByText("Why it works")).toBeNull();
+    expect(screen.queryByText("What to do")).toBeNull();
+  });
+  it("nothing to show: a plain message and a way on, not a blank screen", () => {
+    render(<FeedScreen items={[]} />);
+    expect(screen.getByTestId("feed-empty").textContent).toMatch(/Nothing to show yet/);
+    expect(screen.getByRole("link", { name: "Go to your library" }).getAttribute("href")).toBe("/library");
+    expect(screen.queryByRole("region", { name: "Feed" })).toBeNull();
+  });
+});
+
+describe("moving between cards earns and saves nothing", () => {
+  it("scrolling, the arrow, page and end keys, and the previous/next buttons never call a server action", async () => {
+    render(<FeedScreen items={items} />);
+    const region = screen.getByRole("region", { name: "Feed" });
+    fireEvent.scroll(region, { target: { scrollTop: 600 } });
+    for (const key of ["ArrowDown", "PageDown", "ArrowUp", "PageUp", "End", "Home"]) fireEvent.keyDown(region, { key });
+    fireEvent.click(screen.getByRole("button", { name: "Next card" }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous card" }));
+    expect(revealCardAnswer).not.toHaveBeenCalled();
+    expect(gradeCard).not.toHaveBeenCalled();
+    expect(startFeedSession).not.toHaveBeenCalled();
+  });
+  it("the arrow keys move one card at a time, and the position follows", () => {
+    render(<FeedScreen items={items} />);
+    const region = screen.getByRole("region", { name: "Feed" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("1 / 4");
+    fireEvent.keyDown(region, { key: "ArrowDown" });
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 600 }));
+    expect(screen.getByTestId("feed-position").textContent).toBe("2 / 4");
+    fireEvent.keyDown(region, { key: "ArrowUp" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("1 / 4");
+    fireEvent.keyDown(region, { key: "PageDown" });
+    fireEvent.keyDown(region, { key: "PageDown" });
+    fireEvent.keyDown(region, { key: "PageUp" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("2 / 4");
+    fireEvent.keyDown(region, { key: "End" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("4 / 4");
+    fireEvent.keyDown(region, { key: "ArrowDown" }); // already at the end: stays
+    expect(screen.getByTestId("feed-position").textContent).toBe("4 / 4");
+    fireEvent.keyDown(region, { key: "Home" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("1 / 4");
+  });
+  it("a key pressed on a button inside a card is left to the button (it does not move the feed)", () => {
+    render(<FeedScreen items={items} />);
+    fireEvent.keyDown(within(quizCard(0)).getByRole("button", { name: "Show answer" }), { key: "ArrowDown" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("1 / 4");
+  });
+  it("the previous button is off on the first card, the next button on the last", () => {
+    render(<FeedScreen items={items} />);
+    expect((screen.getByRole("button", { name: "Previous card" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(screen.getByRole("region", { name: "Feed" }), { key: "End" });
+    expect((screen.getByRole("button", { name: "Next card" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("a question: think, show the answer, say how it went", () => {
+  it("shows no answer until asked; Show answer fetches it once, then four ways to rate it", async () => {
+    render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    expect(q.queryByTestId("feed-answer")).toBeNull();
+    expect(q.queryByRole("button", { name: /Got it/ })).toBeNull();
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => expect(q.getByTestId("feed-answer").textContent).toBe("Because forgetting makes the next recall stronger."));
+    expect(revealCardAnswer).toHaveBeenCalledTimes(1);
+    expect(revealCardAnswer).toHaveBeenCalledWith("c1");
+    expect(q.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Missed it: I did not remember",
+      "Hard: I remembered with effort",
+      "Got it: I remembered",
+      "Easy: I remembered at once",
+    ]);
+    expect(gradeCard).not.toHaveBeenCalled(); // revealing alone saves nothing
+  });
+  it("rating opens today's session once and saves ONE review through the review path (gradeCard), then says so and when the card returns", async () => {
+    render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => q.getByTestId("feed-answer"));
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => expect(q.getByText(/Saved\. It counts like any other review/)).toBeTruthy());
+    expect(startFeedSession).toHaveBeenCalledTimes(1);
+    expect(gradeCard).toHaveBeenCalledTimes(1);
+    expect(gradeCard).toHaveBeenCalledWith({ cardId: "c1", sessionId: "session-1", rating: 3, elapsedMs: expect.any(Number), answeredText: "", confidence: null });
+    expect(q.getByText("This card will come back in 3 days.")).toBeTruthy();
+    expect(q.queryByRole("button", { name: /Got it/ })).toBeNull(); // cannot be rated twice
+  });
+  it("each of the four ratings is sent as its own number", async () => {
+    for (const [label, value] of [["Missed it", 1], ["Hard", 2], ["Got it", 3], ["Easy", 4]] as const) {
+      gradeCard.mockClear();
+      const { unmount } = render(<FeedScreen items={[items[2]]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+      await waitFor(() => screen.getByTestId("feed-answer"));
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${label}:`) }));
+      await waitFor(() => expect(gradeCard).toHaveBeenCalledTimes(1));
+      expect(gradeCard.mock.calls[0][0].rating).toBe(value);
+      unmount();
+    }
+  });
+  it("the second question reuses the same session (it is opened once)", async () => {
+    render(<FeedScreen items={items} />);
+    for (const n of [0, 1]) {
+      const q = within(quizCard(n));
+      fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+      await waitFor(() => q.getByTestId("feed-answer"));
+      fireEvent.click(q.getByRole("button", { name: /Easy/ }));
+      await waitFor(() => q.getByText(/Saved/));
+    }
+    expect(startFeedSession).toHaveBeenCalledTimes(1);
+    expect(gradeCard.mock.calls.map((c) => c[0].sessionId)).toEqual(["session-1", "session-1"]);
+  });
+  it("the time spent thinking is measured from when the card was shown, and never more than ten minutes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<FeedScreen items={[items[2]]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+      await waitFor(() => screen.getByTestId("feed-answer"));
+      vi.setSystemTime(Date.now() + 25 * 60 * 1000); // the card was left open for a long while
+      fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+      await waitFor(() => expect(gradeCard).toHaveBeenCalledTimes(1));
+      expect(gradeCard.mock.calls[0][0].elapsedMs).toBe(10 * 60 * 1000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("a day or less to come back is said as today", async () => {
+    gradeCard.mockResolvedValueOnce({ scheduledDays: 0 });
+    render(<FeedScreen items={[items[2]]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => screen.getByTestId("feed-answer"));
+    fireEvent.click(screen.getByRole("button", { name: /Hard/ }));
+    await waitFor(() => screen.getByText("This card will come back today."));
+  });
+});
+
+async function revealFirst() {
+  const q = within(quizCard(0));
+  fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+  await waitFor(() => q.getByTestId("feed-answer"));
+  return q;
+}
+const UNSURE = "Your answer may or may not have been saved. Check your Review screen before answering this card again.";
+
+describe("when something goes wrong, the person is told in plain words and loses nothing", () => {
+  it.each([
+    ["a refusal (failed)", new Error('duplicate key value violates unique constraint "reviews_pkey"')],
+    ["a dropped line (unreachable: Failed to fetch, which can come after the server saved it)", new TypeError("Failed to fetch")],
+    ["a dropped line (Safari: Load failed)", new TypeError("Load failed")],
+  ])("once the grade was sent, %s offers NO second try: it may have been saved, and the card points to Review", async (_name, error) => {
+    gradeCard.mockRejectedValueOnce(error);
+    render(<FeedScreen items={items} />);
+    const q = await revealFirst();
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe(UNSURE));
+    expect(q.queryByRole("button", { name: /Got it|Missed it|Hard|Easy/ })).toBeNull();
+    expect(q.getByRole("link", { name: "Open Review" }).getAttribute("href")).toBe("/review");
+    expect(q.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/duplicate key|reviews_pkey|Failed to fetch|Load failed|unchanged/);
+    expect(gradeCard).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ["refused", new Error("rls"), "Your answer could not be saved. Nothing was sent. Try again."],
+    ["unreachable", new TypeError("Failed to fetch"), "ULM can't be reached right now. Nothing was sent. Try again in a moment."],
+  ])("a session that cannot be opened (%s): nothing was sent, so the buttons come back and a second try works", async (_name, error, words) => {
+    startFeedSession.mockRejectedValueOnce(error);
+    render(<FeedScreen items={items} />);
+    const q = await revealFirst();
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe(words));
+    expect(gradeCard).not.toHaveBeenCalled();
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => q.getByText(/Saved/));
+    expect(startFeedSession).toHaveBeenCalledTimes(2);
+    expect(gradeCard).toHaveBeenCalledTimes(1);
+  });
+  it("signed out while opening the session: nothing was saved, a sign-in link is offered", async () => {
+    startFeedSession.mockRejectedValueOnce(new Error("Not authenticated"));
+    render(<FeedScreen items={items} />);
+    const q = await revealFirst();
+    signedInBrowser = false;
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe("You were signed out, so your answer wasn't saved."));
+    expect(q.getByRole("link", { name: "Sign in" }).getAttribute("href")).toMatch(/^\/login/);
+    expect(gradeCard).not.toHaveBeenCalled();
+  });
+  it("signed out after the grade was sent: it may have been saved, no second try, a sign-in link", async () => {
+    gradeCard.mockRejectedValueOnce(new Error("Not authenticated"));
+    render(<FeedScreen items={items} />);
+    const q = await revealFirst();
+    signedInBrowser = false;
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toMatch(/^You were signed out\. Your answer may or may not have been saved\./));
+    expect(q.getByRole("link", { name: "Sign in" }).getAttribute("href")).toMatch(/^\/login/);
+    expect(q.queryByRole("button", { name: /Got it/ })).toBeNull();
+  });
+  it("signed out at Show answer: nothing was saved, a sign-in link", async () => {
+    revealCardAnswer.mockRejectedValueOnce(new Error("Not authenticated"));
+    signedInBrowser = false;
+    render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe("You were signed out. Nothing was saved."));
+    expect(q.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  });
+  it("a session that answers only after the screen gave up: the grade is NOT sent behind the person's back, and a second try is safe", async () => {
+    let openSession: (v: { sessionId: string }) => void = () => undefined;
+    startFeedSession.mockReturnValueOnce(new Promise((r) => (openSession = r)));
+    render(<FeedScreen items={items} />);
+    const q = await revealFirst();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_001);
+      });
+      expect(q.getByTestId("feed-message").textContent).toBe("Your answer could not be saved. Nothing was sent. Try again.");
+      await act(async () => {
+        openSession({ sessionId: "late-session" });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(gradeCard).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+    fireEvent.click(q.getByRole("button", { name: /Easy/ }));
+    await waitFor(() => q.getByText(/Saved/));
+    expect(gradeCard).toHaveBeenCalledTimes(1);
+  });
+  it("an answer that cannot be loaded says so and leaves Show answer to try again", async () => {
+    revealCardAnswer.mockRejectedValueOnce(new Error("server"));
+    render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe("The answer could not be loaded. Nothing was saved. Try again."));
+    expect((q.getByRole("button", { name: "Show answer" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("an answer that gets no reply: it may have been saved, so it is never offered twice", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  async function rateAndWait(timeoutMs: number) {
+    render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => q.getByTestId("feed-answer"));
+    vi.useFakeTimers();
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(timeoutMs);
+    });
+    return q;
+  }
+  it("after the time limit the card says it may or may not have been saved, points to Review, and has no rating buttons (a second try could count it twice)", async () => {
+    let resolveGrade: (v: { scheduledDays: number }) => void = () => undefined;
+    gradeCard.mockReturnValueOnce(new Promise((r) => (resolveGrade = r)));
+    const q = await rateAndWait(25_001);
+    expect(q.getByTestId("feed-message").textContent).toMatch(/may or may not have been saved/);
+    expect(q.queryByRole("button", { name: /Got it/ })).toBeNull();
+    expect(q.getByRole("link", { name: "Open Review" }).getAttribute("href")).toBe("/review");
+    expect(gradeCard).toHaveBeenCalledTimes(1);
+    // the reply arrives after all: the card is done after all
+    await act(async () => {
+      resolveGrade({ scheduledDays: 2 });
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(q.getByText(/Saved\. It counts like any other review/)).toBeTruthy();
+    expect(q.queryByTestId("feed-message")?.textContent).toBe("");
+  });
+  it("an answer to Show answer that does not come says nothing was saved and can be asked again", async () => {
+    revealCardAnswer.mockReturnValueOnce(new Promise(() => undefined));
+    render(<FeedScreen items={items} />);
+    vi.useFakeTimers();
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(25_001);
+    });
+    expect(q.getByTestId("feed-message").textContent).toBe("The answer did not load in time. Nothing was saved. Try again.");
+    expect((q.getByRole("button", { name: "Show answer" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("the list stays put while the page's data refreshes", () => {
+  it("after a save the page may send a list without the answered card; the screen keeps its cards and the Saved words", async () => {
+    const { rerender } = render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => q.getByTestId("feed-answer"));
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => q.getByText(/Saved/));
+    rerender(<FeedScreen items={items.filter((i) => !(i.kind === "quiz" && i.cardId === "c1"))} />);
+    expect(screen.getAllByTestId("feed-item")).toHaveLength(4);
+    expect(within(quizCard(0)).getByText(/Saved/)).toBeTruthy();
+  });
+  it("each card is the containing block of its own hidden words (otherwise the page grows as tall as the feed: seen in a real browser)", () => {
+    render(<FeedScreen items={items} />);
+    for (const li of screen.getAllByTestId("feed-item")) expect(li.className).toMatch(/(^| )relative( |$)/);
+  });
+});
+
+describe("offline after the answer is shown", () => {
+  it("the rating buttons are switched off while offline (nothing is sent), and work again online", async () => {
+    render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => q.getByTestId("feed-answer"));
+    setOnline(false);
+    const gotIt = q.getByRole("button", { name: /Got it/ }) as HTMLButtonElement;
+    expect(gotIt.matches(":disabled")).toBe(true);
+    fireEvent.click(gotIt);
+    expect(gradeCard).not.toHaveBeenCalled();
+    expect(startFeedSession).not.toHaveBeenCalled();
+    expect(q.getByText("You are offline. Answering needs a connection.")).toBeTruthy();
+    setOnline(true);
+    expect((q.getByRole("button", { name: /Got it/ }) as HTMLButtonElement).matches(":disabled")).toBe(false);
+  });
+});
+
+describe("offline", () => {
+  it("the ideas can still be read; answering is switched off, with a note, and comes back online", async () => {
+    render(<FeedScreen items={items} />);
+    setOnline(false);
+    expect(screen.getByTestId("feed-offline").textContent).toMatch(/You are offline/);
+    expect(screen.getByRole("heading", { name: "Space your practice" })).toBeTruthy();
+    expect((within(quizCard(0)).getByRole("button", { name: "Show answer" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Show answer" }));
+    expect(revealCardAnswer).not.toHaveBeenCalled();
+    setOnline(true);
+    expect(screen.queryByTestId("feed-offline")).toBeNull();
+    expect((within(quizCard(0)).getByRole("button", { name: "Show answer" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
