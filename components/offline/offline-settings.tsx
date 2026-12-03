@@ -7,12 +7,12 @@ import { getOfflinePack } from "@/app/(app)/settings/offline-actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { offlineSupported, readPack, removePack, savePack } from "@/lib/offline/browser";
 
-export const OFFLINE_ABOUT = "Keeps up to 24 ideas, 20 stories and 20 due cards with their answers in this browser. With no internet, open ULM in this browser to use them.";
+export const OFFLINE_ABOUT = "Keeps up to 24 ideas, 20 stories, the text of your 10 newest podcast parts and 20 due cards with their answers in this browser. With no internet, open ULM in this browser to use them.";
 export const OFFLINE_LIMITS = "Practice without internet isn't saved and doesn't change your reviews. Anyone who can use this browser can read what is kept; signing out removes it.";
 export const OFFLINE_CANNOT = "This browser can't keep things for use without internet.";
 const FAILED = "Couldn't download it. Nothing was changed. Try again.";
 
-type Kept = { madeAt: string; ideas: number; stories: number; cards: number } | null;
+type Kept = { madeAt: string; ideas: number; stories: number; podcasts: number; cards: number } | null;
 
 export function OfflineSettings({ userId }: { userId: string }) {
   /** undefined: the browser has not been asked yet. */
@@ -28,7 +28,7 @@ export function OfflineSettings({ userId }: { userId: string }) {
     setSupported(can);
     if (!can) return;
     readPack().then(
-      (p) => setKept(p && p.owner === userId ? { madeAt: p.madeAt, ideas: p.ideas.length, stories: p.stories.length, cards: p.cards.length } : null),
+      (p) => setKept(p && p.owner === userId ? { madeAt: p.madeAt, ideas: p.ideas.length, stories: p.stories.length, podcasts: p.podcasts?.length ?? 0, cards: p.cards.length } : null),
       () => setKept(null),
     );
   }, [userId]);
@@ -45,7 +45,7 @@ export function OfflineSettings({ userId }: { userId: string }) {
       { timeoutMs: 30_000, failedMessage: FAILED, messages: { timeout: FAILED, unreachable: FAILED } },
     );
     setBusy(false);
-    if (out.ok) setKept({ madeAt: out.value.madeAt, ideas: out.value.ideas.length, stories: out.value.stories.length, cards: out.value.cards.length });
+    if (out.ok) setKept({ madeAt: out.value.madeAt, ideas: out.value.ideas.length, stories: out.value.stories.length, podcasts: out.value.podcasts?.length ?? 0, cards: out.value.cards.length });
     else setProblem({ failure: out.failure, message: out.message });
   }
   async function remove() {
@@ -67,7 +67,7 @@ export function OfflineSettings({ userId }: { userId: string }) {
           <p className="text-sm text-muted-foreground">{OFFLINE_LIMITS}</p>
           {kept ? (
             <p className="text-sm" data-testid="offline-kept">
-              Kept now: {kept.ideas} ideas, {kept.stories} stories, {kept.cards} cards, from {new Date(kept.madeAt).toLocaleString()}.
+              Kept now: {kept.ideas} ideas, {kept.stories} stories, {kept.podcasts} podcast parts, {kept.cards} cards, from {new Date(kept.madeAt).toLocaleString()}.
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">

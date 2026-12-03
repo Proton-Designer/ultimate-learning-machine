@@ -34,7 +34,7 @@ describe("OfflineSettings", () => {
     expect(screen.getByText(OFFLINE_LIMITS)).toBeInTheDocument();
     expect(getOfflinePack).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
-    expect(await screen.findByTestId("offline-kept")).toHaveTextContent("Kept now: 2 ideas, 1 stories, 3 cards");
+    expect(await screen.findByTestId("offline-kept")).toHaveTextContent("Kept now: 2 ideas, 1 stories, 0 podcast parts, 3 cards");
     expect(b.savePack).toHaveBeenCalledWith(pack);
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(screen.queryByTestId("offline-kept")).not.toBeInTheDocument());

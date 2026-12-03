@@ -5,7 +5,7 @@ const gatewayChat = vi.fn();
 vi.mock("@/lib/ai/gateway", () => ({ gatewayChat: (...a: unknown[]) => gatewayChat(...a) }));
 
 import { FEATURE, SYSTEM_PROMPT, TIMEOUT_MS, makePart, questionFor } from "../make";
-import { loadPodcast, removePart, savePart } from "../store";
+import { listNewestParts, loadPodcast, removePart, savePart } from "../store";
 import { NOT_SENT } from "@/lib/ai/not-sent";
 
 type Reply = { data?: unknown; error: unknown };
@@ -51,6 +51,28 @@ const replies = (over: Record<string, Reply[]> = {}): Record<string, Reply[]> =>
 
 beforeEach(() => {
   gatewayChat.mockReset().mockResolvedValue(good);
+});
+
+describe("the newest parts, for reading without internet", () => {
+  const saved = (ids: string[]): Reply => ({ data: ids.map((id) => ({ lesson_id: id, title: `part ${id}`, script: "A: hi\nB: yo", made_at: "2026-12-03" })), error: null });
+  const kept = (ids: [string, string][]): Reply => ({ data: ids.map(([id, bookId]) => ({ id, book_id: bookId })), error: null });
+  it("own rows only, newest first, at most as many as asked; parts of binned books and of lessons no longer active are passed over", async () => {
+    const { client, calls } = fakeClient({ podcast_episodes: [saved(["l1", "l2", "l3", "l4", "l5"])], lessons: [kept([["l1", "binned"], ["l3", "b"], ["l4", "b"], ["l5", "b"]])], books: [{ data: [{ id: "b", title: "Pricing" }], error: null }] });
+    const out = await listNewestParts(client, "user-1", 2);
+    expect(out.map((p) => [p.title, p.bookTitle])).toEqual([["part l3", "Pricing"], ["part l4", "Pricing"]]);
+    expect(out[0]!.lines).toEqual([{ speaker: "a", text: "hi" }, { speaker: "b", text: "yo" }]);
+    expect(filters(calls, "podcast_episodes")).toEqual([["user_id", "user-1"]]);
+    expect(filters(calls, "lessons")).toEqual([["user_id", "user-1"], ["status", "active"]]);
+    expect(filters(calls, "books")).toEqual([["user_id", "user-1"], ["status", "ready"], ["deleted_at", null]]);
+    expect(calls.find(([t, n]) => t === "podcast_episodes" && n === "order")![2]).toEqual(["made_at", { ascending: false }]);
+  });
+  it("without the database file or without parts: none; a failed read is a failure", async () => {
+    expect(await listNewestParts(fakeClient({ podcast_episodes: [missing] }).client, "u", 10)).toEqual([]);
+    expect(await listNewestParts(fakeClient({}).client, "u", 10)).toEqual([]);
+    const failing: Record<string, Reply[]>[] = [{ podcast_episodes: [broken] }, { podcast_episodes: [saved(["l1"])], lessons: [broken] }, { podcast_episodes: [saved(["l1"])], lessons: [kept([["l1", "b"]])], books: [broken] }];
+    for (const over of failing)
+      await expect(listNewestParts(fakeClient(over).client, "u", 10)).rejects.toMatchObject({ message: "boom" });
+  });
 });
 
 describe("reading a book's podcast", () => {

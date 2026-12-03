@@ -74,6 +74,37 @@ export async function loadPodcast(client: TypedClient, userId: string, bookId: s
   return { bookId, bookTitle: book.data.title, available: true, topics: buildTopics(lessons, (sections.data ?? []).map((s) => ({ id: s.id, title: s.title, sortOrder: s.sort_order })), parts) };
 }
 
+export interface ListedPart {
+  title: string;
+  bookTitle: string;
+  lines: Line[];
+}
+
+/** The person's newest saved parts across their books, at most `max`, only of active lessons of ready books that are not in the bin. A failed read throws. */
+export async function listNewestParts(client: TypedClient, userId: string, max: number): Promise<ListedPart[]> {
+  // more rows than asked for: parts of binned books or rejected lessons are passed over
+  const saved = await client.from("podcast_episodes").select("lesson_id, title, script, made_at").eq("user_id", userId).order("made_at", { ascending: false }).order("lesson_id", { ascending: true }).limit(max * 5);
+  if (isTableMissing(saved.error)) return [];
+  if (saved.error) throw saved.error;
+  const rows = saved.data ?? [];
+  if (rows.length === 0) return [];
+  const lessons = await client.from("lessons").select("id, book_id").eq("user_id", userId).eq("status", "active").in("id", rows.map((r) => r.lesson_id));
+  if (lessons.error) throw lessons.error;
+  const bookOf = new Map((lessons.data ?? []).map((l) => [l.id, l.book_id]));
+  const bookIds = [...new Set(bookOf.values())];
+  if (bookIds.length === 0) return [];
+  const books = await client.from("books").select("id, title").eq("user_id", userId).eq("status", "ready").is("deleted_at", null).in("id", bookIds);
+  if (books.error) throw books.error;
+  const titles = new Map((books.data ?? []).map((b) => [b.id, b.title]));
+  return rows
+    .flatMap((r) => {
+      const bookTitle = titles.get(bookOf.get(r.lesson_id) ?? "");
+      const lines = fromScript(r.script);
+      return bookTitle === undefined || lines.length === 0 ? [] : [{ title: r.title, bookTitle, lines }];
+    })
+    .slice(0, max);
+}
+
 export async function savePart(client: TypedClient, userId: string, lessonIds: string[], episode: { title: string; lines: Line[] }): Promise<void> {
   const { error } = await client
     .from("podcast_episodes")

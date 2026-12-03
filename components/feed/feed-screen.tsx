@@ -9,6 +9,7 @@ import { runSave } from "@/lib/client/run-save";
 import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import { SignInLink } from "@/components/ui/save-problem";
 import { sendQuietly } from "@/lib/client/send-quietly";
+import { useAutoAdvance } from "./use-auto-advance";
 import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
 import { revealCardAnswer, gradeCard } from "@/app/(app)/personal/self-mastery-session-actions";
@@ -107,6 +108,13 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
     [items.length],
   );
 
+  const auto = useAutoAdvance(items, index, goTo);
+  /** Any touch, key or swipe on the feed pauses auto-advance; the switch itself is left to its own press. */
+  const pauseAuto = (e: React.SyntheticEvent) => {
+    if (e.target instanceof Element && e.target.closest("[data-auto-switch]")) return;
+    auto.takeOver();
+  };
+
   const onScroll = useCallback(() => {
     const el = scroller.current;
     if (!el || el.clientHeight === 0) return;
@@ -149,7 +157,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
   }
 
   return (
-    <div className="relative mx-auto max-w-2xl">
+    <div className="relative mx-auto max-w-2xl" onPointerDownCapture={pauseAuto} onTouchStartCapture={pauseAuto} onWheelCapture={pauseAuto} onKeyDownCapture={pauseAuto}>
       <h1 className="sr-only">Feed</h1>
       {rankingsFailed ? (
         <p role="status" className="mx-4 mt-3 text-sm text-muted-foreground" data-testid="feed-rankings-failed">
@@ -187,7 +195,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
               aria-label={`${item.kind === "quiz" ? "Question" : "Idea"} ${i + 1} of ${items.length}`}
               // "relative": the screen-reader-only message inside a card is positioned absolutely; without it the page itself grows as tall as the whole feed
               // "pb-[4.5rem]": the room of the floating previous/next buttons. A card that fills the screen ends above them, so its last button can be pressed
-              className="relative flex h-[calc(100dvh-9rem)] snap-start items-center justify-center overflow-hidden px-4 pb-[4.5rem] sm:h-[calc(100dvh-6rem)]"
+              className={cn("relative flex h-[calc(100dvh-9rem)] snap-start items-center justify-center overflow-hidden px-4 sm:h-[calc(100dvh-6rem)]", auto.words ? "pb-36" : "pb-[4.5rem]")}
               data-testid="feed-item"
             >
               {item.kind === "lesson" ? (
@@ -199,7 +207,13 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
           ))}
         </ol>
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex items-center justify-center gap-3">
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-col items-center gap-2 px-4">
+        {/* always there once the switch is offered, so a screen reader hears the words change */}
+        {auto.supported ? (
+          <p role="status" className={cn("max-w-md rounded-lg border border-border bg-background/95 px-3 py-1.5 text-center text-xs text-muted-foreground shadow-sm", auto.words ? "" : "sr-only")} data-testid="feed-auto-words">
+            {auto.words ?? ""}
+          </p>
+        ) : null}
         <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-border bg-background/95 px-2 py-1 shadow-sm backdrop-blur">
           <Button type="button" size="icon" variant="ghost" aria-label="Previous card" disabled={index <= 0} onClick={() => goTo(index - 1)}>
             <ChevronUp className="size-4" aria-hidden />
@@ -210,6 +224,11 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
           <Button type="button" size="icon" variant="ghost" aria-label="Next card" disabled={index >= items.length - 1} onClick={() => goTo(index + 1)}>
             <ChevronDown className="size-4" aria-hidden />
           </Button>
+          {auto.supported ? (
+            <Button type="button" size="sm" variant={auto.on ? "default" : "outline"} role="switch" aria-checked={auto.on} onClick={auto.toggle} data-auto-switch className="min-h-11 rounded-full">
+              Auto-advance
+            </Button>
+          ) : null}
         </div>
       </div>
     </div>

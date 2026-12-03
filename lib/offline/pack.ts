@@ -3,6 +3,8 @@ import type { Database } from "@/lib/supabase/database.types";
 import { fetchFeedLessons } from "@/lib/self-mastery/feed/build-feed";
 import { fetchQueueEntries, hydrateQueueCards } from "@/lib/self-mastery/session/build-session";
 import { listStories } from "@/lib/self-mastery/stories/store";
+import { HOSTS } from "@/lib/self-mastery/podcast/script";
+import { listNewestParts } from "@/lib/self-mastery/podcast/store";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -13,16 +15,24 @@ export interface OfflinePack {
   madeAt: string;
   ideas: { title: string; why: string | null; action: string | null; book: string }[];
   stories: { title: string; story: string; book: string }[];
+  /** The newest podcast parts, as text. Missing in a pack kept before parts were kept. */
+  podcasts?: { title: string; book: string; lines: { who: string; text: string }[] }[];
   /** Cards due when it was made, WITH their answers: without a line they can't be asked for after the try. */
   cards: { prompt: string; answer: string }[];
 }
 
 export const PACK_STORIES = 20;
+export const PACK_PODCASTS = 10;
 export const PACK_CARDS = 20;
 
-/** The person's own ideas, stories and due cards. Any failed read throws: half a pack is never handed out as a whole one. */
+/** The person's own ideas, stories, podcast parts and due cards. Any failed read throws: half a pack is never handed out as a whole one. */
 export async function buildOfflinePack(client: TypedClient, userId: string, now: Date = new Date()): Promise<OfflinePack> {
-  const [ideas, stories, entries] = await Promise.all([fetchFeedLessons(client as never, userId), listStories(client, userId), fetchQueueEntries(client as never, { limitDue: PACK_CARDS, limitNew: 0 })]);
+  const [ideas, stories, parts, entries] = await Promise.all([
+    fetchFeedLessons(client as never, userId),
+    listStories(client, userId),
+    listNewestParts(client, userId, PACK_PODCASTS),
+    fetchQueueEntries(client as never, { limitDue: PACK_CARDS, limitNew: 0 }),
+  ]);
   const due = await hydrateQueueCards(client as never, entries.filter((e) => e.reason === "due" || e.reason === "warm_up").slice(0, PACK_CARDS));
   const answers = new Map<string, string>();
   if (due.length > 0) {
@@ -35,6 +45,7 @@ export async function buildOfflinePack(client: TypedClient, userId: string, now:
     madeAt: now.toISOString(),
     ideas: ideas.map((l) => ({ title: l.title, why: l.why, action: l.action, book: l.bookTitle })),
     stories: stories.stories.slice(0, PACK_STORIES).map((s) => ({ title: s.title, story: s.story, book: s.bookTitle })),
+    podcasts: parts.map((part) => ({ title: part.title, book: part.bookTitle, lines: part.lines.map((l) => ({ who: HOSTS[l.speaker], text: l.text })) })),
     cards: due.flatMap((c) => (answers.has(c.id) ? [{ prompt: c.prompt, answer: answers.get(c.id)! }] : [])),
   };
 }

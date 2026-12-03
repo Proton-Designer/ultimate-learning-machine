@@ -106,6 +106,10 @@ describe("what the feed shows", () => {
     frame(600);
     expect(screen.getByTestId("feed-position")).toHaveTextContent("2 / 4");
   });
+  it("a browser with no voice is offered no auto-advance switch", () => {
+    render(<FeedScreen items={items} />);
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
   it("a shortened idea says so and links to the whole one", () => {
     render(<FeedScreen items={[{ kind: "lesson", id: "l9", title: "T", why: "First.", action: null, bookTitle: "B", bookId: "b9", shortened: true }, items[1]]} />);
     expect(screen.getByTestId("feed-lesson-short")).toHaveTextContent("Shortened for the feed.");
@@ -639,5 +643,103 @@ describe("one-tap choices", () => {
     fireEvent.click(within(quizCard(1)).getByRole("button", { name: "Give me choices" }));
     await waitFor(() => expect(within(quizCard(1)).getByTestId("feed-message")).toHaveTextContent(/choices could not be loaded|went wrong|try again/i));
     expect(within(quizCard(1)).getByRole("button", { name: "Show answer" })).toBeEnabled();
+  });
+});
+
+describe("auto-advance: read aloud and move on", () => {
+  type Said = { text: string; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
+  let said: Said[] = [];
+  const cancel = vi.fn();
+  beforeEach(() => {
+    said = [];
+    cancel.mockClear();
+    vi.useFakeTimers();
+    vi.stubGlobal("SpeechSynthesisUtterance", class { onend = null; onerror = null; onboundary = null; constructor(public text: string) {} });
+    vi.stubGlobal("speechSynthesis", { speak: (u: Said) => said.push(u), cancel, getVoices: () => [] });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const toggle = () => screen.getByRole("switch", { name: "Auto-advance" });
+  const position = () => screen.getByTestId("feed-position").textContent;
+  const words = () => screen.getByTestId("feed-auto-words").textContent;
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  /** The browser's voice ends the sentence it was last given. */
+  const voiceEnds = () => act(() => said.at(-1)!.onend!());
+
+  it("is off at first: nothing is read and nothing is said about it", () => {
+    render(<FeedScreen items={items} />);
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    wait(5_000);
+    expect(said).toHaveLength(0);
+    expect(words()).toBe("");
+  });
+  it("reads the idea on screen at the press, moves on when the voice ends, reads the next, and stops at a question", () => {
+    render(<FeedScreen items={items} />);
+    fireEvent.click(toggle());
+    expect(said.map((u) => u.text)).toEqual(["Space your practice."]);
+    expect(toggle()).toHaveAttribute("aria-checked", "true");
+    expect(words()).toContain("A locked phone may stop the browser voice.");
+    voiceEnds();
+    voiceEnds();
+    expect(position()).toBe("1 / 4"); // still reading this idea
+    voiceEnds();
+    expect(said.map((u) => u.text)).toEqual(["Space your practice.", "Memory fades without a revisit.", "Review tomorrow, then in three days."]);
+    expect(position()).toBe("2 / 4");
+    wait(499);
+    expect(said).toHaveLength(3);
+    wait(1);
+    expect(said.at(-1)!.text).toBe("Test yourself.");
+    voiceEnds();
+    expect(position()).toBe("3 / 4");
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    expect(words()).toBe("Auto-advance stopped at a question. It waits for you.");
+    wait(60_000);
+    expect(said).toHaveLength(4);
+    expect(revealCardAnswer).not.toHaveBeenCalled();
+    expect(gradeCard).not.toHaveBeenCalled();
+  });
+  it.each(["pointerDown", "touchStart", "wheel", "keyDown"] as const)("%s on the feed pauses it; a voice that ends late moves nothing", (kind) => {
+    render(<FeedScreen items={items} />);
+    fireEvent.click(toggle());
+    cancel.mockClear();
+    fireEvent[kind](screen.getByTestId("feed-scroller"), kind === "keyDown" ? { key: "a" } : {});
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    expect(words()).toBe("Auto-advance paused.");
+    expect(cancel).toHaveBeenCalled();
+    voiceEnds();
+    wait(5_000);
+    expect(said).toHaveLength(1);
+    expect(position()).toBe("1 / 4");
+  });
+  it("the switch's own press is not taken as a pause, and a second press pauses", () => {
+    render(<FeedScreen items={items} />);
+    fireEvent.pointerDown(toggle());
+    fireEvent.click(toggle());
+    fireEvent.pointerDown(toggle());
+    fireEvent.keyDown(toggle(), { key: "Enter" });
+    expect(toggle()).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    expect(words()).toBe("Auto-advance paused.");
+  });
+  it("pressed on a question it stays off and says why; after the last idea it says so; a voice that fails is said", () => {
+    const { unmount } = render(<FeedScreen items={[items[2]!]} />);
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    expect(words()).toBe("Auto-advance stopped at a question. It waits for you.");
+    unmount();
+    const second = render(<FeedScreen items={[items[1]!]} />);
+    fireEvent.click(toggle());
+    voiceEnds();
+    expect(words()).toBe("That was the last card.");
+    second.unmount();
+    render(<FeedScreen items={[items[1]!]} />);
+    fireEvent.click(toggle());
+    act(() => said.at(-1)!.onerror!({ error: "synthesis-failed" }));
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    expect(words()).toBe("The browser's voice stopped, so auto-advance is off.");
   });
 });

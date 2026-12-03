@@ -40,20 +40,45 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 // The page shown without internet. Plain HTML with its own script: it reads what the app kept in this browser and writes it as TEXT only.
 const OFFLINE_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ULM without internet</title>
 <style>:root{color-scheme:light dark}body{font:17px/1.6 system-ui,sans-serif;max-width:40rem;margin:0 auto;padding:1rem;overflow-wrap:anywhere}button,summary{min-height:44px;font:inherit;cursor:pointer}button{padding:0 1rem;margin:.25rem .5rem .25rem 0}section{border-top:1px solid #8888;padding:.75rem 0}h1{font-size:1.4rem}h2{font-size:1.15rem}h3{font-size:1rem;margin:.5rem 0}small{opacity:.8}</style></head>
-<body><h1>ULM without internet</h1><p id="note">Loading what is kept in this browser…</p><p><button id="retry">Try the internet again</button></p><main id="main"></main>
+<body><h1>ULM without internet</h1><p id="note">Loading what is kept in this browser…</p><p><button id="retry">Try the internet again</button></p><div id="hands"></div><main id="main"></main>
 <script>
-var main=document.getElementById("main"),note=document.getElementById("note");
+var main=document.getElementById("main"),hands=document.getElementById("hands"),note=document.getElementById("note");
 document.getElementById("retry").onclick=function(){location.reload()};
 function el(tag,text,parent){var e=document.createElement(tag);if(text)e.textContent=text;(parent||main).appendChild(e);return e}
-function say(text,button){if(!("speechSynthesis" in window)){button.remove();return}button.onclick=function(){if(speechSynthesis.speaking){speechSynthesis.cancel();return}(text.match(/[^.!?]+[.!?]*/g)||[text]).forEach(function(s){speechSynthesis.speak(new SpeechSynthesisUtterance(s))})}}
+var canSpeak="speechSynthesis" in window&&"SpeechSynthesisUtterance" in window;
+function pieces(text){return text.match(/[^.!?]+[.!?]*/g)||[text]}
+// one listen button inside a card
+function listen(text,button){if(!canSpeak){button.remove();return}button.onclick=function(){if(speechSynthesis.speaking){speechSynthesis.cancel();return}pieces(text).forEach(function(s){speechSynthesis.speak(new SpeechSynthesisUtterance(s))})}}
+// auto-advance: stories, podcast parts and ideas, one after another
+var queue=[],at=0,playing=false,turn=0,startButton=null,said=null,audio=null;
+function silence(){var rate=8000,n=10*rate,buffer=new ArrayBuffer(44+n),v=new DataView(buffer);function text(p,s){for(var i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))}
+text(0,"RIFF");v.setUint32(4,36+n,true);text(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate,true);v.setUint16(32,1,true);v.setUint16(34,8,true);text(36,"data");v.setUint32(40,n,true);new Uint8Array(buffer,44).fill(128);return new Blob([buffer],{type:"audio/wav"})}
+// lock-screen and headphone buttons: a voice alone gives a phone nothing to control, so a silent sound plays with it (as in the app, use-lock-screen.ts)
+function lock(on){if(!("mediaSession" in navigator))return;var m=navigator.mediaSession;
+if(on){if(!audio){audio=new Audio(URL.createObjectURL(silence()));audio.loop=true}var r=audio.play();if(r&&r.catch)r.catch(function(){});if("MediaMetadata" in window)m.metadata=new MediaMetadata({title:queue[at].title,artist:"ULM",album:queue[at].album})}else if(audio){audio.pause()}
+if(audio)m.playbackState=on?"playing":"paused";
+[["play",function(){play(at)}],["pause",function(){stop("Paused.")}],["nexttrack",function(){move(1)}],["previoustrack",function(){move(-1)}]].forEach(function(a){try{m.setActionHandler(a[0],a[1])}catch(e){}})}
+function paint(words){if(!startButton)return;startButton.textContent=playing?"Pause":"Start auto-advance";said.textContent=(queue.length?(at+1)+" of "+queue.length+": "+queue[at].title+". ":"")+(words||"")}
+function show(i){queue.forEach(function(q,k){if(k!==i)q.box.open=false});var box=queue[i].box;box.open=true;var still=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;if(box.scrollIntoView)box.scrollIntoView({block:"start",behavior:still?"auto":"smooth"})}
+function stop(words){turn++;if(canSpeak)speechSynthesis.cancel();playing=false;lock(false);paint(words)}
+function play(i){var mine=++turn;speechSynthesis.cancel();at=i;playing=true;show(i);lock(true);paint("Reading.");
+var parts=pieces(queue[i].text),left=parts.length;parts.forEach(function(s){var u=new SpeechSynthesisUtterance(s);u.onend=function(){if(mine!==turn)return;if(--left===0){if(at+1<queue.length)play(at+1);else{at=0;stop("Reached the end.")}}};u.onerror=function(){if(mine!==turn)return;stop("This browser couldn't read it aloud.")};speechSynthesis.speak(u)})}
+function move(by){var to=at+by;if(to<0||to>=queue.length)return;if(playing)play(to);else{at=to;show(to);paint("")}}
+function controls(){if(!canSpeak||!queue.length)return;var c=el("section","",hands);el("h2","Hands-free",c);el("p","Reads the stories, then the podcast parts, then the ideas with this browser's voice, one after another. A touch or key outside these buttons pauses it. A locked phone may stop the browser voice.",c);
+el("button","Previous",c).onclick=function(){move(-1)};startButton=el("button","",c);startButton.onclick=function(){if(playing)stop("Paused.");else play(at)};el("button","Next",c).onclick=function(){move(1)};said=el("p","",c);said.setAttribute("role","status");paint("")
+;["pointerdown","touchstart","keydown","wheel"].forEach(function(kind){document.addEventListener(kind,function(e){if(playing&&!c.contains(e.target))stop("Paused.")},true)})}
+function entry(section,title,album,text){var d=el("details","",section);el("summary",title,d);el("small",album,d);listen(text,el("button","Read aloud or stop",d));queue.push({box:d,title:title,album:album,text:text});return d}
 caches.match("/offline-pack.json",{cacheName:"ulm-offline"}).then(function(r){return r.json()}).then(function(p){
 note.textContent="Kept on "+new Date(p.madeAt).toLocaleString()+". Practice here isn't saved and doesn't change your reviews.";
 var c=el("section");el("h2","Cards ("+p.cards.length+")",c);if(!p.cards.length)el("p","No cards were due when this was kept.",c);
 p.cards.forEach(function(k){var d=el("details","",c);el("summary",k.prompt,d);el("p",k.answer,d)});
 var t=el("section");el("h2","Stories ("+p.stories.length+")",t);if(!p.stories.length)el("p","No stories were kept.",t);
-p.stories.forEach(function(s){var d=el("details","",t);el("summary",s.title,d);el("small",s.book,d);say(s.title+". "+s.story,el("button","Read aloud or stop",d));s.story.split(/\\n+/).forEach(function(x){el("p",x,d)})});
+p.stories.forEach(function(s){var d=entry(t,s.title,s.book,s.title+". "+s.story);s.story.split(/\\n+/).forEach(function(x){el("p",x,d)})});
+var q=p.podcasts||[],o=el("section");el("h2","Podcast parts ("+q.length+")",o);if(!q.length)el("p","No podcast parts were kept.",o);
+q.forEach(function(s){var d=entry(o,s.title,s.book,s.title+". "+s.lines.map(function(l){return l.text}).join(" "));el("small"," Two invented hosts, written by your AI.",d);s.lines.forEach(function(l){el("p",l.who+": "+l.text,d)})});
 var i=el("section");el("h2","Ideas ("+p.ideas.length+")",i);if(!p.ideas.length)el("p","No ideas were kept.",i);
-p.ideas.forEach(function(x){var d=el("details","",i);el("summary",x.title,d);el("small",x.book,d);if(x.why){el("h3","Why it works",d);el("p",x.why,d)}if(x.action){el("h3","Try this",d);el("p",x.action,d)}})
+p.ideas.forEach(function(x){var d=entry(i,x.title,x.book,[x.title,x.why,x.action].filter(Boolean).join(". "));if(x.why){el("h3","Why it works",d);el("p",x.why,d)}if(x.action){el("h3","Try this",d);el("p",x.action,d)}});
+controls()
 }).catch(function(){note.textContent="What was kept can't be read. Download it again in Settings when you have internet."});
 </script></body></html>`;
 
@@ -69,7 +94,7 @@ self.addEventListener("fetch", (event) => {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
-          "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+          "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; frame-ancestors 'none'; base-uri 'none'",
         },
       });
     }),
