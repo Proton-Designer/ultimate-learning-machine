@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { askTwoAuthors, FEATURE, questionFor, readAnswer, SYSTEM_PROMPT, TIMEOUT_MS } from "../ask";
 import { FIELD_CHARS } from "../rules";
+import { NOT_SENT } from "@/lib/ai/not-sent";
 
 const gatewayChat = vi.fn();
 const loadBookIdeas = vi.fn();
@@ -74,8 +75,10 @@ describe("asking both", () => {
     expect(await ask()).toEqual({ status: "blocked", blocker: "no_key" });
     gatewayChat.mockResolvedValue({ ok: false, monthlyCapBlocked: true, message: "You've reached your AI budget." });
     expect(await ask()).toEqual({ status: "limit", message: "You've reached your AI budget." });
-    gatewayChat.mockResolvedValue({ ok: false, message: "401 sk-secret" });
+    gatewayChat.mockResolvedValue({ ok: false, message: "401 sk-secret", attempts: 1 });
     expect(await ask()).toEqual({ status: "failed", message: "Your AI provider didn't answer. Your problem is still here." });
+    gatewayChat.mockResolvedValue({ ok: false, message: "Couldn't read your AI preference: db words" });
+    expect(await ask()).toEqual({ status: "failed", message: `${NOT_SENT} Your problem is still here.` });
   });
 
   it.each([

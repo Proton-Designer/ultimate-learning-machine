@@ -6,6 +6,7 @@ vi.mock("@/lib/ai/gateway", () => ({ gatewayChat: (...a: unknown[]) => gatewayCh
 
 import { FEATURE, SYSTEM_PROMPT, TIMEOUT_MS, makePart, questionFor } from "../make";
 import { loadPodcast, removePart, savePart } from "../store";
+import { NOT_SENT } from "@/lib/ai/not-sent";
 
 type Reply = { data?: unknown; error: unknown };
 type Call = [string, string, unknown[]];
@@ -158,7 +159,8 @@ describe("one press, one request", () => {
   it.each<[string, unknown, unknown]>([
     ["the monthly limit, in its own words", { ok: false, monthlyCapBlocked: true, message: "Budget used." }, { status: "limit", message: "Budget used." }],
     ["no key", { ok: false, noKey: true }, { status: "blocked", blocker: "no_key" }],
-    ["no answer", { ok: false }, { status: "failed", message: "Your AI provider didn't answer. Nothing was changed." }],
+    ["no answer", { ok: false, attempts: 1 }, { status: "failed", message: "Your AI provider didn't answer. Nothing was changed." }],
+    ["nothing sent", { ok: false, message: "Couldn't read your AI preference: db words" }, { status: "failed", message: `${NOT_SENT} Nothing was changed.` }],
     ["an unusable answer", { ok: true, content: "no" }, { status: "failed", message: "Your AI's answer couldn't be used as a conversation. Nothing was changed." }],
   ])("%s: nothing is saved", async (_name, reply, result) => {
     gatewayChat.mockResolvedValue(reply);

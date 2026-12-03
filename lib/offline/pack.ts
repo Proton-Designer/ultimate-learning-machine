@@ -1,0 +1,40 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
+import { fetchFeedLessons } from "@/lib/self-mastery/feed/build-feed";
+import { fetchQueueEntries, hydrateQueueCards } from "@/lib/self-mastery/session/build-session";
+import { listStories } from "@/lib/self-mastery/stories/store";
+
+type TypedClient = SupabaseClient<Database>;
+
+/** What "Use without internet" keeps in the browser (card F23). public/sw.js shows it; the two must agree on these names. */
+export interface OfflinePack {
+  /** Whose it is: another person's sign-in removes it. */
+  owner: string;
+  madeAt: string;
+  ideas: { title: string; why: string | null; action: string | null; book: string }[];
+  stories: { title: string; story: string; book: string }[];
+  /** Cards due when it was made, WITH their answers: without a line they can't be asked for after the try. */
+  cards: { prompt: string; answer: string }[];
+}
+
+export const PACK_STORIES = 20;
+export const PACK_CARDS = 20;
+
+/** The person's own ideas, stories and due cards. Any failed read throws: half a pack is never handed out as a whole one. */
+export async function buildOfflinePack(client: TypedClient, userId: string, now: Date = new Date()): Promise<OfflinePack> {
+  const [ideas, stories, entries] = await Promise.all([fetchFeedLessons(client as never, userId), listStories(client, userId), fetchQueueEntries(client as never, { limitDue: PACK_CARDS, limitNew: 0 })]);
+  const due = await hydrateQueueCards(client as never, entries.filter((e) => e.reason === "due" || e.reason === "warm_up").slice(0, PACK_CARDS));
+  const answers = new Map<string, string>();
+  if (due.length > 0) {
+    const { data, error } = await client.from("cards").select("id, answer").eq("user_id", userId).in("id", due.map((c) => c.id));
+    if (error) throw error;
+    for (const c of data ?? []) answers.set(c.id, c.answer);
+  }
+  return {
+    owner: userId,
+    madeAt: now.toISOString(),
+    ideas: ideas.map((l) => ({ title: l.title, why: l.why, action: l.action, book: l.bookTitle })),
+    stories: stories.stories.slice(0, PACK_STORIES).map((s) => ({ title: s.title, story: s.story, book: s.bookTitle })),
+    cards: due.flatMap((c) => (answers.has(c.id) ? [{ prompt: c.prompt, answer: answers.get(c.id)! }] : [])),
+  };
+}

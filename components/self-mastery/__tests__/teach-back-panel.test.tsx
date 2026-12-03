@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GRADE_NOTE, NO_GRADE, TeachBackPanel } from "../teach-back-panel";
 import { FakeRecognizer, heard } from "@/components/shared/__tests__/fake-recognizer";
+import { NOT_SENT } from "@/lib/ai/not-sent";
 import type { TeachableLesson, SubmitTeachBackResult } from "@/app/(app)/personal/teach-back-actions";
 
 const getTeachableLessonsMock = vi.fn(async (..._args: unknown[]): Promise<TeachableLesson[]> => []);
@@ -77,6 +78,21 @@ describe("TeachBackPanel", () => {
     await waitFor(() => expect(submitTeachBackMock).toHaveBeenCalledWith("l1", "My own explanation."));
     expect(await screen.findByText("You missed the retrieval-effort mechanism.")).toBeInTheDocument();
     expect(screen.getByText("What if you review too early?")).toBeInTheDocument();
+  });
+
+  it("nothing sent is said as that, with no word of a missing key, and the explanation stays", async () => {
+    getTeachableLessonsMock.mockResolvedValue([{ id: "l1", title: "Spaced repetition", coreClaim: null }]);
+    submitTeachBackMock.mockResolvedValue({ outcome: "not_sent" });
+    const user = userEvent.setup();
+    render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+    await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+    await user.click(await screen.findByRole("button", { name: "Spaced repetition" }));
+    await user.type(screen.getByLabelText("Your explanation"), "My own explanation.");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(await screen.findByText(`${NOT_SENT} Your explanation is still here: try again.`)).toBeInTheDocument();
+    expect(screen.queryByText(/add an ai key/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Your explanation")).toHaveValue("My own explanation.");
   });
 
   it("a non-evaluated outcome (e.g. no_key) shows its own message, not the results block", async () => {

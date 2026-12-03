@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/supabase/auth";
 import { MARKS, MAX_WRITTEN_CHARS, type Mark } from "@/lib/self-mastery/recall/rules";
-import { asWritten, saveRecall, setMark, type SaveOutcome } from "@/lib/self-mastery/recall/store";
+import { asWritten, saveRecall, setMark, setMarkIfUnmarked, type SaveOutcome } from "@/lib/self-mastery/recall/store";
 import { suggestMarks, type SuggestResult } from "@/lib/self-mastery/recall/suggest";
 
 /** Free recall of a book. WHO comes from the session first; no person id is taken. */
@@ -47,6 +47,23 @@ export async function markIdea(recallId: string, lessonId: string, mark: Mark | 
   }
   revalidatePath("/library/[bookId]/recall", "page");
   return { ok: true };
+}
+
+/** "Accept": the suggested mark, unless the idea got a mark meanwhile; `mark` is what the idea has now. */
+export async function acceptSuggestion(recallId: string, lessonId: string, mark: Mark): Promise<{ ok: true; mark: Mark } | { ok: false }> {
+  const { supabase, userId } = await requireUser();
+  const recall = Id.safeParse(recallId);
+  const lesson = Id.safeParse(lessonId);
+  const group = z.enum(MARKS).safeParse(mark);
+  if (!recall.success || !lesson.success || !group.success) return { ok: false };
+  let now: Mark;
+  try {
+    now = await setMarkIfUnmarked(supabase, userId, recall.data, lesson.data, group.data);
+  } catch {
+    return { ok: false };
+  }
+  revalidatePath("/library/[bookId]/recall", "page");
+  return { ok: true, mark: now };
 }
 
 export async function suggestRecallMarks(bookId: string, recallId: string): Promise<SuggestResult> {

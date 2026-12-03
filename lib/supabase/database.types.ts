@@ -111,6 +111,26 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"book_rankings": {
+                  Row: {
+                    "book_id": string,"claim": string | null,"claimed_at": string | null,"ideas": number,"lowered": number,"ranked_at": string | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "book_id": string,"claim"?: string | null,"claimed_at"?: string | null,"ideas"?: number,"lowered"?: number,"ranked_at"?: string | null,"user_id": string
+                  }
+                  Update: {
+                    "book_id"?: string,"claim"?: string | null,"claimed_at"?: string | null,"ideas"?: number,"lowered"?: number,"ranked_at"?: string | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "book_rankings_book_fkey"
+      columns: ["user_id","book_id"]
+isOneToOne: false
+      referencedRelation: "books"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"book_recall_ideas": {
                   Row: {
                     "lesson_id": string,"mark": string | null,"recall_id": string,"user_id": string
@@ -375,6 +395,32 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "lessons"
       referencedColumns: ["user_id","id"]
+    }
+                  ]
+                },"lesson_importance": {
+                  Row: {
+                    "book_id": string,"lesson_id": string,"reason": string,"tier": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "book_id": string,"lesson_id": string,"reason": string,"tier": string,"user_id": string
+                  }
+                  Update: {
+                    "book_id"?: string,"lesson_id"?: string,"reason"?: string,"tier"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lesson_importance_lesson_fkey"
+      columns: ["user_id","lesson_id"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    },                    {
+      foreignKeyName: "lesson_importance_ranking_fkey"
+      columns: ["user_id","book_id"]
+isOneToOne: false
+      referencedRelation: "book_rankings"
+      referencedColumns: ["user_id","book_id"]
     }
                   ]
                 },"lesson_promotions": {
@@ -971,6 +1017,12 @@ isOneToOne: false
 { Args: { "p_book_id": string }; Returns: { "learned": boolean,"lesson_id": string }[] },
 "book_test_overview":
 { Args: { "p_book_id": string }; Returns: Json },
+"claim_ranking":
+{ Args: { "p_book_id": string,"p_claim": string }; Returns: string },
+"release_ranking":
+{ Args: { "p_book_id": string,"p_claim": string }; Returns: undefined },
+"save_ranking":
+{ Args: { "p_book_id": string,"p_claim": string,"p_lowered": number,"p_rows": Json }; Returns: string },
 "save_recall":
 { Args: { "p_book_id": string,"p_id": string,"p_written": string }; Returns: string },
             "start_book_test":

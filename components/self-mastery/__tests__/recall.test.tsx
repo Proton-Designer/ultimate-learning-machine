@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AI_NO_ANSWER, AI_WORDS, BLOCKER_WORDS, MARK_FAILED, RecallCompare } from "../recall-compare";
+import { AI_NO_ANSWER, AI_WORDS, BLOCKER_WORDS, keptOwnWords, MARK_FAILED, RecallCompare } from "../recall-compare";
 import { FAILED_WORDS, NOT_REVIEW_WORDS, RecallFailed, RecallView } from "../recall-view";
 import { draftKey, HIDDEN_WORDS, KEPT_WORDS, NOT_KEPT_WORDS, OUTCOME_WORDS, RecallWriter, UNKNOWN_WORDS } from "../recall-writer";
 import { SAVE_MESSAGES, SAVE_TIMEOUT_MS, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
@@ -9,11 +9,13 @@ import { PAST_SHOWN, type Idea, type RecallBook } from "@/lib/self-mastery/recal
 
 const finishRecall = vi.fn();
 const markIdea = vi.fn();
+const acceptSuggestion = vi.fn();
 const suggestRecallMarks = vi.fn();
 const push = vi.fn();
 vi.mock("@/app/(app)/library/[bookId]/recall/actions", () => ({
   finishRecall: (...a: unknown[]) => finishRecall(...a),
   markIdea: (...a: unknown[]) => markIdea(...a),
+  acceptSuggestion: (...a: unknown[]) => acceptSuggestion(...a),
   suggestRecallMarks: (...a: unknown[]) => suggestRecallMarks(...a),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -39,6 +41,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, "onLine", { configurable: true, get: () => online });
   finishRecall.mockResolvedValue({ status: "saved" });
   markIdea.mockResolvedValue({ ok: true });
+  acceptSuggestion.mockImplementation(async (_r: string, _l: string, mark: Mark) => ({ ok: true, mark }));
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -109,6 +112,17 @@ describe("the writing box", () => {
     expect(box().value).toBe("all of it");
     expect(push).not.toHaveBeenCalled();
     await click("Done: show the ideas");
+    expect(finishRecall.mock.calls[1]![1]).toBe(finishRecall.mock.calls[0]![1]);
+  });
+
+  it("an answer that is lost (the call throws), then Done again: the same id, so it is saved once", async () => {
+    finishRecall.mockRejectedValueOnce(new Error("Failed to fetch"));
+    writer();
+    type("all of it");
+    await click("Done: show the ideas");
+    expect(screen.getByRole("alert")).toHaveTextContent(UNKNOWN_WORDS);
+    await click("Done: show the ideas");
+    expect(finishRecall).toHaveBeenCalledTimes(2);
     expect(finishRecall.mock.calls[1]![1]).toBe(finishRecall.mock.calls[0]![1]);
   });
 
@@ -288,14 +302,18 @@ describe("AI suggests", () => {
     expect(suggestRecallMarks).toHaveBeenCalledTimes(1);
     expect(suggestRecallMarks).toHaveBeenCalledWith("b", "r");
     expect(markIdea).not.toHaveBeenCalled();
+    expect(acceptSuggestion).not.toHaveBeenCalled();
     expect(titles("Not marked yet")).toEqual(["Idea 1", "Idea 2", "Idea 3"]);
     expect(screen.getAllByTestId("recall-suggestion").map((s) => s.textContent)).toEqual(["AI suggests: RememberedAccept", "AI suggests: MissedAccept"]);
     expect(screen.getByTestId("recall-ai")).toHaveTextContent("Your AI suggested a group for 2 of 3 ideas. Nothing is marked until you accept.");
     await click("Accept Missed for Idea 2");
-    expect(markIdea).toHaveBeenCalledTimes(1);
-    expect(markIdea).toHaveBeenCalledWith("r", "2", "missed");
+    // accepting goes through the write that spares a mark saved meanwhile, never the plain one
+    expect(acceptSuggestion).toHaveBeenCalledTimes(1);
+    expect(acceptSuggestion).toHaveBeenCalledWith("r", "2", "missed");
+    expect(markIdea).not.toHaveBeenCalled();
     expect(titles("Missed")).toEqual(["Idea 2"]);
     expect(screen.getAllByTestId("recall-suggestion")).toHaveLength(1);
+    expect(screen.getByTestId("recall-kept-own")).toBeEmptyDOMElement();
   });
 
   it("accept all takes only the ideas not marked yet: the person's own marks stay", async () => {
@@ -303,7 +321,8 @@ describe("AI suggests", () => {
     compare([idea("1"), idea("2", "remembered"), idea("3")], true);
     await ask();
     await click("Accept 2 for ideas not marked yet");
-    expect(markIdea.mock.calls).toEqual([["r", "1", "remembered"], ["r", "3", "partly"]]);
+    expect(acceptSuggestion.mock.calls).toEqual([["r", "1", "remembered"], ["r", "3", "partly"]]);
+    expect(markIdea).not.toHaveBeenCalled();
     expect(titles("Remembered")).toEqual(["Idea 1", "Idea 2"]);
     expect(screen.queryByRole("button", { name: /ideas not marked yet/ })).toBeNull();
     // the one that differs from the person's mark is still only offered
@@ -312,27 +331,52 @@ describe("AI suggests", () => {
 
   it("while accepting all, no mark can be pressed, so the loop never writes over a choice", async () => {
     let answer: (v: unknown) => void = () => {};
-    markIdea.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    acceptSuggestion.mockReturnValueOnce(new Promise((r) => (answer = r)));
     suggested({ "1": "remembered", "2": "missed" });
     compare([idea("1"), idea("2")], true);
     await ask();
     await click("Accept 2 for ideas not marked yet");
     for (const b of within(screen.getByRole("group", { name: "Your mark for Idea 2" })).getAllByRole("button")) expect(b).toBeDisabled();
     expect(screen.getByRole("button", { name: "Accept Missed for Idea 2" })).toBeDisabled();
-    await act(async () => answer({ ok: true }));
-    expect(markIdea).toHaveBeenCalledTimes(2);
+    await act(async () => answer({ ok: true, mark: "remembered" }));
+    expect(acceptSuggestion).toHaveBeenCalledTimes(2);
     expect(within(screen.getByRole("group", { name: "Your mark for Idea 2" })).getByRole("button", { name: "Partly" })).toBeEnabled();
   });
 
   it("accept all stops at the first save that fails, and the rest stay offered", async () => {
-    markIdea.mockResolvedValueOnce({ ok: false });
+    acceptSuggestion.mockResolvedValueOnce({ ok: false });
     suggested({ "1": "remembered", "2": "missed" });
     compare([idea("1"), idea("2")], true);
     await ask();
     await click("Accept 2 for ideas not marked yet");
-    expect(markIdea).toHaveBeenCalledTimes(1);
+    expect(acceptSuggestion).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Accept 2 for ideas not marked yet" })).toBeEnabled();
     expect(screen.getByRole("alert")).toHaveTextContent(MARK_FAILED);
+  });
+
+  it("a mark saved elsewhere meanwhile stays: it is shown, said and counted, and the rest are still accepted", async () => {
+    acceptSuggestion.mockResolvedValueOnce({ ok: true, mark: "missed" });
+    suggested({ "1": "remembered", "2": "partly", "3": "remembered" });
+    compare([idea("1"), idea("2"), idea("3")], true);
+    await ask();
+    await click("Accept 3 for ideas not marked yet");
+    expect(acceptSuggestion).toHaveBeenCalledTimes(3);
+    expect(titles("Missed")).toEqual(["Idea 1"]);
+    expect(titles("Remembered")).toEqual(["Idea 3"]);
+    expect(screen.getByTestId("recall-kept-own")).toHaveTextContent(keptOwnWords(1));
+    expect(keptOwnWords(1)).toBe("1 idea had been given another mark since this page was opened. That mark was kept.");
+    expect(keptOwnWords(2)).toBe("2 ideas had been given other marks since this page was opened. Those marks were kept.");
+  });
+
+  it("one Accept of an idea marked meanwhile: the other mark is shown, said, and has the keyboard", async () => {
+    acceptSuggestion.mockResolvedValueOnce({ ok: true, mark: "partly" });
+    suggested({ "1": "remembered" });
+    compare([idea("1")], true);
+    await ask();
+    await click("Accept Remembered for Idea 1");
+    expect(titles("Partly")).toEqual(["Idea 1"]);
+    expect(screen.getByTestId("recall-kept-own")).toHaveTextContent(keptOwnWords(1));
+    expect(document.activeElement?.id).toBe("mark-1-partly");
   });
 
   it.each([

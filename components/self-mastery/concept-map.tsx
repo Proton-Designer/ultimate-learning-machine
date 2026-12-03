@@ -113,6 +113,11 @@ export function ConceptMapView({ map, skill = null, filter = null }: { map: Conc
         </Link>
       ) : null}
       {map.bookCount > 1 && map.matchingAvailable ? <ConceptMatching /> : null}
+      {map.rankingsFailed ? (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="concept-rankings-failed">
+          Your AI rankings couldn&apos;t be loaded just now: ideas are placed by the lesson lists.
+        </p>
+      ) : null}
       {map.truncated ? (
         <p role="status" className="text-sm text-muted-foreground">
           Your library is very large: this map shows the first {map.lessonCount} lessons.

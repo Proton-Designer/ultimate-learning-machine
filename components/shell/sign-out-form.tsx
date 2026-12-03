@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { signOut } from "@/app/(app)/actions";
 import { removePushSubscription } from "@/app/(app)/settings/notification-actions";
 import { forgetDeviceOnSignOut } from "@/lib/pwa/push-subscribe";
+import { removePack } from "@/lib/offline/browser";
 import { isRedirectError, runSave } from "@/lib/client/run-save";
 import { createClient } from "@/lib/supabase/client";
 
@@ -24,6 +25,7 @@ export function SignOutForm({ email }: { email: string | null }) {
   }, []);
 
   async function action() {
+    await removePack();
     await forgetDeviceOnSignOut(removePushSubscription);
     const outcome = await runSave(() => signOut(), { timeoutMs: 10_000, passThrough: isRedirectError });
     if (outcome.ok || !mounted.current) return;

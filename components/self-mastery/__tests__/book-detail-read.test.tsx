@@ -8,8 +8,11 @@ vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing:
 const promotionsRead = vi.fn(async (_ids: string[]): Promise<Record<string, unknown>> => ({}));
 const triesRead = vi.fn(async (_ids: string[]): Promise<Record<string, unknown>> => ({}));
 vi.mock("@/lib/promotions/read", () => ({ getActivePromotionsForLessons: (ids: string[]) => promotionsRead(ids), getTriesForLessons: (ids: string[]) => triesRead(ids) }));
-vi.mock("../lesson-card", () => ({ LessonCard: ({ lesson, readerHref, promotion, tries }: { lesson: { id: string }; readerHref: string | null; promotion: unknown; tries: unknown }) => <div data-testid={`lesson-${lesson.id}`} data-reader-href={readerHref ?? ""} data-promotion={JSON.stringify(promotion)} data-tries={JSON.stringify(tries)} /> }));
+vi.mock("../lesson-card", () => ({ LessonCard: ({ lesson, readerHref, promotion, tries, ranking }: { lesson: { id: string }; readerHref: string | null; promotion: unknown; tries: unknown; ranking: unknown }) => <div data-ranking={JSON.stringify(ranking)} data-testid={`lesson-${lesson.id}`} data-reader-href={readerHref ?? ""} data-promotion={JSON.stringify(promotion)} data-tries={JSON.stringify(tries)} /> }));
 vi.mock("../retry-book-button", () => ({ RetryBookButton: () => null }));
+const rankingRead = vi.fn();
+vi.mock("@/lib/self-mastery/ranking/for-book", () => ({ loadRankingForBook: (...a: unknown[]) => rankingRead(...a) }));
+vi.mock("../ranking-panel", () => ({ RankingPanel: ({ view, listOrder }: { view: { status: string }; listOrder: boolean }) => <div data-testid="ranking" data-status={view.status} data-list={String(listOrder)} /> }));
 const { BookDetailView } = await import("../book-detail-view");
 
 const base = {
@@ -22,6 +25,39 @@ describe("BookDetailView reading", () => {
     detail = { ...base };
     promotionsRead.mockReset().mockResolvedValue({});
     triesRead.mockReset().mockResolvedValue({});
+    rankingRead.mockReset().mockResolvedValue({ view: { status: "ok" }, byLesson: null });
+  });
+
+  const shownOrder = () => screen.getAllByTestId(/^lesson-l/).map((e) => e.getAttribute("data-testid"));
+  const three = () => (detail = { ...base, lessons: ["l1", "l2", "l3"].map((id) => ({ id, cards: [] })) });
+  const ranked = () => rankingRead.mockResolvedValue({ view: { status: "ok" }, byLesson: new Map([["l1", { tier: "nice", reason: "n" }], ["l3", { tier: "core", reason: "c" }]]) });
+
+  it("a ranked book shows core ideas first and each its group; the one added since says so", async () => {
+    three();
+    ranked();
+    render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
+    expect(shownOrder()).toEqual(["lesson-l3", "lesson-l1", "lesson-l2"]);
+    expect(screen.getByTestId("lesson-l3")).toHaveAttribute("data-ranking", '{"tier":"core","reason":"c"}');
+    expect(screen.getByTestId("lesson-l2")).toHaveAttribute("data-ranking", '"unranked"');
+    expect(rankingRead).toHaveBeenCalledWith("b1", ["l1", "l2", "l3"]);
+  });
+
+  it("the list order can be chosen: the groups stay shown", async () => {
+    three();
+    ranked();
+    render(await BookDetailView({ bookId: "b1", libraryHref: "/library", listOrder: true }));
+    expect(shownOrder()).toEqual(["lesson-l1", "lesson-l2", "lesson-l3"]);
+    expect(screen.getByTestId("lesson-l1")).toHaveAttribute("data-ranking", '{"tier":"nice","reason":"n"}');
+    expect(screen.getByTestId("ranking")).toHaveAttribute("data-list", "true");
+  });
+
+  it.each(["ok", "failed", "not_set_up"])("without a saved ranking (%s) the list order stays and no lesson claims anything", async (status) => {
+    three();
+    rankingRead.mockResolvedValue({ view: { status }, byLesson: null });
+    render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
+    expect(shownOrder()).toEqual(["lesson-l1", "lesson-l2", "lesson-l3"]);
+    expect(screen.getByTestId("lesson-l1")).toHaveAttribute("data-ranking", "null");
+    expect(screen.getByTestId("ranking")).toHaveAttribute("data-status", status);
   });
 
   it("each lesson gets what is being tried and what happened before", async () => {

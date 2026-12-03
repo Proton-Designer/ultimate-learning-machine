@@ -10,10 +10,11 @@ IMAGE="${ULM_PG_IMAGE:-supabase/postgres:17.6.1.066}"
 MIG=$(ls supabase/migrations/*.sql | head -1)
 KC=supabase/migrations/20261202000100_key_check_limit.sql   # the second migration (key check limit); applied after the schema file in every run that runs the tests
 DT=supabase/migrations/20261202000200_due_card_timer.sql    # the third migration (the "cards are due" timer); applied after the second in every run that runs the tests
+RK=supabase/migrations/20261203000700_book_rankings.sql     # importance ranking; mistakes named rk_* are planted in it (it is in LATER, where the planted copy takes its place)
 # Later files the tests need, applied unchanged after the third (the new tables of the concept map, of "About you", of stories, of the final test and of podcast mode). NOT every later file: 20261202000500 replaces functions
 # of the first two files, which would put the unchanged copy back over a mistake planted there (its own test holds those copies equal to the originals).
 # If the tests come to need another file, the clean run below fails until it is listed here.
-LATER="supabase/migrations/20261203000100_concept_matches.sql supabase/migrations/20261203000200_own_context.sql supabase/migrations/20261203000300_lesson_stories.sql supabase/migrations/20261203000400_book_tests.sql supabase/migrations/20261203000500_podcast_episodes.sql supabase/migrations/20261203000600_book_recalls.sql supabase/migrations/20261203000800_lesson_angles.sql"
+LATER="supabase/migrations/20261203000100_concept_matches.sql supabase/migrations/20261203000200_own_context.sql supabase/migrations/20261203000300_lesson_stories.sql supabase/migrations/20261203000400_book_tests.sql supabase/migrations/20261203000500_podcast_episodes.sql supabase/migrations/20261203000600_book_recalls.sql supabase/migrations/20261203000700_book_rankings.sql supabase/migrations/20261203000800_lesson_angles.sql"
 WORK=$(mktemp -d)
 RUNID=$$
 trap 'rm -rf "$WORK"; for c in $(docker ps -aq --filter "name=ulm-mut-$RUNID-"); do docker rm -f "$c" >/dev/null 2>&1; done' EXIT
@@ -23,8 +24,9 @@ run_one() {
   case "$m" in pre_*) mode=B;; rb_*) mode=C;; pub_*) mode=D;; rule_*) mode=E;; esac
   # kc_* mistakes are planted in the SECOND migration (the schema file is then applied unchanged, first); all others in the schema file (the second migration then follows unchanged)
   # dt_* mistakes are planted in the THIRD migration (the first two are then applied unchanged)
-  local first second third="$DT"
+  local first second third="$DT" laters="$LATER"
   case "$m" in
+    rk_*) python3 scripts/schema-mutations.py "$RK" "$m" "$WORK/$m.sql" || { echo "MUTATION $m: PATTERN NOT FOUND"; return 2; }; first="$MIG"; second="$KC"; laters="${LATER/"$RK"/$WORK/$m.sql}" ;;
     kc_*) python3 scripts/schema-mutations.py "$KC" "$m" "$WORK/$m.sql" || { echo "MUTATION $m: PATTERN NOT FOUND"; return 2; }; first="$MIG"; second="$WORK/$m.sql" ;;
     dt_*) python3 scripts/schema-mutations.py "$DT" "$m" "$WORK/$m.sql" || { echo "MUTATION $m: PATTERN NOT FOUND"; return 2; }; first="$MIG"; second="$KC"; third="$WORK/$m.sql" ;;
     *)    python3 scripts/schema-mutations.py "$MIG" "$m" "$WORK/$m.sql" || { echo "MUTATION $m: PATTERN NOT FOUND"; return 2; }; first="$WORK/$m.sql"; second="$KC" ;;
@@ -84,7 +86,7 @@ PY
        if ! docker exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$third" >"$out.3" 2>&1; then
          echo "MUTATION $m: UNEXPECTED SETUP ERROR: $(grep -m1 '^ERROR' "$out.3" | sed 's/^ERROR:  //') (expected: it to apply)"; docker rm -f "$name" >/dev/null; return 0
        fi
-       for later in $LATER; do
+       for later in $laters; do
          if ! docker exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$later" >"$out.4" 2>&1; then
            echo "MUTATION $m: UNEXPECTED SETUP ERROR: $(grep -m1 '^ERROR' "$out.4" | sed 's/^ERROR:  //') (expected: $later to apply)"; docker rm -f "$name" >/dev/null; return 0
          fi
@@ -127,7 +129,7 @@ control() {
 }
 control || { echo "MUTATION RUN FAILED: the clean run (nothing planted) does not pass"; exit 1; }
 echo "clean run (nothing planted): passes"
-export -f run_one; export MIG KC DT LATER WORK IMAGE RUNID
+export -f run_one; export MIG KC DT RK LATER WORK IMAGE RUNID
 # (ULM_ONLY="name1 name2" runs just those, for a quick local try)
 { if [ -n "${ULM_ONLY:-}" ]; then printf '%s\n' $ULM_ONLY; else python3 scripts/schema-mutations.py list; fi; } > "$WORK/names.txt"
 xargs -P4 -I{} bash -c 'run_one {}' < "$WORK/names.txt" | sort | tee "$WORK/summary.txt"

@@ -76,9 +76,10 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 10. `20261203000400_book_tests.sql` (the final test of a book; until it is applied no final test is offered and everything else works; safe to run twice)
 11. `20261203000500_podcast_episodes.sql` (the parts of a book's podcast; until it is applied the Podcast page says it is not set up and everything else works; safe to run twice)
 12. `20261203000600_book_recalls.sql` (free recall of a book; safe to run twice)
-13. `20261203000800_lesson_angles.sql` ("More on this idea" on lessons: full lesson, analogy, worked example, limits; until it is applied that menu says it is not set up and everything else works; safe to run twice)
+13. `20261203000700_book_rankings.sql` ("Rank this book's ideas": a person's own AI sorts a book's ideas into core, useful and nice to know; until it is applied the book page says ranking isn't set up and everything else works; safe to run twice)
+14. `20261203000800_lesson_angles.sql` ("More on this idea" on lessons: full lesson, analogy, worked example, limits; until it is applied that menu says it is not set up and everything else works; safe to run twice)
 
-**Already applied to the real project: files 1 to 12. Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
+**Already applied to the real project: files 1 to 12. Do not run them again there. Files 13 and 14 are not applied there yet.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers
@@ -111,7 +112,7 @@ select vault.create_secret('<the cron secret>', 'cron_secret');
 ## 6. Storage (the `books` bucket)
 
 The first file creates a private bucket called `books`, where each person can only reach their own folder, and it is allowed to hold PDF, EPUB, plain text, markdown, HTML and JSON files up to 50 MB. A bucket called `books` that already existed is left as it was.
-**In the real project, the `books` bucket allows only PDF files, up to 200 MB, today. EPUB, text and markdown uploads are refused until its allowed types are changed.** To allow them: Supabase dashboard, Storage, the `books` bucket, edit, allowed MIME types; add `application/epub+zip`, `text/plain` and `text/markdown`. It must stay private. The app's own limit is still 50 MB per book whatever the bucket allows (section 2). Whether a higher storage upload limit is available depends on your plan: check.
+**In the real project, the `books` bucket allows only PDF files, up to 200 MB, today. EPUB, text and markdown uploads are refused until its allowed types are changed.** To allow them: Supabase dashboard, Storage, the `books` bucket, edit, allowed MIME types; add `application/epub+zip`, `text/plain` and `text/markdown`. It must stay private. The app's own limit is still 50 MB per book whatever the bucket allows (section 2). Supabase lists 50 MB as the largest file upload on its free plan, so set the bucket's file size limit to 50 MB (52428800 bytes) and the two agree. A bigger limit on another plan would not make the app take bigger books without the changes in section 2.
 
 ## 7. Sign-in settings (Supabase dashboard, Authentication)
 

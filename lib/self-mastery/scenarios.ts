@@ -4,6 +4,7 @@
 // over an existing card. A new card waits for the lesson's recall and why questions like any other (session/level-up.ts).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { gatewayChat } from "@/lib/ai/gateway";
+import { notSent } from "@/lib/ai/not-sent";
 import { passesAntiLeak, passesCardTextSanity, passesLanguageSanity } from "@/lib/self-mastery/ingestion/invariants";
 import { storable } from "@/lib/self-mastery/storable-text";
 
@@ -111,7 +112,7 @@ export function readScenarioReply(content: string, lesson: Pick<LessonForScenari
 export type ScenarioRun =
   | { status: "nothing" }
   /** `stopped` says why the run ended early; null means it did what one press does. `rejected` replies cost a request but made no card. */
-  | { status: "ran"; written: number; rejected: number; left: number; stopped: null | "no_key" | "limit" | "unavailable" | "save_failed" };
+  | { status: "ran"; written: number; rejected: number; left: number; stopped: null | "no_key" | "limit" | "not_sent" | "unavailable" | "save_failed" };
 
 export async function writeScenarios(client: SupabaseClient, userId: string, bookId: string, opts: { now?: () => number } = {}): Promise<ScenarioRun> {
   const now = opts.now ?? Date.now;
@@ -121,7 +122,7 @@ export async function writeScenarios(client: SupabaseClient, userId: string, boo
   const started = now();
   let written = 0;
   let rejected = 0;
-  const end = (stopped: null | "no_key" | "limit" | "unavailable" | "save_failed"): ScenarioRun => ({ status: "ran", written, rejected, left: missing.length - written, stopped });
+  const end = (stopped: null | "no_key" | "limit" | "not_sent" | "unavailable" | "save_failed"): ScenarioRun => ({ status: "ran", written, rejected, left: missing.length - written, stopped });
 
   for (const lesson of missing.slice(0, MAX_PER_RUN)) {
     if (now() - started > RUN_BUDGET_MS) break;
@@ -136,7 +137,7 @@ export async function writeScenarios(client: SupabaseClient, userId: string, boo
       // one request per question, never a silent second try: the screen says how many requests a press makes, and pressing again is the retry
       { tier: "cheap", json: true, maxTokens: 400, timeoutMs: TIMEOUT_MS, retry: { maxAttempts: 1 } }
     );
-    if (!reply.ok) return end(reply.monthlyCapBlocked ? "limit" : reply.noKey ? "no_key" : "unavailable");
+    if (!reply.ok) return end(reply.monthlyCapBlocked ? "limit" : reply.noKey ? "no_key" : notSent(reply) ? "not_sent" : "unavailable");
     const card = reply.content ? readScenarioReply(reply.content, lesson) : null;
     if (!card) {
       rejected++;
