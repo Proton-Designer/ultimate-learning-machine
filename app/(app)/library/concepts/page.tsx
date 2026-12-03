@@ -6,9 +6,10 @@ import type { SkillState } from "@/components/self-mastery/skill-tree";
 import { parseStepKey } from "@/lib/self-mastery/skill/concept-steps";
 import { loadProgress } from "@/lib/self-mastery/skill/load";
 import { loadMapComparisons } from "@/lib/self-mastery/compare/for-map";
+import { loadMapPairs } from "@/lib/self-mastery/pairs/for-map";
 
 export const metadata = { title: "Concept map · ULM" };
-/** "Find matching ideas" makes several AI requests in one action; the run itself stops starting new ones after 25 s. Comparing books waits for one request, 45 s at most. */
+/** "Find matching ideas" makes several AI requests in one action; the run itself stops starting new ones after 25 s. Comparing books and looking for disagreement wait for one request, 45 s at most. */
 export const maxDuration = 60;
 
 /** The concept map: every idea from the person's books in one list, shared ideas once, each with how far it has come. Reading only; opening it makes no AI call. */
@@ -24,6 +25,9 @@ export default async function ConceptsPage({ searchParams }: { searchParams?: Pr
     (): SkillState => ({ status: "failed" }),
   );
   // only a shared idea can be compared: with none, nothing is read
-  const comparisons = map.concepts.some((c) => c.bookCount > 1) ? await loadMapComparisons(client, user.id, map.concepts, (await getProfile().catch(() => null))?.timezone ?? "UTC") : null;
-  return <ConceptMapView map={map} skill={skill} filter={parseStepKey(params.step)} comparisons={comparisons} />;
+  const timezone = async () => (await getProfile().catch(() => null))?.timezone ?? "UTC";
+  const comparisons = map.concepts.some((c) => c.bookCount > 1) ? await loadMapComparisons(client, user.id, map.concepts, await timezone()) : null;
+  // a pair needs two books: with one, nothing is read
+  const pairs = map.bookCount > 1 ? await loadMapPairs(client, user.id, map.concepts, await timezone()) : null;
+  return <ConceptMapView map={map} skill={skill} filter={parseStepKey(params.step)} comparisons={comparisons} pairs={pairs} />;
 }

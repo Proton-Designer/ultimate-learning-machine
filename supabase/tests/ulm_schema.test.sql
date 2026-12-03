@@ -1337,6 +1337,108 @@ begin
 end $$;
 commit;
 
+\echo == 5p. agree or clash across books (file 20261203001700): a person reads and writes only their own pairs, of two of their books; a connector session and a signed-out caller can do nothing
+insert into auth.users (id, aud, role, email) values ('9d000000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'pairs@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9d000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '9d000000-0000-0000-0000-00000000000a', true);
+insert into public.books (id, title, status) values ('9d100000-0000-0000-0000-0000000000a1', 'One', 'ready'), ('9d100000-0000-0000-0000-0000000000a2', 'Two', 'ready');
+insert into public.book_sections (id, book_id, title) values ('9d200000-0000-0000-0000-0000000000a1', '9d100000-0000-0000-0000-0000000000a1', 'S'), ('9d200000-0000-0000-0000-0000000000a2', '9d100000-0000-0000-0000-0000000000a2', 'S');
+insert into public.source_chunks (id, book_id, section_id, text) values ('9d300000-0000-0000-0000-0000000000a1', '9d100000-0000-0000-0000-0000000000a1', '9d200000-0000-0000-0000-0000000000a1', 'c'), ('9d300000-0000-0000-0000-0000000000a2', '9d100000-0000-0000-0000-0000000000a2', '9d200000-0000-0000-0000-0000000000a2', 'c');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values
+  ('9d400000-0000-0000-0000-0000000000a1', '9d100000-0000-0000-0000-0000000000a1', '9d200000-0000-0000-0000-0000000000a1', '9d300000-0000-0000-0000-0000000000a1', 'L1', 'q'),
+  ('9d400000-0000-0000-0000-0000000000a2', '9d100000-0000-0000-0000-0000000000a2', '9d200000-0000-0000-0000-0000000000a2', '9d300000-0000-0000-0000-0000000000a2', 'L2', 'q'),
+  ('9d400000-0000-0000-0000-0000000000a3', '9d100000-0000-0000-0000-0000000000a1', '9d200000-0000-0000-0000-0000000000a1', '9d300000-0000-0000-0000-0000000000a1', 'L3', 'q');
+commit;
+update public.lessons set status = 'active' where user_id = '9d000000-0000-0000-0000-00000000000a';
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9d000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '9d000000-0000-0000-0000-00000000000a', true);
+do $$
+declare
+  row_ jsonb := jsonb_build_object('lesson_a', '9d400000-0000-0000-0000-0000000000a1', 'lesson_b', '9d400000-0000-0000-0000-0000000000a2', 'verdict', 'disagree', 'reason_a', 'one', 'reason_b', 'two', 'print_a', repeat('a', 64), 'print_b', repeat('b', 64));
+begin
+  if public.claim_pair_search('9d500000-0000-0000-0000-000000000001') <> 'claimed' or public.claim_pair_search('9d500000-0000-0000-0000-000000000002') <> 'busy' then raise exception 'pairs: claim'; end if;
+  if public.save_pair_comparisons('9d500000-0000-0000-0000-000000000002', jsonb_build_array(row_)) <> 'lost' then raise exception 'pairs: saved without the claim'; end if;
+  if public.save_pair_comparisons('9d500000-0000-0000-0000-000000000001', jsonb_build_array(row_ || jsonb_build_object('lesson_b', '9d400000-0000-0000-0000-0000000000a3'))) <> 'changed' then raise exception 'pairs: two ideas of one book were saved'; end if;
+  if public.save_pair_comparisons('9d500000-0000-0000-0000-000000000001', jsonb_build_array(row_ || jsonb_build_object('lesson_b', 'a1000000-0000-0000-0000-000000000001'))) <> 'changed' then raise exception 'pairs: another person''s idea was saved'; end if;
+  if exists (select 1 from public.pair_comparisons) then raise exception 'pairs: a refused answer left rows'; end if;
+  if public.save_pair_comparisons('9d500000-0000-0000-0000-000000000001', jsonb_build_array(row_)) <> 'saved' then raise exception 'pairs: not saved'; end if;
+  if (select count(*) from public.pair_comparisons) <> 1 then raise exception 'pairs: saved, but no row'; end if;
+  if public.claim_pair_search('9d500000-0000-0000-0000-000000000003') <> 'claimed' then raise exception 'pairs: the claim stayed after saving'; end if;
+  perform public.release_pair_search('9d500000-0000-0000-0000-000000000003');
+  perform ulm_test.expect_err($q$insert into public.pair_comparisons (user_id, lesson_a, lesson_b, verdict, reason_a, reason_b, print_a, print_b) values ('aaaaaaaa-0000-0000-0000-00000000000a', '9d400000-0000-0000-0000-0000000000a2', '9d400000-0000-0000-0000-0000000000a3', 'agree', 'x', 'y', repeat('a', 64), repeat('b', 64))$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.pair_comparisons (user_id, lesson_a, lesson_b, verdict, reason_a, reason_b, print_a, print_b) values ('9d000000-0000-0000-0000-00000000000a', '9d400000-0000-0000-0000-0000000000a3', 'a1000000-0000-0000-0000-000000000001', 'agree', 'x', 'y', repeat('a', 64), repeat('b', 64))$q$, '23503');
+  perform ulm_test.expect_err($q$update public.pair_comparisons set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$q$, '42501');
+  perform ulm_test.expect_err($q$update public.pair_comparisons set lesson_b = '9d400000-0000-0000-0000-0000000000a3'$q$, '42501');
+  perform ulm_test.expect_err($q$update public.pair_comparisons set verdict = 'maybe'$q$, '23514');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare n bigint;
+begin
+  if exists (select 1 from public.pair_comparisons where user_id <> auth.uid()) or exists (select 1 from public.pair_searches where user_id <> auth.uid()) then raise exception 'pairs: another person reads them'; end if;
+  update public.pair_comparisons set verdict = 'agree' where user_id = '9d000000-0000-0000-0000-00000000000a';
+  get diagnostics n = row_count; if n <> 0 then raise exception 'pairs: another person changes them'; end if;
+  delete from public.pair_comparisons where user_id = '9d000000-0000-0000-0000-00000000000a';
+  get diagnostics n = row_count; if n <> 0 then raise exception 'pairs: another person removes them'; end if;
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9d000000-0000-0000-0000-00000000000a","role":"authenticated","ulm_connector":true}', true), set_config('request.jwt.claim.sub', '9d000000-0000-0000-0000-00000000000a', true);
+do $$
+declare n bigint;
+begin
+  if exists (select 1 from public.pair_comparisons) or exists (select 1 from public.pair_searches) then raise exception 'pairs: a connector session reads them'; end if;
+  delete from public.pair_comparisons;
+  get diagnostics n = row_count; if n <> 0 then raise exception 'pairs: a connector session removes them'; end if;
+  perform ulm_test.expect_err($q$select public.claim_pair_search('9d500000-0000-0000-0000-000000000004')$q$, '42501');
+end $$;
+commit;
+begin;
+set local role anon;
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.claim_pair_search('9d500000-0000-0000-0000-000000000004')$q$, '42501');
+  perform ulm_test.expect_err($q$select public.save_pair_comparisons('9d500000-0000-0000-0000-000000000004', '[]'::jsonb)$q$, '42501');
+  perform ulm_test.expect_err($q$select public.release_pair_search('9d500000-0000-0000-0000-000000000004')$q$, '42501');
+  perform ulm_test.expect_err($q$select 1 from public.pair_comparisons$q$, '42501');
+  perform ulm_test.expect_err($q$select 1 from public.pair_searches$q$, '42501');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9d000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '9d000000-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  if (select count(*) from public.pair_comparisons) <> 1 then raise exception 'pairs: the row is gone before the book'; end if;
+  perform public.delete_book('9d100000-0000-0000-0000-0000000000a2');
+  if exists (select 1 from public.pair_comparisons) then raise exception 'pairs: an answer outlived its idea'; end if;
+end $$;
+commit;
+-- the other end of a pair too
+insert into public.pair_comparisons (user_id, lesson_a, lesson_b, verdict, reason_a, reason_b, print_a, print_b) values ('9d000000-0000-0000-0000-00000000000a', '9d400000-0000-0000-0000-0000000000a1', '9d400000-0000-0000-0000-0000000000a3', 'agree', 'x', 'y', repeat('a', 64), repeat('b', 64));
+delete from public.lessons where id = '9d400000-0000-0000-0000-0000000000a1';
+do $$ begin if exists (select 1 from public.pair_comparisons where user_id = '9d000000-0000-0000-0000-00000000000a') then raise exception 'pairs: an answer outlived its first idea'; end if; end $$;
+select public.purge_user_data('9d000000-0000-0000-0000-00000000000a');
+do $$ begin if exists (select 1 from public.pair_searches where user_id = '9d000000-0000-0000-0000-00000000000a') then raise exception 'pairs: outlived the account'; end if; end $$;
+-- user A gets a row in both tables too, for the checks below
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare one uuid; two uuid;
+begin
+  select least(x.id, y.id), greatest(x.id, y.id) into one, two from public.lessons x join public.lessons y on y.id <> x.id where x.user_id = auth.uid() and y.user_id = auth.uid() limit 1;
+  insert into public.pair_comparisons (user_id, lesson_a, lesson_b, verdict, reason_a, reason_b, print_a, print_b) values (auth.uid(), one, two, 'agree', 'x', 'y', repeat('a', 64), repeat('b', 64));
+  insert into public.pair_searches (user_id) values (auth.uid());
+end $$;
+commit;
+
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$
 declare r record; n bigint;

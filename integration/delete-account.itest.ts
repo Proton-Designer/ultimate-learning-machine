@@ -98,6 +98,8 @@ insert into public.lesson_examples (user_id, lesson_id, example) values (auth.ui
 insert into public.lesson_stories (user_id, lesson_id, title, story) values (auth.uid(), '${lesson}', 'A story', 'Once.');
 insert into public.feed_seen (user_id, lesson_id) values (auth.uid(), '${lesson}');
 insert into public.feature_opens (user_id, feature, day) values (auth.uid(), 'feed', current_date);
+insert into public.pair_comparisons (user_id, lesson_a, lesson_b, verdict, reason_a, reason_b, print_a, print_b) select auth.uid(), least('${lesson}'::uuid, l.id), greatest('${lesson}'::uuid, l.id), 'disagree', 'one', 'two', repeat('a', 64), repeat('b', 64) from public.lessons l where l.user_id = auth.uid() and l.id <> '${lesson}' limit 1;
+insert into public.pair_searches (user_id) values (auth.uid());
 insert into public.podcast_episodes (user_id, lesson_id, lesson_ids, title, script) values (auth.uid(), '${lesson}', array['${lesson}']::uuid[], 'A part', 'A: Once.');
 insert into public.user_api_keys (user_id, provider, encrypted_key, key_last4) values (auth.uid(), 'openai', 'ciphertext', 'abcd');
 insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.invalid/${userId}', 'p', 'k');
@@ -233,7 +235,7 @@ describe("deleting an account, against the real database and auth service", () =
     expect(total(aBefore)).toBeGreaterThan(15);
     // the tables A has rows in: the more of them, the more the "all gone" check proves
     const filled = Object.entries(aBefore).filter(([, n]) => n > 0).map(([t]) => t);
-    expect(filled).toEqual(expect.arrayContaining(["books", "lessons", "cards", "card_states", "reviews", "lesson_promotions", "lesson_verdicts", "self_explanations", "user_api_keys", "agent_jobs", "ingestion_jobs", "key_check_attempts", "push_subscriptions", "reader_positions", "study_sessions", "concept_matches", "user_context", "lesson_examples", "lesson_stories", "lesson_angles", "book_goals", "book_tests", "book_test_questions", "podcast_episodes", "book_recalls", "book_recall_ideas", "book_rankings", "lesson_importance", "book_prerequisites", "lesson_prerequisites", "concept_comparisons", "comparison_reasons", "group_members", "group_books", "group_join_tries"]));
+    expect(filled).toEqual(expect.arrayContaining(["books", "lessons", "cards", "card_states", "reviews", "lesson_promotions", "lesson_verdicts", "self_explanations", "user_api_keys", "agent_jobs", "ingestion_jobs", "key_check_attempts", "push_subscriptions", "reader_positions", "study_sessions", "concept_matches", "user_context", "lesson_examples", "lesson_stories", "lesson_angles", "book_goals", "book_tests", "book_test_questions", "podcast_episodes", "book_recalls", "book_recall_ideas", "book_rankings", "lesson_importance", "book_prerequisites", "lesson_prerequisites", "concept_comparisons", "comparison_reasons", "pair_comparisons", "pair_searches", "group_members", "group_books", "group_join_tries"]));
     console.log(`account test: ${filled.length} tables hold rows of the person to be deleted: ${filled.join(", ")}`);
     await signInThisDevice(A);
     expect(jar.store.size).toBeGreaterThan(0);
