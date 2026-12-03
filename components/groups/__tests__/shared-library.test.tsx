@@ -100,10 +100,10 @@ describe("SharedLibrary", () => {
     show([group()], { cut: true });
     expect(screen.getByText(CUT)).toBeInTheDocument();
   });
-  it("buttons that hold a title or a name wrap", () => {
+  it("buttons that hold a title or a name wrap and grow, also on a phone, where buttons have a fixed height", () => {
     show([group()]);
     press("Remove Bea");
-    for (const name of ["Stop sharing Deep Work", /Yes, remove Bea/, "Remove Cy"]) expect(screen.getByRole("button", { name }).className).toContain("whitespace-normal");
+    for (const name of ["Stop sharing Deep Work", /Yes, remove Bea/, "Remove Cy"]) expect(screen.getByRole("button", { name }).className.split(" ")).toEqual(expect.arrayContaining(["whitespace-normal", "h-auto", "max-sm:h-auto"]));
   });
   it("a refusal and a missing answer are said, in plain words", async () => {
     acts.changeGroupCode.mockResolvedValue({ ok: false, why: "not_allowed" });

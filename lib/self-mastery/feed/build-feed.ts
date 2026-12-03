@@ -2,6 +2,8 @@ import type { createClient } from "@/lib/supabase/server";
 import { fetchQueueEntries, hydrateQueueCards } from "@/lib/self-mastery/session/build-session";
 import { coreFirst, type Tier } from "@/lib/self-mastery/ranking/rules";
 import { NO_RANKINGS, type AllRankings } from "@/lib/self-mastery/ranking/store";
+import { foundationsFirst } from "@/lib/self-mastery/foundations/rules";
+import type { Needs } from "@/lib/self-mastery/foundations/store";
 
 type TypedClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -63,7 +65,7 @@ interface LessonRow {
  * with no card stays "archived") is not shown by the book's page either. The database's row rules already limit every row to the
  * signed-in person; `user_id` is asked for as well so a mistake in a row rule could never show someone else's lesson here.
  */
-export async function fetchFeedLessons(client: TypedClient, userId: string, rankings: AllRankings = NO_RANKINGS): Promise<FeedLesson[]> {
+export async function fetchFeedLessons(client: TypedClient, userId: string, rankings: AllRankings = NO_RANKINGS, needs: Needs = new Map()): Promise<FeedLesson[]> {
   const select = () =>
     client
       .from("lessons")
@@ -86,7 +88,8 @@ export async function fetchFeedLessons(client: TypedClient, userId: string, rank
     rows.push(...(await read(select())).filter((r) => !have.has(r.id)));
   }
   const ordered = rankings.tiers.size > 0 ? coreFirst(rows, (r) => feedPlace(rankings.tiers.get(r.id))) : rows;
-  return ordered.slice(0, FEED_MAX_LESSONS).map((row) => {
+  // foundations before the ideas that build on them (card F20), among the ideas read here; before the cut, so an idea brought forward stays
+  return foundationsFirst(ordered, (r) => r.id, needs).slice(0, FEED_MAX_LESSONS).map((row) => {
     const book = Array.isArray(row.books) ? row.books[0] : row.books;
     return { kind: "lesson", id: row.id, title: row.title, why: row.mechanism, action: row.action_template, bookTitle: book?.title ?? "" };
   });
@@ -107,7 +110,7 @@ export async function fetchFeedQuizzes(client: TypedClient): Promise<FeedQuiz[]>
   return cards.map((c) => ({ kind: "quiz", cardId: c.id, lessonId: c.lessonId, prompt: c.prompt }));
 }
 
-export async function buildFeed(client: TypedClient, userId: string, rankings: AllRankings = NO_RANKINGS): Promise<FeedItem[]> {
-  const [lessons, quizzes] = await Promise.all([fetchFeedLessons(client, userId, rankings), fetchFeedQuizzes(client)]);
+export async function buildFeed(client: TypedClient, userId: string, rankings: AllRankings = NO_RANKINGS, needs: Needs = new Map()): Promise<FeedItem[]> {
+  const [lessons, quizzes] = await Promise.all([fetchFeedLessons(client, userId, rankings, needs), fetchFeedQuizzes(client)]);
   return interleaveFeed(lessons, quizzes);
 }

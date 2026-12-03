@@ -13,5 +13,5 @@ export default async function BookPage({ params, searchParams }: { params: Promi
   const { bookId } = await params;
   if (!UUID_RE.test(bookId)) notFound();
   const { order } = (await searchParams) ?? {};
-  return <BookDetailView bookId={bookId} libraryHref="/library" listOrder={order === "list"} />;
+  return <BookDetailView bookId={bookId} libraryHref="/library" listOrder={order === "list"} foundationsOrder={order === "foundations"} />;
 }

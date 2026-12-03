@@ -10,8 +10,9 @@ import { useOnline } from "@/lib/client/use-online";
 import type { RankingView } from "@/lib/self-mastery/ranking/for-book";
 import { MAX_IDEAS, coreAllowed } from "@/lib/self-mastery/ranking/rules";
 
-export const FAILED_WORDS = "This book's ranking couldn't be loaded just now. Reload to try again. The ideas are in list order.";
-export const NOT_SET_UP_WORDS = "Ranking ideas isn't set up on this server yet. The ideas are in list order.";
+export const IN_LIST_ORDER = "The ideas are in list order.";
+export const FAILED_WORDS = `This book's ranking couldn't be loaded just now. Reload to try again. ${IN_LIST_ORDER}`;
+export const NOT_SET_UP_WORDS = `Ranking ideas isn't set up on this server yet. ${IN_LIST_ORDER}`;
 export const NOT_RANKED_WORDS = "Not ranked yet: the ideas are in list order.";
 export const CORE_FIRST_WORDS = "Showing core ideas first, then useful, then nice to know, then any not ranked; within each, in list order.";
 export const LIST_WORDS = "Showing list order: the order ULM listed the ideas in, which is not their order in the book.";
@@ -23,7 +24,8 @@ export const loweredWords = (n: number) => `Your AI called ${n} more ${n === 1 ?
 export const unrankedWords = (n: number) => (n === 1 ? "1 idea was added after the ranking and isn't ranked." : `${n} ideas were added after the ranking and aren't ranked.`);
 
 /** The book page's ranking: what is shown now, the choice of order, and the button that asks the person's own AI. It never asks by itself. */
-export function RankingPanel({ bookId, view, listOrder }: { bookId: string; view: RankingView; listOrder: boolean }) {
+/** `reordered`: the page shows another order just now (foundations first), so nothing is said about the order here. */
+export function RankingPanel({ bookId, view, listOrder, reordered = false }: { bookId: string; view: RankingView; listOrder: boolean; reordered?: boolean }) {
   const online = useOnline();
   const [busy, setBusy] = useState(false);
   const [words, setWords] = useState<string | null>(null);
@@ -41,10 +43,11 @@ export function RankingPanel({ bookId, view, listOrder }: { bookId: string; view
 
   const box = "flex min-w-0 flex-col items-start gap-2 rounded-2xl border border-border/40 bg-card p-4 [overflow-wrap:anywhere]";
   if (view.status !== "ok") {
+    const unreadable = view.status === "failed" ? FAILED_WORDS : NOT_SET_UP_WORDS;
     return (
       <div className={box} data-testid="ranking">
         <p className="text-sm text-muted-foreground" role="status">
-          {view.status === "failed" ? FAILED_WORDS : NOT_SET_UP_WORDS}
+          {reordered ? unreadable.replace(` ${IN_LIST_ORDER}`, "") : unreadable}
         </p>
       </div>
     );
@@ -59,13 +62,17 @@ export function RankingPanel({ bookId, view, listOrder }: { bookId: string; view
             Ranked by your AI on {view.rankedOn}. It can be wrong.{view.lowered > 0 ? ` ${loweredWords(view.lowered)}` : ""}
             {view.unranked > 0 ? ` ${unrankedWords(view.unranked)}` : ""}
           </p>
-          <p className="text-xs text-muted-foreground">{listOrder ? LIST_WORDS : CORE_FIRST_WORDS}</p>
-          <Link href={listOrder ? `/library/${bookId}` : `/library/${bookId}?order=list`} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
-            {listOrder ? "Show core ideas first" : "Show list order"}
-          </Link>
+          {reordered ? null : (
+            <>
+              <p className="text-xs text-muted-foreground">{listOrder ? LIST_WORDS : CORE_FIRST_WORDS}</p>
+              <Link href={listOrder ? `/library/${bookId}` : `/library/${bookId}?order=list`} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+                {listOrder ? "Show core ideas first" : "Show list order"}
+              </Link>
+            </>
+          )}
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">{NOT_RANKED_WORDS}</p>
+        <p className="text-sm text-muted-foreground">{reordered ? "Not ranked yet." : NOT_RANKED_WORDS}</p>
       )}
       {view.ideas > MAX_IDEAS ? (
         <p className="text-sm text-muted-foreground">

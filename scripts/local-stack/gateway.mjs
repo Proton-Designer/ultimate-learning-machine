@@ -212,6 +212,20 @@ function fakeText(json) {
     const order = [...numbers.slice(-1), ...numbers.slice(0, -1)];
     return JSON.stringify({ ideas: order.map((n, k) => ({ n, group: k < 3 ? "core" : k === order.length - 1 ? "nice" : "useful", reason: `Local fake reason for idea ${n}: no real AI service was used.` })) });
   }
+  // "what builds on what": every idea after the one before it, and the first on the last, which closes a circle (so a left-out link can be seen)
+  if (typeof system === "string" && /build on other ideas of the same book/i.test(system)) {
+    const sent = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/<ideas>\n(.*)\n<\/ideas>/)?.[1];
+    let numbers = [];
+    try { numbers = JSON.parse(sent ?? "[]").map((i) => i.n); } catch { /* not JSON */ }
+    return JSON.stringify({ ideas: numbers.map((n) => ({ n, builds_on: n === 1 ? [numbers.length] : [n - 1] })) });
+  }
+  // "do these books agree?": partly, with a made-up reason for every book sent
+  if (typeof system === "string" && /whether different books agree/i.test(system)) {
+    const sent = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/<books>\n(.*)\n<\/books>/)?.[1];
+    let numbers = [];
+    try { numbers = JSON.parse(sent ?? "[]").map((b) => b.n); } catch { /* not JSON */ }
+    return JSON.stringify({ verdict: "partly", books: numbers.map((n) => ({ n, reason: `Local fake reading of book ${n}: no real AI service was used.` })) });
+  }
   // "how would both authors handle this?": a whole made-up answer that names two ideas of the first book, one of the second, and one that was never sent
   if (typeof system === "string" && /how the thinking of two books/i.test(system)) {
     return JSON.stringify({ a: { answer: "Local fake answer from the first book: you would start with one small block of time. No real AI service was used.", ideas: ["a1", "a2"] }, b: { answer: "Local fake answer from the second book: you would make the first step easy.", ideas: ["b1", "b99"] }, compare: "Local fake: both start small; they differ on how often." });

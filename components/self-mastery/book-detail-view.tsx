@@ -25,6 +25,9 @@ import { BookTestCard } from "./book-test-card";
 import { RankingPanel } from "./ranking-panel";
 import { loadRankingForBook } from "@/lib/self-mastery/ranking/for-book";
 import { coreFirst } from "@/lib/self-mastery/ranking/rules";
+import { FoundationsPanel } from "./foundations-panel";
+import { loadFoundationsForBook } from "@/lib/self-mastery/foundations/for-book";
+import { foundationsFirst } from "@/lib/self-mastery/foundations/rules";
 
 export const TRYING_FAILED = "What you're trying couldn't be loaded just now, so \"Try this\" isn't offered. Reload to try again.";
 export const TRIES_FAILED = "Your earlier check-in answers couldn't be loaded just now. Reload to try again.";
@@ -32,7 +35,7 @@ export const TRIES_FAILED = "Your earlier check-in answers couldn't be loaded ju
 // No "Start studying" button on this page: the review session is entered from the library and the review page and mixes
 // lessons across books. This page owns the per-book detail (lessons, mechanism / action_template, provenance, memory strength).
 // `libraryHref` is where the back link goes.
-export async function BookDetailView({ bookId, libraryHref, listOrder = false }: { bookId: string; libraryHref: string; listOrder?: boolean }) {
+export async function BookDetailView({ bookId, libraryHref, listOrder = false, foundationsOrder = false }: { bookId: string; libraryHref: string; listOrder?: boolean; foundationsOrder?: boolean }) {
   const book = await getBookDetail(bookId);
   if (!book) notFound();
 
@@ -48,7 +51,13 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false }:
   // the person's AI ranking of this book's ideas: core first unless they ask for the list order
   const ranking = book.status === "ready" && book.lessons.length > 0 ? await loadRankingForBook(bookId, lessonIds) : null;
   const byRank = ranking?.byLesson ?? null;
-  const lessons = byRank && !listOrder ? coreFirst(book.lessons, (l) => byRank.get(l.id)?.tier) : book.lessons;
+  const usual = byRank && !listOrder ? coreFirst(book.lessons, (l) => byRank.get(l.id)?.tier) : book.lessons;
+  // which ideas build on which, when the person's AI has looked: their order only when they ask for it
+  const foundations = book.status === "ready" && book.lessons.length > 0 ? await loadFoundationsForBook(bookId, lessonIds) : null;
+  const needs = foundations?.needs ?? null;
+  const reordered = foundationsOrder && needs !== null && needs.size > 0;
+  const lessons = reordered ? foundationsFirst(usual, (l) => l.id, needs) : usual;
+  const titleOf = new Map(book.status === "ready" ? book.lessons.map((l) => [l.id, l.title]) : []);
   const finalTest = book.status === "ready" && book.lessons.length > 0 ? await loadBookTest(bookId) : null;
   const bookGoal = book.status === "ready" && book.lessons.length > 0 ? await getBookGoal(bookId).catch(() => "failed" as const) : null;
   // lessons that have no scenario question yet; when this cannot be read the offer is simply not shown
@@ -156,7 +165,8 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false }:
           </Link>
           {bookGoal ? <BookGoal bookId={bookId} goal={bookGoal === "failed" ? "failed" : bookGoal.goal} known={bookGoal === "failed" ? [] : bookGoal.known} /> : null}
           <ScenarioWriter bookId={bookId} missing={withoutScenario} />
-          {ranking ? <RankingPanel bookId={bookId} view={ranking.view} listOrder={listOrder} /> : null}
+          {ranking ? <RankingPanel bookId={bookId} view={ranking.view} listOrder={listOrder} reordered={reordered} /> : null}
+          {foundations ? <FoundationsPanel bookId={bookId} view={foundations.view} foundationsOrder={reordered} /> : null}
           {promotions === null ? (
             <p className="text-sm text-muted-foreground" role="status" data-testid="trying-failed">
               {TRYING_FAILED}
@@ -170,7 +180,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false }:
           <div className="flex flex-col gap-4">
             {lessons.map((lesson) => (
               <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">
-                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} angles={angles?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} />
+                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} angles={angles?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} buildsOn={needs?.get(lesson.id)?.map((id) => ({ id, title: titleOf.get(id) ?? "" })) ?? null} />
               </div>
             ))}
           </div>

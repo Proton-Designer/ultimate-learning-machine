@@ -79,9 +79,10 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 13. `20261203000700_book_rankings.sql` ("Rank this book's ideas": a person's own AI sorts a book's ideas into core, useful and nice to know; until it is applied the book page says ranking isn't set up and everything else works; safe to run twice)
 14. `20261203000800_lesson_angles.sql` ("More on this idea" on lessons: full lesson, analogy, worked example, limits; until it is applied that menu says it is not set up and everything else works; safe to run twice)
 15. `20261203000900_book_goals.sql` (a goal per book; until it is applied the goal isn't offered and everything else works; safe to run twice)
-16. `20261203001200_shared_library.sql` (the shared library and leaderboard; until it is applied that screen says it isn't set up and everything else works; safe to run twice)
+16. `20261203001000_prerequisites_and_comparisons.sql` ("Find what builds on what" on a book and "Do these books agree?" on the concept map; until it is applied both say they are not set up and everything else works; safe to run twice)
+17. `20261203001200_shared_library.sql` (the shared library and leaderboard; until it is applied that screen says it isn't set up and everything else works; safe to run twice)
 
-**Already applied to the real project: files 1 to 15. Do not run them again there. File 16 is not applied there yet.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
+**Already applied to the real project: files 1 to 17. Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers
