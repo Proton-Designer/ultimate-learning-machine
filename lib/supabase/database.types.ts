@@ -111,6 +111,54 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"study_groups": {
+                  Row: {
+                    "id": string,"owner_id": string,"name": string,"code": string,"made_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: string,"owner_id": string,"name": string,"code": string,"made_at"?: string
+                  }
+                  Update: {
+                    "id"?: string,"owner_id"?: string,"name"?: string,"code"?: string,"made_at"?: string
+                  }
+                  Relationships: []
+                },"group_members": {
+                  Row: {
+                    "group_id": string,"user_id": string,"shown_name": string,"show_points": boolean,"points": number | null,"points_week": number | null,"joined_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "group_id": string,"user_id": string,"shown_name": string,"show_points"?: boolean,"points"?: number | null,"points_week"?: number | null,"joined_at"?: string
+                  }
+                  Update: {
+                    "group_id"?: string,"user_id"?: string,"shown_name"?: string,"show_points"?: boolean,"points"?: number | null,"points_week"?: number | null,"joined_at"?: string
+                  }
+                  Relationships: [{
+      foreignKeyName: "group_members_group_fkey"
+      columns: ["group_id"]
+isOneToOne: false
+      referencedRelation: "study_groups"
+      referencedColumns: ["id"]
+    }]
+                },"group_books": {
+                  Row: {
+                    "group_id": string,"user_id": string,"book_id": string,"title": string,"ideas": Json,"shared_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "group_id": string,"user_id": string,"book_id": string,"title": string,"ideas": Json,"shared_at"?: string
+                  }
+                  Update: {
+                    "group_id"?: string,"user_id"?: string,"book_id"?: string,"title"?: string,"ideas"?: Json,"shared_at"?: string
+                  }
+                  Relationships: [{
+      foreignKeyName: "group_books_member_fkey"
+      columns: ["group_id","user_id"]
+isOneToOne: false
+      referencedRelation: "group_members"
+      referencedColumns: ["group_id","user_id"]
+    }]
                 },"book_rankings": {
                   Row: {
                     "book_id": string,"claim": string | null,"claimed_at": string | null,"ideas": number,"lowered": number,"ranked_at": string | null,"user_id": string
@@ -1073,6 +1121,26 @@ isOneToOne: false
 { Args: { "p_anchor": string,"p_claim": string,"p_rows": Json,"p_stance": string }; Returns: string },
 "save_prerequisites":
 { Args: { "p_book_id": string,"p_claim": string,"p_dropped": number,"p_lessons": string[],"p_links": Json }; Returns: string },
+"make_group":
+{ Args: { "p_name": string,"p_shown_name": string }; Returns: string },
+"join_group":
+{ Args: { "p_code": string,"p_shown_name": string }; Returns: string | null },
+"leave_group":
+{ Args: { "p_group": string }; Returns: undefined },
+"group_code":
+{ Args: { "p_group": string }; Returns: string | null },
+"change_group_code":
+{ Args: { "p_group": string }; Returns: string },
+"remove_group_member":
+{ Args: { "p_group": string,"p_user": string }; Returns: undefined },
+"set_group_points":
+{ Args: { "p_group": string,"p_show": boolean,"p_points": number,"p_points_week": number }; Returns: undefined },
+"refresh_group_points":
+{ Args: { "p_points": number,"p_points_week": number }; Returns: undefined },
+"share_group_book":
+{ Args: { "p_group": string,"p_book": string }; Returns: number },
+"unshare_group_book":
+{ Args: { "p_group": string,"p_book": string }; Returns: undefined },
 "claim_ranking":
 { Args: { "p_book_id": string,"p_claim": string }; Returns: string },
 "release_ranking":

@@ -28,6 +28,9 @@ export ULM_PR_DB_CONTAINER="$DB" ULM_PR_REST_PORT="$PORT" ULM_PR_JWT_SECRET="$SE
 if [ -n "${ULM_PR_FOUNDATIONS_MUTATIONS:-}" ]; then
   scripts/foundations-mutations.sh
   r=$?
+elif [ -n "${ULM_PR_GROUPS_MUTATIONS:-}" ]; then
+  python3 scripts/groups-mutations.py
+  r=$?
 elif [ -n "${ULM_PR_RANKING_MUTATIONS:-}" ]; then
   scripts/ranking-mutations.sh
   r=$?
