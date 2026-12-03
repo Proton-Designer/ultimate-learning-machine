@@ -122,7 +122,8 @@ plant reveal_signed_out_no_link "$FS" '      setSignedOut(out.failure === "signe
       return;' '      return;'
 plant rating_signed_out_no_link "$FS" '    abandoned = true;
     setSignedOut(out.failure === "signed_out");' '    abandoned = true;'
-plant offline_show_answer_enabled "$FS" 'disabled={!online || phase === "revealing" || sure === null}' 'disabled={phase === "revealing" || sure === null}'
+plant offline_show_answer_enabled "$FS" 'disabled={!online || phase === "revealing" || loadingChoices || sure === null}' 'disabled={phase === "revealing" || loadingChoices || sure === null}'
+plant offline_choices_enabled "$FS" 'disabled={!online || phase === "revealing" || sure === null}' 'disabled={phase === "revealing" || sure === null}'
 plant offline_rating_enabled "$FS" 'disabled={!online || phase === "saving"}' 'disabled={phase === "saving"}'
 plant key_on_button_moves_feed "$FS" '    if (e.target !== e.currentTarget) return;
 ' ''

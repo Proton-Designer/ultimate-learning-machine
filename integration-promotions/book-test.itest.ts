@@ -540,50 +540,6 @@ describe("even the server key cannot mix two people", () => {
   });
 });
 
-describe("deletion, and the file itself", () => {
-  it("a deleted card takes its question; a test with nothing left to answer gives way to a new one", async () => {
-    const b = book(A, 6, 6);
-    const test = await started(dbA, b.id);
-    const cards = asked(test);
-    await answer(dbA, A, test, cards[0]!, 3);
-    for (const c of cards.slice(1)) psql(`delete from public.lessons where id = (select lesson_id from public.cards where id = '${c}')`);
-    expect(await store.loadBookTestState(dbA, A, b.id)).toMatchObject({ kind: "too_few" });
-    for (let i = 0; i < 3; i++) reviewed(lesson(A, b.id).cards.free_recall!);
-    const next = await started(dbA, b.id);
-    expect(next).not.toBe(test);
-    expect(psql(`select count(*) from public.book_tests where id = '${test}'`)).toBe("0");
-  });
-
-  it("applying the file again keeps the rows and the rules", () => {
-    const counts = () => psql(`select (select count(*) from public.book_tests) || ':' || (select count(*) from public.book_test_questions)`);
-    const rules = () =>
-      psql(`select string_agg(x, ',' order by x) from (
-        select tablename || '.' || policyname || ':' || permissive || ':' || cmd as x from pg_policies where tablename in ('book_tests','book_test_questions')
-        union all select table_name || ':' || grantee || ':' || privilege_type from information_schema.role_table_grants where table_name in ('book_tests','book_test_questions') and grantee in ('anon','authenticated')
-        union all select proname || ':' || prosecdef::text || ':' || has_function_privilege('anon', oid, 'execute')::text from pg_proc where proname like '%book_test%') t`);
-    const before = [counts(), rules()];
-    execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-X", "-q", "-v", "ON_ERROR_STOP=1"], { input: readFileSync(FILE), stdio: ["pipe", "pipe", "pipe"] });
-    execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-X", "-q", "-v", "ON_ERROR_STOP=1"], { input: readFileSync(SURE_FILE), stdio: ["pipe", "pipe", "pipe"] });
-    expect([counts(), rules()]).toEqual(before);
-    expect(before[1]).toBe(
-      "answer_book_test:true:false,book_test_ideas:false:false,book_test_overview:false:false,book_test_questions.book_test_questions_no_connector:RESTRICTIVE:ALL,book_test_questions.book_test_questions_own_row:PERMISSIVE:SELECT,book_test_questions:authenticated:SELECT,book_tests.book_tests_no_connector:RESTRICTIVE:ALL,book_tests.book_tests_own_row:PERMISSIVE:SELECT,book_tests:authenticated:SELECT,start_book_test:true:false",
-    );
-  });
-
-  it("a test goes with its book; a binned book keeps it; everything goes with the account, and only that account", async () => {
-    const mine = book(A, 4, 4);
-    const theirs = book(B, 4, 4);
-    await started(dbA, mine.id);
-    await started(dbB, theirs.id);
-    psql(`update public.books set deleted_at = now() where id = '${mine.id}'`);
-    expect(psql(`select count(*) from public.book_tests where book_id = '${mine.id}'`)).toBe("1");
-    psql(`delete from public.books where id = '${mine.id}'`);
-    expect(psql(`select count(*) from public.book_tests where book_id = '${mine.id}'`)).toBe("0");
-    psql(`select public.purge_user_data('${A}'::uuid)`);
-    expect(psql(`select (select count(*) from public.book_tests where user_id = '${A}') || ':' || (select count(*) from public.book_test_questions where user_id = '${A}') || ':' || (select count(*) from public.book_tests where user_id = '${B}')`)).toBe("0:0:1");
-  });
-});
-
 describe("how sure the person said they were (database file 20261203001600)", () => {
   const sureOf = (card: string) => psql(`select coalesce(string_agg(coalesce(confidence::text, '-'), ',' order by reviewed_at), '') from public.reviews where card_id = '${card}'`);
   const say = (testId: string, cardId: string, confidence: "sure" | "think_so" | "guessing" | null) => answers.saveTestAnswer(dbA, A, { testId, cardId, rating: 3, elapsedMs: 5, answeredText: "", confidence });
@@ -640,5 +596,49 @@ describe("how sure the person said they were (database file 20261203001600)", ()
     }
     expect(await say(test, two, "think_so")).toEqual({ status: "recorded", finished: false });
     expect(sureOf(two)).toBe("think_so");
+  });
+});
+
+describe("deletion, and the file itself", () => {
+  it("a deleted card takes its question; a test with nothing left to answer gives way to a new one", async () => {
+    const b = book(A, 6, 6);
+    const test = await started(dbA, b.id);
+    const cards = asked(test);
+    await answer(dbA, A, test, cards[0]!, 3);
+    for (const c of cards.slice(1)) psql(`delete from public.lessons where id = (select lesson_id from public.cards where id = '${c}')`);
+    expect(await store.loadBookTestState(dbA, A, b.id)).toMatchObject({ kind: "too_few" });
+    for (let i = 0; i < 3; i++) reviewed(lesson(A, b.id).cards.free_recall!);
+    const next = await started(dbA, b.id);
+    expect(next).not.toBe(test);
+    expect(psql(`select count(*) from public.book_tests where id = '${test}'`)).toBe("0");
+  });
+
+  it("applying the file again keeps the rows and the rules", () => {
+    const counts = () => psql(`select (select count(*) from public.book_tests) || ':' || (select count(*) from public.book_test_questions)`);
+    const rules = () =>
+      psql(`select string_agg(x, ',' order by x) from (
+        select tablename || '.' || policyname || ':' || permissive || ':' || cmd as x from pg_policies where tablename in ('book_tests','book_test_questions')
+        union all select table_name || ':' || grantee || ':' || privilege_type from information_schema.role_table_grants where table_name in ('book_tests','book_test_questions') and grantee in ('anon','authenticated')
+        union all select proname || ':' || prosecdef::text || ':' || has_function_privilege('anon', oid, 'execute')::text from pg_proc where proname like '%book_test%') t`);
+    const before = [counts(), rules()];
+    execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-X", "-q", "-v", "ON_ERROR_STOP=1"], { input: readFileSync(FILE), stdio: ["pipe", "pipe", "pipe"] });
+    execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-X", "-q", "-v", "ON_ERROR_STOP=1"], { input: readFileSync(SURE_FILE), stdio: ["pipe", "pipe", "pipe"] });
+    expect([counts(), rules()]).toEqual(before);
+    expect(before[1]).toBe(
+      "answer_book_test:false:false,answer_book_test:true:false,book_test_ideas:false:false,book_test_overview:false:false,book_test_questions.book_test_questions_no_connector:RESTRICTIVE:ALL,book_test_questions.book_test_questions_own_row:PERMISSIVE:SELECT,book_test_questions:authenticated:SELECT,book_tests.book_tests_no_connector:RESTRICTIVE:ALL,book_tests.book_tests_own_row:PERMISSIVE:SELECT,book_tests:authenticated:SELECT,start_book_test:true:false",
+    );
+  });
+
+  it("a test goes with its book; a binned book keeps it; everything goes with the account, and only that account", async () => {
+    const mine = book(A, 4, 4);
+    const theirs = book(B, 4, 4);
+    await started(dbA, mine.id);
+    await started(dbB, theirs.id);
+    psql(`update public.books set deleted_at = now() where id = '${mine.id}'`);
+    expect(psql(`select count(*) from public.book_tests where book_id = '${mine.id}'`)).toBe("1");
+    psql(`delete from public.books where id = '${mine.id}'`);
+    expect(psql(`select count(*) from public.book_tests where book_id = '${mine.id}'`)).toBe("0");
+    psql(`select public.purge_user_data('${A}'::uuid)`);
+    expect(psql(`select (select count(*) from public.book_tests where user_id = '${A}') || ':' || (select count(*) from public.book_test_questions where user_id = '${A}') || ':' || (select count(*) from public.book_tests where user_id = '${B}')`)).toBe("0:0:1");
   });
 });

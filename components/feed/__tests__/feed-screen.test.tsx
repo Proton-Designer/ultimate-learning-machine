@@ -477,6 +477,18 @@ describe("offline after the answer is shown", () => {
 });
 
 describe("offline", () => {
+  it("choices already on screen are switched off too", async () => {
+    feedChoices.mockReset().mockResolvedValue(["Wrong one", "Right one"]);
+    render(<FeedScreen items={items} />);
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Sure" }));
+    fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Give me choices" }));
+    const choice = await within(quizCard(0)).findByRole("button", { name: "Right one" });
+    expect(choice).toBeEnabled();
+    setOnline(false);
+    expect(choice).toBeDisabled();
+    fireEvent.click(choice);
+    expect(revealCardAnswer).not.toHaveBeenCalled();
+  });
   it("the ideas can still be read; answering is switched off, with a note, and comes back online", async () => {
     render(<FeedScreen items={items} />);
     fireEvent.click(within(quizCard(0)).getByRole("button", { name: "Sure" }));
