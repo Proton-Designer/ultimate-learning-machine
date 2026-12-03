@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 
 export type McpAuditOutcome = "ok" | "error" | "denied";
 
@@ -35,12 +36,12 @@ export const AUDIT_MAX_STRING_CHARS = 120;
 export const AUDIT_MAX_ARGS_BYTES = 4000;
 
 function boundValue(value: unknown, depth: number): unknown {
-  if (typeof value === "string") return value.length > AUDIT_MAX_STRING_CHARS ? `<long text, ${value.length} characters>` : value;
+  if (typeof value === "string") return value.length > AUDIT_MAX_STRING_CHARS ? `<long text, ${value.length} characters>` : storable(value);
   if (value === null || typeof value !== "object") return value;
   if (depth >= 4) return "<deeper than 4 levels>";
   if (Array.isArray(value)) return value.slice(0, 50).map((v) => boundValue(v, depth + 1));
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(0, 50)) out[k.slice(0, 80)] = boundValue(v, depth + 1);
+  for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(0, 50)) out[cutWhole(storable(k), 80)] = boundValue(v, depth + 1);
   return out;
 }
 
@@ -74,10 +75,11 @@ export async function writeAuditRow(supabase: SupabaseClient, entry: McpAuditEnt
     user_id: entry.userId,
     token_id: entry.tokenId,
     tool_name: entry.toolName,
-    operation: entry.operation,
+    // the caller's own words: a row that could not be written would fail the whole call
+    operation: storable(entry.operation),
     args: boundAuditArgs(entry.args),
     outcome: entry.outcome,
-    result_summary: entry.resultSummary ?? null,
+    result_summary: entry.resultSummary == null ? null : storable(entry.resultSummary),
     transport: entry.transport ?? "mcp",
   });
   if (error) {

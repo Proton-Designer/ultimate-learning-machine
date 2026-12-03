@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOwnedStoragePath } from "./ingestion/storage-path";
 import { removeReaderObjects } from "@/lib/reader/server/objects";
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 
 /**
  * Rename and delete a book, for the library screens. Plain functions over the caller's OWN client (row security applies),
@@ -25,16 +26,16 @@ function parseUuid(value: unknown): string {
 
 function parseTitle(value: unknown): string {
   if (typeof value !== "string") throw new InputError("Give this book a title.");
-  const title = value.replace(/\s+/g, " ").trim();
+  const title = storable(value).replace(/\s+/g, " ").trim();
   if (!title) throw new InputError("Give this book a title.");
-  return title.slice(0, MAX_TITLE_CHARS);
+  return cutWhole(title, MAX_TITLE_CHARS);
 }
 
 function parseAuthor(value: unknown): string | null {
   if (value == null) return null;
   if (typeof value !== "string") throw new InputError("That author isn't valid.");
-  const author = value.replace(/\s+/g, " ").trim();
-  return author ? author.slice(0, MAX_AUTHOR_CHARS) : null;
+  const author = storable(value).replace(/\s+/g, " ").trim();
+  return author ? cutWhole(author, MAX_AUTHOR_CHARS) : null;
 }
 
 /** The text of any thrown value: an Error's message, a database error's message, or its JSON. Used only for the server log. */

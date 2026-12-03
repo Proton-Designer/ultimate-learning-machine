@@ -42,6 +42,7 @@ import { BOOKS_BUCKET, readerDocPath, readerFolder, mimeForExtension, readerSour
 import { removeReaderObjects } from "./objects";
 import { readStoredObjectInfo } from "@/lib/self-mastery/stored-object";
 import { computeReadingStats, STATS_WINDOW_DAYS, type ReadingStats } from "./stats";
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 
 // Testable cores for app/(app)/personal/reader-actions.ts and app/api/reader/position/route.ts.
 // Same rule as lib/settings/actions-core.ts: these take (supabase, userId, ...) and NEVER call
@@ -258,8 +259,9 @@ export async function prepareReaderDocCore(db: Db, userId: string, rawBookId: un
       reader_word_count: doc.wordCount,
       reader_doc_version: READER_DOC_VERSION,
     };
-    if (book.title === IMPORT_PLACEHOLDER_TITLE) patch.title = doc.title.slice(0, 200);
-    if (!book.author && doc.author) patch.author = doc.author.slice(0, 200);
+    // the document's own title and author come straight from the file or page
+    if (book.title === IMPORT_PLACEHOLDER_TITLE) patch.title = cutWhole(storable(doc.title), 200) || "Untitled";
+    if (!book.author && doc.author) patch.author = cutWhole(storable(doc.author), 200) || null;
     if (book.ingestion_mode === "reader" && doc.source) patch.reader_source = doc.source;
     const { error: updErr } = await db.from("books").update(patch).eq("id", bookId).eq("user_id", userId);
     if (updErr) throw updErr;

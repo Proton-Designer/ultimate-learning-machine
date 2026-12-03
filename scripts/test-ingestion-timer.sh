@@ -4,7 +4,9 @@
 #
 #   agent-job test -- scripts/test-ingestion-timer.sh [path of one integration test, to run only that one]
 #
-# Two test files run: the reader (two people, newest position wins, row security) and the upload + timer test.
+# The test files run: the reader (two people, newest position wins, row security), the upload + timer test, the stuck-book cleanup and
+# stored-text (half characters and NULs in what files, AI and people write).
+#   ULM_IT_MUTATIONS=1 agent-job test -- scripts/test-ingestion-timer.sh     the planted mistakes of stored-text (scripts/stored-text-mutations.sh)
 # What the second proves: a person uploads a file (the real upload actions), the database timer's own SQL calls the real processing route
 # over the network (pg_net), the job moves from stage to stage, a job that keeps failing stops after its attempts, and two calls at
 # once do not run the same step twice.
@@ -47,8 +49,13 @@ docker run -d --name "$REST" --network "$NET" -p "127.0.0.1:$REST_PORT:3000" \
   -e PGRST_JWT_SECRET="$JWT_SECRET" postgrest/postgrest:v12.2.3 >/dev/null || exit 2
 for _ in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$REST_PORT/" && break; sleep 1; done
 
-ULM_IT_DB_CONTAINER="$DB" ULM_IT_REST_PORT="$REST_PORT" ULM_IT_JWT_SECRET="$JWT_SECRET" \
+export ULM_IT_DB_CONTAINER="$DB" ULM_IT_REST_PORT="$REST_PORT" ULM_IT_JWT_SECRET="$JWT_SECRET"
+if [ -n "${ULM_IT_MUTATIONS:-}" ]; then
+  scripts/stored-text-mutations.sh
+  r=$?
+else
   npx vitest run --config vitest.integration.config.ts --reporter=verbose "$@"
-r=$?
-echo "TIMER-TEST-EXIT $r"
+  r=$?
+  echo "TIMER-TEST-EXIT $r"
+fi
 exit $r

@@ -1,6 +1,7 @@
 import type { Chunk, DetectedSection, ExtractedPage } from "./types";
 import { isSkippableSectionTitle, looksLikeHeading } from "./structure";
 import { splitIntoSentences as splitTextIntoSentences } from "./sentences";
+import { cutWhole } from "@/lib/self-mastery/storable-text";
 
 const TARGET_CHUNK_TOKENS = 3000;
 const OVERLAP_TOKENS = 150;
@@ -45,8 +46,11 @@ function splitOversizedSentence(sentence: Sentence): Sentence[] {
       buf = "";
     }
     if (word.length > HARD_CAP_CHARS) {
-      for (let i = 0; i < word.length; i += HARD_CAP_CHARS) {
-        pieces.push({ text: word.slice(i, i + HARD_CAP_CHARS), page: sentence.page });
+      // cut on whole characters: half of an emoji cannot be stored, and the whole book would fail with it
+      for (let rest = word; rest.length > 0; ) {
+        const head = cutWhole(rest, HARD_CAP_CHARS);
+        pieces.push({ text: head, page: sentence.page });
+        rest = rest.slice(head.length);
       }
       continue;
     }

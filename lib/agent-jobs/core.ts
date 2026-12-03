@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ToolInputError, ToolNotFoundError } from "@/lib/mcp/tool-input-error";
 import { AGENT_JOB_KIND_DEFS, ApplyRejected, JOB_INPUT_IS_DATA, isAgentJobKind, type AgentJobKind } from "./kinds";
+import { storable } from "@/lib/self-mastery/storable-text";
 
 /**
  * The agent work queue's server side. Every state change is an RPC that acts as the caller (auth.uid()), so a
@@ -88,7 +89,7 @@ export async function submitAgentJobCore(
     applied = await def.apply(supabase, userId, { id: job.id, subjectId: job.subject_id, input: job.input }, args.result);
   } catch (e) {
     if (e instanceof ApplyRejected) {
-      await supabase.rpc("reject_agent_job_submit", { p_id: args.id, p_error: e.message });
+      await supabase.rpc("reject_agent_job_submit", { p_id: args.id, p_error: storable(e.message) });
       throw new ToolInputError(`The result was not accepted: ${e.message} Fix it and submit again.`);
     }
     await supabase.rpc("reject_agent_job_submit", { p_id: args.id, p_error: "The result couldn't be applied." });
@@ -101,7 +102,7 @@ export async function submitAgentJobCore(
 }
 
 export async function failAgentJobCore(supabase: SupabaseClient, args: { id: string; reason: string; tokenId?: string }): Promise<void> {
-  const { data, error } = await supabase.rpc("fail_agent_job", { p_id: args.id, p_reason: args.reason, p_token_id: args.tokenId ?? null });
+  const { data, error } = await supabase.rpc("fail_agent_job", { p_id: args.id, p_reason: storable(args.reason), p_token_id: args.tokenId ?? null });
   if (error) throw error;
   if (!Number(data)) throw new ToolNotFoundError(`No claimed job found with id "${args.id}" to fail.`);
 }

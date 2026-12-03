@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LlmProvider } from "./llm/types";
+import { storable } from "@/lib/self-mastery/storable-text";
 
 /**
  * the orchestration half — reads `book_sections`/`source_chunks`
@@ -142,7 +143,7 @@ export async function summarizeBookSections(
       const { error: updateError } = await supabase
         .from("book_sections")
         .update({
-          summary,
+          summary: storable(summary),
           summarized_by: summarizedBy,
           summary_model: summaryModel,
           summary_source_chunk_ids: chunkIdsUsed,

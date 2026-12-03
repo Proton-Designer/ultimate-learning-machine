@@ -1,3 +1,5 @@
+import { cutWhole, storable } from "./storable-text";
+
 /**
  * Values that reach a server action from the browser are NOT trusted to be what their type says: anyone can call an action
  * with anything (a number, an object, null, a 10 MB string). These helpers turn such a value into something safe and bounded
@@ -15,9 +17,9 @@ export const ID_MAX_CHARS = 64;
 /** How many feedback notes one call may mark as seen. */
 export const NOTE_IDS_MAX = 10;
 
-/** The value as trimmed text cut to `max` characters; anything that is not text reads as "". */
+/** The value as trimmed text of at most `max` characters, fit to be stored (storable-text.ts); anything that is not text reads as "". */
 export function textInput(value: unknown, max: number): string {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
+  return typeof value === "string" ? cutWhole(storable(value).trim(), max) : "";
 }
 
 /** The value as an id (non-empty text of at most ID_MAX_CHARS characters), or null for anything else. */

@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes, createHash, createHmac } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqualStrings, isMcpScope, OAUTH_SCOPES, generateRawToken, hashToken, last4, type McpScope } from "./tokens";
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 
 /**
  * the hand-rolled OAuth 2.1
@@ -238,8 +239,8 @@ export function validateClientRegistration(
   }
   const clientNameRaw = input.client_name;
   const clientName =
-    typeof clientNameRaw === "string" && clientNameRaw.trim().length > 0
-      ? clientNameRaw.trim().slice(0, 200)
+    typeof clientNameRaw === "string" && storable(clientNameRaw).trim().length > 0
+      ? cutWhole(storable(clientNameRaw).trim(), 200)
       : null;
   return { ok: true, redirectUris: normalized, clientName };
 }

@@ -1,4 +1,5 @@
 import type { ExtractedPage } from "./types";
+import { storable } from "@/lib/self-mastery/storable-text";
 
 const LIGATURES: Record<string, string> = {
   "ﬀ": "ff",
@@ -88,25 +89,13 @@ function stripRunningHeadersFooters(pages: ExtractedPage[]): ExtractedPage[] {
   });
 }
 
-/**
- * Postgres rejects a NUL byte (U+0000) in a `text` column
- * outright (`22P05, "unsupported Unicode escape sequence"`) — a hard
- * data-type limitation, not a validation choice. A hostile or corrupted PDF
- * whose extracted text contains a NUL byte (plausible for scanned/garbled
- * content) would make every `source_chunks`/`book_sections`/`lessons`/`cards`
- * insert containing it fail identically, every time, and a naive retry-on-
- * error worker path would burn every attempt on the same poison pill before
- * landing on a generic failure message. Stripped here, once, at the source.
- */
-function stripNulBytes(text: string): string {
-  return text.replace(/\u0000/g, "");
-}
-
 /** Runs all extraction-artefact repairs in order. */
 export function repairExtractedPages(pages: ExtractedPage[]): ExtractedPage[] {
   const withoutChrome = stripRunningHeadersFooters(pages);
   return withoutChrome.map((p) => ({
     page: p.page,
-    text: stripNulBytes(dehyphenate(collapseLigatures(p.text))),
+    // a NUL or half a character from a damaged file would make every insert holding it fail, the same way on every try: removed here, once, before
+    // sections and chunks are cut from this text, so quotes are matched against exactly what is stored
+    text: storable(dehyphenate(collapseLigatures(p.text))),
   }));
 }

@@ -103,8 +103,8 @@ if [ "$MODE" = stack ]; then
 fi
 # ---- fields and storage ----
 plant field_no_limit "$FIELDS" '    if (text.length > ABOUT_LIMITS[key]) return' '    if (text.length > 100000) return'
-plant field_not_trimmed "$FIELDS" '.replace(/\u0000/g, "").trim();' '.replace(/\u0000/g, "");'
-plant field_null_char_kept "$FIELDS" 'value.replace(/\u0000/g, "")' 'value'
+plant field_not_trimmed "$FIELDS" 'const text = storable(value).trim();' 'const text = storable(value);'
+plant field_null_char_kept "$FIELDS" 'const text = storable(value).trim();' 'const text = value.trim();'
 plant about_read_without_owner "$STORE" 'select("role, businesses, goals").eq("user_id", userId)' 'select("role, businesses, goals")'
 plant examples_read_without_owner "$STORE" 'select("lesson_id, example").eq("user_id", userId)' 'select("lesson_id, example")'
 plant example_removed_without_owner "$STORE" '.delete().eq("user_id", userId).eq("lesson_id", lessonId)' '.delete().eq("lesson_id", lessonId)'
@@ -126,7 +126,7 @@ plant long_text_not_cut "$EX" '(text ?? "").slice(0, MAX_LESSON_FIELD_CHARS)' '(
 plant answer_cut_through_a_character "$EX" 'cutWhole(example, MAX_EXAMPLE_CHARS - 1)' 'example.slice(0, MAX_EXAMPLE_CHARS - 1)'
 plant half_character_kept "$EX" 'storable(parsed.data.example)' 'parsed.data.example.replace(/\u0000/g, "")'
 plant cut_helper_cuts_through "$TEXT" 'return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);' 'return text.slice(0, max);'
-plant not_made_whole "$TEXT" '.toWellFormed()' ''
+plant not_made_whole "$TEXT" '.replace(/\p{Surrogate}/gu, "\uFFFD")' ''
 plant null_kept_by_helper "$TEXT" '.replace(/\u0000/g, "")' ''
 plant scenario_half_kept "$SCEN" 'const body = storable(fields.answer).trim();' 'const body = fields.answer.trim();'
 plant scenario_prompt_half_kept "$SCEN" 'const prompt = storable(fields.scenario_prompt).trim();' 'const prompt = fields.scenario_prompt.trim();'

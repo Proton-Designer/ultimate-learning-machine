@@ -136,6 +136,13 @@ export async function startFakes(restPort: number): Promise<Fakes> {
         }
       }
 
+      // the server's own upload (the reader writes its document back): POST or PUT /object/<bucket>/<path>
+      if ((req.method === "POST" || req.method === "PUT") && s.startsWith(`/object/${BUCKET}/`)) {
+        const path = s.slice(`/object/${BUCKET}/`.length);
+        objects.set(path, { bytes: await readBody(req), mimetype: String(req.headers["content-type"] ?? "application/octet-stream") });
+        return json(res, 200, { Key: `${BUCKET}/${path}` });
+      }
+
       // remove: DELETE /object/<bucket>   body { prefixes: [...] }
       if (req.method === "DELETE" && s === `/object/${BUCKET}`) {
         const body = JSON.parse((await readBody(req)).toString("utf8") || "{}") as { prefixes?: string[] };

@@ -58,6 +58,7 @@
 //    `wasAlreadyApplied` below.
 import type { createClient } from "@/lib/supabase/client";
 import type { NextStateForRpc } from "../fsrs-scheduler";
+import { storable } from "../storable-text";
 
 /** Browser client — replay runs client-side, after reconnect (same "browser-only concern" discipline as `timer.ts`'s `visibilitychange` wiring). */
 type TypedClient = ReturnType<typeof createClient>;
@@ -255,7 +256,7 @@ async function wasAlreadyApplied(client: TypedClient, item: PendingReview): Prom
     // grade. This one field carries the entire correctness argument above; treat
     // any future "normalise the timer for analytics" change here as a bug.
     data.elapsed_ms === item.elapsedMs &&
-    (data.answered_text ?? null) === (item.answeredText ?? null)
+    (data.answered_text ?? null) === (item.answeredText == null ? null : storable(item.answeredText))
   );
 }
 
@@ -374,8 +375,9 @@ async function replayPass(client: TypedClient, storage: QueueStorageAdapter, ses
         p_session_id: sessionId,
         p_rating: item.rating,
         p_elapsed_ms: item.elapsedMs,
-        p_answered_text: item.answeredText,
-        p_ai_feedback: item.aiFeedback as unknown as string,
+        // cleaned as it is SENT, so an answer already waiting on a device is saved too instead of being refused and dropped
+        p_answered_text: storable(item.answeredText),
+        p_ai_feedback: (item.aiFeedback === null ? null : storable(item.aiFeedback)) as unknown as string,
         p_ai_suggested_rating: item.aiSuggestedRating as unknown as number,
         p_next_state: item.nextState as unknown as never,
         p_confidence: item.confidence ?? undefined,

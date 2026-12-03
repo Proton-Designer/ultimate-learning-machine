@@ -5,6 +5,7 @@ import { describeZodIssues } from "@/lib/ai/zod-issues";
 import { ApplyRejected } from "./apply-rejected";
 import { applyBookStageResult, bookStageInstructions, bookStageOutputSchema } from "./book-stage";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
+import { storable } from "@/lib/self-mastery/storable-text";
 
 /**
  * The kinds of request-triggered AI work an agent can do through the queue (migration 277; design in
@@ -78,7 +79,7 @@ export function validateAnswerFeedback(value: unknown): { ok: true; feedback: st
   if (!json.ok) return json;
   const parsed = AnswerFeedbackSchema.safeParse(json.value);
   if (!parsed.success) return { ok: false, message: describeZodIssues(parsed.error) };
-  return { ok: true, feedback: parsed.data.feedback, suggestedRating: parsed.data.suggestedRating };
+  return { ok: true, feedback: storable(parsed.data.feedback), suggestedRating: parsed.data.suggestedRating };
 }
 
 /** Exported for tests. */
@@ -87,7 +88,7 @@ export function validateTeachBackGrade(value: unknown): { ok: true; gapFeedback:
   if (!json.ok) return json;
   const parsed = TeachBackGradeSchema.safeParse(json.value);
   if (!parsed.success) return { ok: false, message: describeZodIssues(parsed.error) };
-  return { ok: true, gapFeedback: parsed.data.gapFeedback, followUpQuestions: parsed.data.followUpQuestions };
+  return { ok: true, gapFeedback: storable(parsed.data.gapFeedback), followUpQuestions: parsed.data.followUpQuestions.map(storable) };
 }
 
 async function applyFeedbackNote(supabase: SupabaseClient, jobId: string, feedback: string, rating: number | null, followUps: string[] | null): Promise<void> {

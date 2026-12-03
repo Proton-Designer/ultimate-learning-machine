@@ -22,6 +22,9 @@ describe("About you fields", () => {
   it("a null character is dropped (the database refuses it)", () => {
     expect(cleanAbout({ ...EMPTY_ABOUT, role: "a\u0000b" })).toEqual({ ok: true, about: { ...EMPTY_ABOUT, role: "ab" } });
   });
+  it("half a character becomes the replacement sign (the database refuses it)", () => {
+    expect(cleanAbout({ ...EMPTY_ABOUT, role: "a \ud83d b" })).toEqual({ ok: true, about: { ...EMPTY_ABOUT, role: "a \uFFFD b" } });
+  });
   it("empty means all three blank", () => {
     expect(isEmptyAbout({ role: " ", businesses: "\n", goals: "" })).toBe(true);
     expect(isEmptyAbout({ ...EMPTY_ABOUT, goals: "x" })).toBe(false);
