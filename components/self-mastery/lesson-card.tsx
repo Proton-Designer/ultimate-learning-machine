@@ -78,7 +78,7 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, tries 
       <div className="flex flex-col gap-1.5">
         <p className="text-xs font-medium text-muted-foreground">In the book&apos;s words</p>
         <button type="button" onClick={() => setDrillDownOpen(true)} className="text-left transition-opacity hover:opacity-90">
-          <ProvenanceQuote quote={lesson.provenanceQuote} pageRef={lesson.pageRef} sectionTitle={lesson.sectionTitle} />
+          <ProvenanceQuote quote={lesson.provenanceQuote} pageRef={lesson.pageRef} sectionTitle={lesson.sectionTitle} timePlace={lesson.timePlace} />
         </button>
       </div>
 
@@ -149,6 +149,7 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, tries 
         quote={lesson.provenanceQuote}
         pageRef={lesson.pageRef}
         sectionTitle={lesson.sectionTitle}
+        timePlace={lesson.timePlace}
         sourceChunkId={lesson.sourceChunkId}
         readerHref={readerHref}
       />

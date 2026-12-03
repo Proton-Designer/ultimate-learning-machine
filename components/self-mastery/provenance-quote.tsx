@@ -14,12 +14,16 @@ export function ProvenanceQuote({
   quote,
   pageRef,
   sectionTitle,
+  timePlace,
 }: {
   quote: string;
   pageRef?: number | null;
   sectionTitle?: string | null;
+  /** The time in a transcript, where there are no pages. */
+  timePlace?: string | null;
 }) {
   const hasPageRef = pageRef !== null && pageRef !== undefined;
+  const place = hasPageRef ? `p. ${pageRef}` : timePlace ? `at ${timePlace}` : null;
   const hasSectionTitle = sectionTitle !== null && sectionTitle !== undefined && sectionTitle.length > 0;
   return (
     <div
@@ -34,11 +38,11 @@ export function ProvenanceQuote({
           taps through and can't see the full quote has lost the thing that
           makes AI-extracted content trustworthy. */}
       <p className="whitespace-pre-wrap break-words font-serif text-base italic text-foreground">&ldquo;{quote}&rdquo;</p>
-      {hasSectionTitle || hasPageRef ? (
+      {hasSectionTitle || place ? (
         <p className="mt-2 text-xs text-muted-foreground">
           {hasSectionTitle ? sectionTitle : null}
-          {hasSectionTitle && hasPageRef ? " · " : null}
-          {hasPageRef ? `p. ${pageRef}` : null}
+          {hasSectionTitle && place ? " · " : null}
+          {place}
         </p>
       ) : null}
     </div>

@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { placeInTranscript } from "@/lib/self-mastery/sources/timestamps";
 import { requireUser } from "@/lib/supabase/auth";
 import { averageRetrievability, type CardStateForStrength } from "./memory-strength";
 import { untypedFrom } from "./untyped-from";
@@ -21,6 +22,7 @@ interface BookRow {
   reader_word_count: number | null;
   reader_source_url: string | null;
   file_path: string | null;
+  reader_source: string | null;
 }
 
 interface LessonRow {
@@ -71,7 +73,7 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
   const now = new Date();
 
   const { data: book, error: bookError } = await untypedFrom(supabase, "books")
-    .select("id, title, author, status, stage, progress_pct, error_message, created_at, ready_at, ingestion_mode, reader_status, reader_word_count, reader_source_url, file_path")
+    .select("id, title, author, status, stage, progress_pct, error_message, created_at, ready_at, ingestion_mode, reader_status, reader_word_count, reader_source_url, file_path, reader_source")
     .eq("id", bookId)
     .eq("user_id", userId)
     .maybeSingle()
@@ -191,6 +193,15 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
     cardsByLessonId.set(c.lesson_id, list);
   }
 
+  // A text file has no pages. Where it is a transcript with times, the time is the place: read from the stored passage around each quote.
+  const quotedChunks = book.reader_source === "text" ? [...new Set(lessons.map((l) => l.source_chunk_id).filter((id): id is string => id !== null))] : [];
+  const { data: chunkRows, error: chunksError } =
+    quotedChunks.length > 0
+      ? await untypedFrom(supabase, "source_chunks").select("id, text").eq("user_id", userId).in("id", quotedChunks).returns<{ id: string; text: string }[]>()
+      : { data: [] as { id: string; text: string }[], error: null };
+  if (chunksError) throw chunksError;
+  const chunkText = new Map((chunkRows ?? []).map((c) => [c.id, c.text]));
+
   const detailLessons: BookDetailLesson[] = lessons.map((l) => {
     const lessonCards = cardsByLessonId.get(l.id) ?? [];
     const lessonCardStates = lessonCards.map((c) => toCardStateForStrength(stateByCardId.get(c.id)));
@@ -215,6 +226,7 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
       evidenceStrength: l.evidence_strength,
       provenanceQuote: l.provenance_quote,
       pageRef: l.page_ref,
+      timePlace: l.page_ref === null && l.source_chunk_id ? placeInTranscript(chunkText.get(l.source_chunk_id) ?? "", l.provenance_quote) : null,
       sourceChunkId: l.source_chunk_id,
       sectionTitle: resolveSectionTitle(l.section_id),
       memoryStrength: averageRetrievability(lessonCardStates, now),
