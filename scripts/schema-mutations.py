@@ -124,6 +124,9 @@ M = {
  'dt_dev_no_lock': [("  perform pg_advisory_xact_lock(hashtextextended('push_devices:' || new.user_id::text, 0));\n", ""),
                     ("    raise exception 'at most % notification devices per person', v_max using errcode = '53400';\n  end if;\n  return new;", "    raise exception 'at most % notification devices per person', v_max using errcode = '53400';\n  end if;\n  perform pg_sleep(0.3);\n  return new;")],
  'dt_no_bearer': ("'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')),", "'X-Other', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')),"),
+ # a key that does not carry the person, on either side, changes no behaviour the other tests try: only the catalog rule on foreign keys can see it
+ 'fk_without_user':     ('-- 6. Foreign keys (all carry user_id; SET NULL limited to its own column) -----\n', '-- 6. Foreign keys (all carry user_id; SET NULL limited to its own column) -----\nALTER TABLE ONLY public.reader_sessions ADD CONSTRAINT planted_without_user FOREIGN KEY (book_id) REFERENCES public.books(id) ON DELETE CASCADE;\n'),
+ 'fk_to_other_key':     ('-- 6. Foreign keys (all carry user_id; SET NULL limited to its own column) -----\n', '-- 6. Foreign keys (all carry user_id; SET NULL limited to its own column) -----\nALTER TABLE ONLY public.reader_sessions ADD CONSTRAINT planted_to_other_key FOREIGN KEY (user_id) REFERENCES public.books(id) ON DELETE CASCADE;\n'),
  # --- names starting rk_ are planted in the importance ranking file (20261203000700)
  # (leaving the "enable" line out changes nothing: the first file's event trigger turns row security on for every new table; so it is turned off outright)
  'rk_rls_off':          ("alter table public.lesson_importance enable row level security;", "alter table public.lesson_importance disable row level security;"),
