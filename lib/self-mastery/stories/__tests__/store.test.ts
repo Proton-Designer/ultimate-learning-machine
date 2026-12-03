@@ -49,6 +49,19 @@ describe("reading stories", () => {
     const out = await listStories(client, "u");
     expect([out.stories.length, out.more, out.stories[0]!.lessonId]).toEqual([MAX_LISTED, true, "l0"]);
   });
+  it("a full read of 400 saved rows says there are more, even when few of them can be listed; one row fewer does not", async () => {
+    for (const [count, more] of [[400, true], [399, false]] as const) {
+      const rows = Array.from({ length: count }, (_, i) => row(i));
+      const { client, calls } = fakeClient({
+        lesson_stories: [{ data: rows, error: null }],
+        lessons: [{ data: [{ id: "l0", book_id: "b" }], error: null }, { data: [], error: null }],
+        books: [{ data: [{ id: "b", title: "B" }], error: null }],
+      });
+      const out = await listStories(client, "u");
+      expect([out.stories.length, out.more]).toEqual([1, more]);
+      expect(calls.find(([t, n]) => t === "lesson_stories" && n === "limit")![2]).toEqual([400]);
+    }
+  });
   it("the table not applied yet: not available; any other error is thrown", async () => {
     for (const code of ["42P01", "PGRST205"]) {
       expect(await listStories(fakeClient({ lesson_stories: [{ error: { code } }] }).client, "u")).toEqual({ available: false, stories: [], more: false });

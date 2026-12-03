@@ -7,7 +7,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 export PATH="$HOME/.local/node/node-v24.23.0-darwin-arm64/bin:$PATH"
-UNIT=(lib/self-mastery/stories components/self-mastery/__tests__/lesson-story.test.tsx components/self-mastery/__tests__/story-player.test.tsx components/self-mastery/__tests__/own-example.test.tsx components/self-mastery/__tests__/self-mastery-library.test.tsx "app/(app)/library/__tests__/story-actions.test.ts" "app/(app)/__tests__/signed-out.test.ts")
+UNIT=(lib/self-mastery/stories components/self-mastery/__tests__/lesson-story.test.tsx components/self-mastery/__tests__/story-player.test.tsx components/self-mastery/__tests__/story-first-load.test.tsx "app/(app)/library/__tests__/ai-time-limits.test.ts" components/self-mastery/__tests__/own-example.test.tsx components/self-mastery/__tests__/self-mastery-library.test.tsx "app/(app)/library/__tests__/story-actions.test.ts" "app/(app)/__tests__/signed-out.test.ts")
 STACK=(integration-promotions/stories.itest.ts)
 if [ -n "${ULM_PR_DB_CONTAINER:-}" ]; then MODE=stack; else MODE=unit; fi
 bad=0; n=0
@@ -61,6 +61,8 @@ echo "clean run ($MODE): passes"
 
 if [ "$MODE" = stack ]; then
   # NOT planted (equivalent on a real database): the user_id filters and the books "deleted_at" filter of the list (each a second layer behind a row rule; the unit plants cover their text)
+  plant st_story_cut_through_a_character "$STORY" 'const head = cutWhole(text, end);' 'const head = text.slice(0, end);'
+  plant st_title_cut_through_a_character "$STORY" 'cutWhole(named, MAX_TITLE_CHARS)' 'named.slice(0, MAX_TITLE_CHARS)'
   plant st_archived_listed "$STORE" '.eq("user_id", userId).eq("status", "active").in("id", ids)' '.eq("user_id", userId).in("id", ids)'
   plant st_unfinished_listed "$STORE" '.eq("status", "ready").is("deleted_at", null).in("id"' '.is("deleted_at", null).in("id"'
   plant st_oldest_first "$STORE" '.order("made_at", { ascending: false })' '.order("made_at", { ascending: true })'
@@ -82,6 +84,7 @@ if [ "$MODE" = stack ]; then
   sqlplant sql_read_by_all "alter policy lesson_stories_own_row on public.lesson_stories using (true) with check (true)"
   sqlplant sql_rls_off "alter table public.lesson_stories disable row level security"
   sqlplant sql_connector "drop policy lesson_stories_no_connector on public.lesson_stories"
+  sqlplant sql_connector_may_insert "drop policy lesson_stories_no_connector on public.lesson_stories; create policy lesson_stories_no_connector on public.lesson_stories as restrictive for select to authenticated using (coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'ulm_connector', '') <> 'true')"
   sqlplant sql_signed_out "grant select, insert, delete on public.lesson_stories to anon"
   fk() { echo "alter table public.lesson_stories drop constraint lesson_stories_lesson_fkey, add constraint lesson_stories_lesson_fkey foreign key $1 on delete $2"; }
   sqlplant sql_any_lesson "$(fk '(lesson_id) references public.lessons (id)' cascade)" "$(fk '(user_id, lesson_id) references public.lessons (user_id, id)' cascade)"
@@ -92,6 +95,9 @@ if [ "$MODE" = stack ]; then
   [ $bad -eq 0 ]; exit $?
 fi
 # ---- storage ----
+plant story_cut_through_a_character "$STORY" 'const head = cutWhole(text, end);' 'const head = text.slice(0, end);'
+plant title_cut_through_a_character "$STORY" 'cutWhole(named, MAX_TITLE_CHARS)' 'named.slice(0, MAX_TITLE_CHARS)'
+plant story_half_character_kept "$STORY" 'storable(text).replace(' 'text.replace(/\u0000/g, "").replace('
 plant list_without_owner "$STORE" 'select("lesson_id, title, story, made_at").eq("user_id", userId)' 'select("lesson_id, title, story, made_at")'
 plant load_without_owner "$STORE" 'select("lesson_id, title, story").eq("user_id", userId)' 'select("lesson_id, title, story")'
 plant remove_without_owner "$STORE" '.delete().eq("user_id", userId).eq("lesson_id", lessonId)' '.delete().eq("lesson_id", lessonId)'
@@ -134,7 +140,7 @@ plant next_paused_speaks "$PLAYER" '    if (speaking) start(starts[index]!);' ' 
 plant next_playing_stops "$PLAYER" '    if (speaking) start(starts[index]!);' '    if (speaking) pause();'
 plant error_silent "$PLAYER" '{error ? "The browser'"'"'s voice stopped. Press Play to try again, or read the story below." : ended' '{ended'
 plant cannot_read_hidden "$PLAYER" '          {CANNOT_READ}' ''
-plant text_closed_without_voice "$PLAYER" 'open={!supported}' 'open={false}'
+plant text_closed_without_voice "$PLAYER" 'open={known && !supported}' 'open={false}'
 plant cut_list_not_said "$VIEW" '{list.more ? ' '{false ? '
 # ---- the lesson part ----
 plant offline_button_on "$CARDV" 'disabled={!online || busy !== null}' 'disabled={busy !== null}'
@@ -142,5 +148,38 @@ plant second_press_allowed "$CARDV" 'disabled={!online || busy !== null}' 'disab
 plant ai_mark_gone "$CARDV" 'Made by your AI. The story is invented and can be wrong.' ''
 plant result_words_hidden "$CARDV" '    else setWords(resultWords(out.value));' ''
 plant remove_failure_silent "$CARDV" '      if (!r.ok) throw new Error("not removed");' ''
+# ---- first load, the linked story, waiting times, "more" after a full read (card F5 leftovers) ----
+NARR=components/reader/use-narration.ts
+OWNV=components/self-mastery/own-example.tsx
+SCEN=lib/self-mastery/scenarios.ts
+MATCH=lib/self-mastery/concepts/run-matching.ts
+EMB=lib/ai/embeddings.ts
+BOOKPAGE="app/(app)/library/[bookId]/page.tsx"
+MAPPAGE="app/(app)/library/concepts/page.tsx"
+plant first_load_says_cannot_read "$PLAYER" '{!known ? null : supported ? (' '{supported ? ('
+plant first_load_texts_open "$PLAYER" 'open={known && !supported}' 'open={!supported}'
+plant unable_browser_never_told "$NARR" '    setSupport(can);' '    if (can) setSupport(can);'
+plant asked_before_the_browser_is "$NARR" 'known: support !== null' 'known: true'
+plant link_ignored "$PLAYER" 'window.location.hash === `#story-${s.lessonId}`' 'false'
+plant link_only_highlights "$PLAYER" '    at.current = starts[linked]!;
+' ''
+plant link_plays_by_itself "$PLAYER" '    setCurrent(linked);' '    setCurrent(linked);
+    narration.start(starts[linked]!);'
+plant link_read_on_every_draw "$PLAYER" '    // eslint-disable-next-line react-hooks/exhaustive-deps -- once: a later redraw must not move the person back
+  }, []);' '  });'
+plant link_left_below_the_screen "$PLAYER" '?.scrollIntoView?.({ block: "start" });' ';'
+plant link_shown_before_the_controls "$PLAYER" '    if (!known || !toShow.current) return;' '    if (!toShow.current) return;'
+plant story_wait_short "$CARDV" 'timeoutMs: SLOW_SAVE_TIMEOUT_MS, ' ''
+plant example_wait_short "$OWNV" 'timeoutMs: SLOW_SAVE_TIMEOUT_MS, ' ''
+plant story_limit_past_page "$STORY" 'timeoutMs: 45_000' 'timeoutMs: 56_000'
+plant example_limit_past_page "$LESSON" 'timeoutMs: 30_000' 'timeoutMs: 56_000'
+plant scenario_run_past_page "$SCEN" 'RUN_BUDGET_MS = 30_000' 'RUN_BUDGET_MS = 40_000'
+plant scenario_request_past_page "$SCEN" 'const TIMEOUT_MS = 20_000;' 'const TIMEOUT_MS = 26_000;'
+plant matching_question_past_page "$MATCH" 'timeoutMs: 20_000' 'timeoutMs: 31_000'
+plant matching_budget_past_page "$MATCH" 'TIME_BUDGET_MS = 25_000' 'TIME_BUDGET_MS = 26_000'
+plant vector_request_past_page "$EMB" 'REQUEST_TIMEOUT_MS = 30_000' 'REQUEST_TIMEOUT_MS = 31_000'
+plant book_page_shorter "$BOOKPAGE" 'maxDuration = 60' 'maxDuration = 45'
+plant map_page_shorter "$MAPPAGE" 'maxDuration = 60' 'maxDuration = 55'
+plant full_read_not_said "$STORE" ' || rows.length === MAX_ROWS' ''
 echo "unit plants: $n planted, $bad not caught"
 [ $bad -eq 0 ]

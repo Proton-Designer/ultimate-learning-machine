@@ -14,10 +14,12 @@ import { signJwt } from "../integration/fake-services";
 import type { Database } from "@/lib/supabase/database.types";
 
 const sent: string[] = [];
+/** What the fake AI answers next, when a test sets it. */
+let next: { title: string; story: string } | null = null;
 vi.mock("@/lib/ai/gateway", () => ({
   gatewayChat: async (_c: unknown, user: string, _f: string, messages: { content: string }[]) => {
     sent.push(messages.map((m) => m.content).join("\n"));
-    return { ok: true, content: JSON.stringify({ title: `story for ${user.slice(0, 1)}`, story: `${"Once upon a time. ".repeat(15)}` }) };
+    return { ok: true, content: JSON.stringify(next ?? { title: `story for ${user.slice(0, 1)}`, story: `${"Once upon a time. ".repeat(15)}` }) };
   },
 }));
 
@@ -135,6 +137,10 @@ describe("stories, as two people", () => {
     await store.removeStory(connectorA, A, id("a", 10));
     expect(count()).toBe(before);
     expect(psql(`select count(*) from public.lesson_stories where story = 'by an app'`)).toBe("0");
+    // a plain insert too (not only the app's save-or-replace): on a lesson of theirs made free for it, then put back
+    psql(`delete from public.lesson_stories where user_id = '${A}' and lesson_id = '${id("a", 11)}'`);
+    expect((await connectorA.from("lesson_stories").insert({ user_id: A, lesson_id: id("a", 11), title: "t", story: "by an app" })).error?.code).toBe("42501");
+    psql(`insert into public.lesson_stories (user_id, lesson_id, title, story) values ('${A}', '${id("a", 11)}', 's11', 'text')`);
   });
 
   it("a signed-out visitor has no rights at all", async () => {
@@ -149,6 +155,24 @@ describe("stories, as two people", () => {
       await expect(store.saveStory(dbA, A, id("a", 10), bad)).rejects.toMatchObject({ code: "23514" });
     }
     await store.saveStory(dbA, A, id("a", 10), { title: "t".repeat(200), story: "s".repeat(4000) });
+  });
+
+  it("an answer cut in the middle of an emoji, or carrying half of one, is really saved: the paid answer is not lost", async () => {
+    await expect(store.saveStory(dbA, A, id("a", 10), { title: "t", story: "half \ud83d" })).rejects.toBeTruthy(); // why: the database refuses half a character
+    const start = "word ".repeat(60);
+    const endless = `${start}${"x".repeat(3999 - start.length)}😀 tail`; // the 4000 limit falls inside the emoji
+    for (const made of [
+      { title: `${"t".repeat(119)}😀`, story: endless },
+      { title: "half \ud83d", story: `half \ude00 and a NUL\u0000 ${"word ".repeat(50)}` },
+    ]) {
+      next = made;
+      const out = await stories.makeStory(dbA, A, id("a", 10));
+      expect(out.status).toBe("made");
+      const kept = (await store.loadStories(dbA, A, [id("a", 10)])).stories.get(id("a", 10));
+      expect(kept).toEqual(out.status === "made" ? out.story : null);
+      expect(kept!.title.isWellFormed() && kept!.story.isWellFormed()).toBe(true);
+    }
+    next = null;
   });
 
   it("applying the file again keeps the rows and the rules", async () => {

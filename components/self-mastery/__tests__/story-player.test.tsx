@@ -182,3 +182,53 @@ describe("the Stories page's states", () => {
     expect(screen.getByText(/Made by your AI; they can be wrong/)).toBeInTheDocument();
   });
 });
+
+describe("coming from \"Listen in Stories\" on a lesson (the address names the story)", () => {
+  afterEach(() => window.history.replaceState(null, "", "/library/stories"));
+  const at = (hash: string) => window.history.replaceState(null, "", `/library/stories${hash}`);
+
+  it("that story is brought onto the screen, once, after the controls that push it down are there", () => {
+    const shown: [string, boolean][] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push([this.id, screen.queryByTestId("story-controls") !== null]);
+    };
+    try {
+      at("#story-l2");
+      const { rerender, unmount } = render(<StoryPlayer stories={stories} />);
+      press(/^Next/);
+      rerender(<StoryPlayer stories={[...stories]} />);
+      expect(shown).toEqual([["story-l2", true]]);
+      unmount();
+      shown.length = 0;
+      at("");
+      render(<StoryPlayer stories={stories} />);
+      expect(shown).toEqual([]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+  it("nothing plays by itself; Play starts at that story", () => {
+    at("#story-l2");
+    render(<StoryPlayer stories={stories} />);
+    expect(said).toHaveLength(0);
+    expect(now()).toHaveTextContent("Story 2 of 3: Second story");
+    press("Play");
+    expect(said.at(-1)!.text).toBe("Second story.");
+  });
+  it("it is read once: after moving on, a redraw does not move the person back", async () => {
+    at("#story-l2");
+    const { rerender } = render(<StoryPlayer stories={stories} />);
+    press(/^Next/);
+    rerender(<StoryPlayer stories={[...stories]} />);
+    expect(now()).toHaveTextContent("Story 3 of 3");
+    press("Play");
+    expect(said.at(-1)!.text).toBe("Third story.");
+  });
+  it.each(["", "#story-gone", "#story-l", "#l2"])("any other address (%j): the first story", (hash) => {
+    at(hash);
+    render(<StoryPlayer stories={stories} />);
+    expect(now()).toHaveTextContent("Story 1 of 3");
+    press("Play");
+    expect(said.at(-1)!.text).toBe("First story.");
+  });
+});

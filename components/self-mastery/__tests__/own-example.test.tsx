@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BLOCKER_WORDS, OwnExample } from "../own-example";
 import { LessonCard } from "../lesson-card";
+import { SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 
 const makeOwnExample = vi.fn();
 const removeOwnExample = vi.fn();
@@ -70,6 +71,21 @@ describe("From your world", () => {
     await click(/^Make the example again/);
     expect(screen.getByTestId("own-example-result")).toHaveTextContent(words);
     expect(screen.getByTestId("own-example-text")).toHaveTextContent("The old one.");
+  });
+  it("making an example is waited for the long time (the AI may take longer than an ordinary save)", async () => {
+    vi.useFakeTimers();
+    try {
+      makeOwnExample.mockReturnValue(new Promise(() => {}));
+      view();
+      await click(/^Example from my world/);
+      await act(() => vi.advanceTimersByTimeAsync(SLOW_SAVE_TIMEOUT_MS - 1));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { name: /^Example from my world/ })).toHaveTextContent("Asking your AI…");
+      await act(() => vi.advanceTimersByTimeAsync(2));
+      expect(screen.getByRole("alert")).toHaveTextContent("we can't tell whether an example was made");
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("no answer from the server: it can't tell, and says so", async () => {
     makeOwnExample.mockRejectedValue(new Error("network"));

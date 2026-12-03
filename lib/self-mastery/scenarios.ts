@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { gatewayChat } from "@/lib/ai/gateway";
 import { passesAntiLeak, passesCardTextSanity, passesLanguageSanity } from "@/lib/self-mastery/ingestion/invariants";
+import { storable } from "@/lib/self-mastery/storable-text";
 
 /** The most AI requests one press of the button makes. */
 export const MAX_PER_RUN = 5;
@@ -95,8 +96,8 @@ export function readScenarioReply(content: string, lesson: Pick<LessonForScenari
   }
   const fields = (parsed ?? {}) as { scenario_prompt?: unknown; answer?: unknown };
   if (typeof fields.scenario_prompt !== "string" || typeof fields.answer !== "string") return null;
-  const prompt = fields.scenario_prompt.trim();
-  const body = fields.answer.trim();
+  const prompt = storable(fields.scenario_prompt).trim();
+  const body = storable(fields.answer).trim();
   if (!prompt.endsWith("?") || prompt.length > MAX_PROMPT_CHARS || !body || body.length > MAX_ANSWER_CHARS) return null;
   if (prompt.toLowerCase().includes(lesson.title.trim().toLowerCase())) return null;
   const answer = `The idea: ${lesson.title.trim().replace(/[.!?]+$/, "")}. ${body}`;

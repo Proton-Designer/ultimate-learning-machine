@@ -152,4 +152,8 @@ describe("reading the answer", () => {
   it("drops a null character (the database refuses it)", () => {
     expect(readExample(JSON.stringify({ example: "a\u0000b" }))).toBe("ab");
   });
+  it("never leaves half a character: not where it cuts, and not one the AI sent", () => {
+    expect(readExample(JSON.stringify({ example: `${"a".repeat(MAX_EXAMPLE_CHARS - 2)}😀${"b".repeat(20)}` }))).toBe(`${"a".repeat(MAX_EXAMPLE_CHARS - 2)}…`);
+    expect(readExample(JSON.stringify({ example: "half \ud83d of one" }))).toBe("half \ufffd of one");
+  });
 });

@@ -6,6 +6,8 @@ import { createNarrator, type Narrator, type SpeechVoiceInfo } from "@/lib/reade
 import { createWebSpeechBackend, isSpeechSupported, watchVoices } from "@/lib/reader/web-speech-backend";
 
 export interface NarrationControls {
+  /** False until the browser has been asked (on the server and while mounting): `supported` says nothing yet. */
+  known: boolean;
   /** False on the server, while mounting, and in browsers without the Web Speech API. */
   supported: boolean;
   voices: SpeechVoiceInfo[];
@@ -27,7 +29,8 @@ export function useNarration(opts: {
   onFinish: () => void;
 }): NarrationControls {
   const { words } = opts;
-  const [supported, setSupported] = useState(false);
+  /** null = the browser has not been asked yet. */
+  const [support, setSupport] = useState<boolean | null>(null);
   const [voices, setVoices] = useState<SpeechVoiceInfo[]>([]);
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,11 +41,11 @@ export function useNarration(opts: {
   });
 
   useEffect(() => {
-    if (!isSpeechSupported()) return;
+    const can = isSpeechSupported();
     // Feature detection has to wait for mount: the server render cannot know the browser.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSupported(true);
-    return watchVoices(setVoices);
+    setSupport(can);
+    if (can) return watchVoices(setVoices);
   }, []);
 
   useEffect(() => {
@@ -85,5 +88,5 @@ export function useNarration(opts: {
   }, []);
   const restart = useCallback(() => narratorRef.current?.restart(), []);
 
-  return { supported, voices, speaking, error, start, pause, restart };
+  return { known: support !== null, supported: support === true, voices, speaking, error, start, pause, restart };
 }

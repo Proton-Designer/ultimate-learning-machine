@@ -101,6 +101,13 @@ describe("what a reply must pass before it becomes a card", () => {
   const l = { title: "Spacing effect", core_claim: "Spreading study over days beats cramming." };
   const read = (fields: unknown) => readScenarioReply(typeof fields === "string" ? fields : JSON.stringify(fields), l);
 
+  it("half a character or a NUL from the AI does not cost the card: the database would refuse them", () => {
+    const out = read({ scenario_prompt: GOOD.scenario_prompt.replace("induction", "induction \ud83d\u0000"), answer: `${GOOD.answer} \ude00 Then check.` })!;
+    expect(out.prompt).toContain("induction \ufffd");
+    expect(out.answer).toContain("\ufffd Then check.");
+    expect(out.prompt + out.answer).not.toContain("\u0000");
+  });
+
   it("a good reply: the question as written, the answer starting with the idea's name; a code fence is accepted", () => {
     expect(read(GOOD)).toEqual({ prompt: GOOD.scenario_prompt, answer: `The idea: Spacing effect. ${GOOD.answer}` });
     expect(read("```json\n" + JSON.stringify(GOOD) + "\n```")).not.toBeNull();

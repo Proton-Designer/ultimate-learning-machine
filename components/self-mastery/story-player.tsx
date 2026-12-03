@@ -38,7 +38,29 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
       setEnded(true);
     },
   });
-  const { restart, pause, start, speaking, supported, error } = narration;
+  const { restart, pause, start, speaking, known, supported, error } = narration;
+
+  /** The story named in the address, until it has been brought onto the screen. */
+  const toShow = useRef<string | null>(null);
+
+  // "Listen in Stories" on a lesson names its story in the address: Play then starts there. Read once, after the page is in the browser; nothing plays by itself.
+  useEffect(() => {
+    const linked = stories.findIndex((s) => window.location.hash === `#story-${s.lessonId}`);
+    if (linked < 0) return;
+    toShow.current = stories[linked]!.lessonId;
+    at.current = starts[linked]!;
+    // the address is only known in the browser: the server render cannot read it
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCurrent(linked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once: a later redraw must not move the person back
+  }, []);
+
+  // the controls and the buttons appear once the browser has been asked and push the stories down, so the named one is brought into view after that
+  useEffect(() => {
+    if (!known || !toShow.current) return;
+    document.getElementById(`story-${toShow.current}`)?.scrollIntoView?.({ block: "start" });
+    toShow.current = null;
+  }, [known]);
 
   // a new speed applies at once to what is being read
   useEffect(() => {
@@ -63,7 +85,7 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {supported ? (
+      {!known ? null : supported ? (
         <div className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card p-4" data-testid="story-controls">
           <p className="text-sm [overflow-wrap:anywhere]" data-testid="now-story">
             Story {here + 1} of {stories.length}: <span className="font-medium">{stories[here]?.title}</span>
@@ -118,7 +140,7 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
                 <Play aria-hidden className="size-4" /> Play from here
               </Button>
             ) : null}
-            <details className="w-full min-w-0" open={!supported}>
+            <details className="w-full min-w-0" open={known && !supported}>
               <summary className="min-h-11 cursor-pointer py-3 text-sm">Read the text</summary>
               <StoryText text={s.story} />
             </details>
