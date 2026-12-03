@@ -176,6 +176,16 @@ function fakeText(json) {
     while (lines.length < 10) lines.push({ speaker: lines.length % 2 ? "B" : "A", text: filler });
     return JSON.stringify({ title: `Local fake conversation ${n}`, lines });
   }
+  // role-play practice: a made-up reply in the other part; made-up feedback that quotes the reader once truly and once not
+  if (typeof system === "string" && /playing the other side in a practice/i.test(system)) {
+    return JSON.stringify({ reply: "Local fake reply in the other part: I hear you, but why now? No real AI service was used." });
+  }
+  if (typeof system === "string" && /feedback on a practice conversation/i.test(system)) {
+    const sent = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/<conversation>\n(.*)\n<\/conversation>/)?.[1];
+    let mine = "";
+    try { mine = JSON.parse(sent ?? "[]").find((l) => l.who === "you")?.text ?? ""; } catch { /* not JSON */ }
+    return JSON.stringify({ well: [{ point: "Local fake: you opened plainly.", quote: mine.slice(0, 30) }, { point: "Local fake: a made-up quote.", quote: "words nobody wrote here" }], missed: [{ point: "Local fake: you did not ask what they need.", quote: "" }], try: "Local fake: ask one question before you argue. No real AI service was used." });
+  }
   // "ask your library": one made-up statement that names a sent passage (and one that was not), one that names none
   if (typeof system === "string" && /numbered passages from their own books/i.test(system)) {
     return JSON.stringify({ claims: [{ text: "Local fake statement drawn from the first passage. No real AI service was used.", from: [1, 99] }, { text: "Local fake statement with no passage.", from: [] }] });

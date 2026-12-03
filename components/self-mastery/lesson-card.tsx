@@ -10,6 +10,7 @@ import { PromoteLessonSheet } from "@/components/promotions/promote-lesson-sheet
 import { LessonTries } from "@/components/promotions/lesson-tries";
 import { OwnExample } from "./own-example";
 import { LessonStory } from "./lesson-story";
+import { LessonPractice } from "./lesson-practice";
 import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import type { Story } from "@/lib/self-mastery/stories/store";
 import type { LessonTry, PromotionOfLesson } from "@/lib/promotions/types";
@@ -103,6 +104,8 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, tries 
       ) : story ? (
         <LessonStory lessonId={lesson.id} lessonTitle={lesson.title} initial={story.story} />
       ) : null}
+
+      <LessonPractice lessonId={lesson.id} lessonTitle={lesson.title} />
 
       {promotion === "unknown" ? null : <PromoteLessonSheet lessonId={lesson.id} lessonTitle={lesson.title} actionTemplate={lesson.actionTemplate} existingPromotion={promotion} />}
       <LessonTries tries={tries} />
