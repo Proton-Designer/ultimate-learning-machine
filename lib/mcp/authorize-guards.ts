@@ -1,5 +1,5 @@
 /**
- * P4-13: pure checks for the OAuth authorize endpoint
+ * pure checks for the OAuth authorize endpoint
  * (app/api/mcp/oauth/authorize/route.ts). No I/O, so each is unit-testable.
  */
 

@@ -253,9 +253,10 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
       .catch(() => {});
   }
 
-  function advanceToNextCardOrInterstitial() {
+  /** `counted: false` for a rating that could not be saved for good: the session moves on, but "You reviewed N cards" does not include it. */
+  function advanceToNextCardOrInterstitial(counted = true) {
     cardsSinceInterstitialRef.current += 1;
-    setGradedThisOpen((n) => n + 1);
+    if (counted) setGradedThisOpen((n) => n + 1);
     resetCardInputs();
     const isLastCard = cardIndex + 1 >= sequence.length;
     // A self-explanation interstitial falls every 4-6 cards, right after grading one
@@ -302,6 +303,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
     setError(null);
     setNotice(null);
     setIsSubmitting(true);
+    let counted = true; // false when this rating was lost for good (see below)
     try {
       {
         // Step 1, reading the card's current state: nothing is queued yet, so failing here (or getting no answer) is a plain error and a
@@ -353,6 +355,9 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
         } else {
           const result = sent.value;
           const permanentFailure = result.failures.find((f) => f.classification === "permanent");
+          // Lost for good (refused for ever, or given up on after too many tries): never counted in "You reviewed N cards". A rating that is only
+          // waiting in the queue on this device (transient-retrying) still is: it will be sent.
+          if (result.failures.some((f) => f.cardId === currentCard.id && (f.classification === "permanent" || f.classification === "transient-exhausted"))) counted = false;
           if (permanentFailure) {
             // Rare, and by definition unrecoverable by retrying -- surface it
             // rather than silently dropping the attempt, but don't block the
@@ -367,7 +372,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
         // safely queued and will replay on the next reconnect, and the
         // session keeps moving. Nothing here blocks on it.
       }
-      advanceToNextCardOrInterstitial();
+      advanceToNextCardOrInterstitial(counted);
     } catch {
       setError("Couldn't save that grade. Try again.");
     } finally {

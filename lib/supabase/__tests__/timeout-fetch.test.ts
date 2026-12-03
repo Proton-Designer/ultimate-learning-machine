@@ -125,4 +125,49 @@ describe("timeoutFetch: a database or auth call that never answers ends with an 
     expect(REST_TIMEOUT_MS).toBe(20_000);
     expect(typeof timeoutFetch).toBe("function");
   });
+  describe("15g (finding a): the limit is chosen by the PATH of the address, never by text in its query", () => {
+    const hangs = () => vi.fn((_u: unknown, init?: RequestInit) => hang(init?.signal));
+    it("a REST call whose query mentions /storage/v1/ is still cut off at the REST limit (it is not mistaken for Storage)", async () => {
+      const base = hangs();
+      const f = createTimeoutFetch(base as never, { authMs: 1000, restMs: 2000 });
+      const caught = f("https://p.example/rest/v1/chunks?text=ilike.*%2Fstorage%2Fv1%2F*&note=/storage/v1/x", { method: "GET" }).then(() => null, (e) => e);
+      await vi.advanceTimersByTimeAsync(2001);
+      expect(await caught).toBeTruthy();
+    });
+    it("a REST call whose query mentions /auth/v1/ gets the REST limit, not the shorter auth one", async () => {
+      const base = hangs();
+      const f = createTimeoutFetch(base as never, { authMs: 1000, restMs: 2000 });
+      let settled = false;
+      const caught = f("https://p.example/rest/v1/books?title=eq./auth/v1/user", { method: "GET" }).then(() => null, (e) => { settled = true; return e; });
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(settled).toBe(false); // an auth limit (1000) would have ended it by now
+      await vi.advanceTimersByTimeAsync(600);
+      expect(await caught).toBeTruthy();
+    });
+    it("a Storage call stays exempt even when its query mentions /rest/v1/ or /auth/v1/, and an auth call whose query mentions /storage/v1/ keeps its auth limit", async () => {
+      const seen: { signal?: AbortSignal | null } = {};
+      const slow = vi.fn(async (_u: unknown, init?: RequestInit) => {
+        seen.signal = init?.signal;
+        await new Promise((r) => setTimeout(r, 60_000));
+        return new Response("stored");
+      });
+      const f = createTimeoutFetch(slow as never, { authMs: 1000, restMs: 2000 });
+      const p = f("https://p.example/storage/v1/object/books/x?next=/rest/v1/a&b=/auth/v1/c", { method: "POST" });
+      await vi.advanceTimersByTimeAsync(60_001);
+      expect((await p).status).toBe(200);
+      expect(seen.signal).toBeUndefined(); // never given a clock
+      const base = hangs();
+      const g = createTimeoutFetch(base as never, { authMs: 1000, restMs: 2000 });
+      const caught = g("https://p.example/auth/v1/token?redirect_to=/storage/v1/x", { method: "POST" }).then(() => null, (e) => e);
+      await vi.advanceTimersByTimeAsync(1001);
+      expect(await caught).toBeTruthy();
+    });
+    it("a relative or odd address still works (the path is cut before ? and #)", async () => {
+      const base = hangs();
+      const f = createTimeoutFetch(base as never, { authMs: 1000, restMs: 2000 });
+      const caught = f("/rest/v1/books?x=/storage/v1/", { method: "GET" }).then(() => null, (e) => e);
+      await vi.advanceTimersByTimeAsync(2001);
+      expect(await caught).toBeTruthy();
+    });
+  });
 });

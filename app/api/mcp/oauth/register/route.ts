@@ -6,7 +6,7 @@ import { registerOAuthClient, requestIpHash } from "@/lib/mcp/oauth";
 
 /**
  * RFC 7591 Dynamic Client Registration. Claude's connector UI requires DCR
- * (R1/PROGRAM-PLAN.md — it still targets the 2025-11-25 auth spec, where DCR
+ * (it still targets the 2025-11-25 auth spec, where DCR
  * is not yet deprecated in favor of CIMD); this is that endpoint.
  *
  * PUBLIC AND UNAUTHENTICATED, BY DESIGN — RFC 7591 assumes no prior
@@ -14,7 +14,7 @@ import { registerOAuthClient, requestIpHash } from "@/lib/mcp/oauth";
  * dynamic registration. This does NOT grant access to anything by itself:
  * see app/api/mcp/oauth/authorize/route.ts's mandatory consent screen for
  * why registering a client is closer to signing a guestbook than to gaining
- * entry — the red-team finding (PROGRAM-PLAN.md, R2 resolution) is that this
+ * entry — the red-team finding is that this
  * endpoint's public nature is exactly why that consent step cannot be
  * skipped, not that this endpoint itself is unsafe to expose.
  */
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   }
 
   const supabase = createServiceRoleClient();
-  // P4-13: limited per client IP per hour (keyed hash only; see hashRegistrationIp).
+  // limited per client IP per hour (keyed hash only; see hashRegistrationIp).
   const result = await registerOAuthClient(supabase, body as Record<string, unknown>, {
     ipHash: requestIpHash(request.headers),
   });

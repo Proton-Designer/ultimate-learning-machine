@@ -81,8 +81,8 @@ if [ "$MODE" = stack ]; then
     .select('
   plant st_code_never_marked_used "$O" '.update({ used_at: new Date().toISOString() })' '.update({ code_challenge_method: "S256" })'
   plant st_revoked_token_accepted "$T" '  if (row.revoked_at) return null;
-  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked' '  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked'
-  plant st_expired_token_accepted "$T" '  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked' ''
+  if (isTokenExpired(row.expires_at)) return null; // expired is as dead as revoked' '  if (isTokenExpired(row.expires_at)) return null; // expired is as dead as revoked'
+  plant st_expired_token_accepted "$T" '  if (isTokenExpired(row.expires_at)) return null; // expired is as dead as revoked' ''
   plant st_raw_access_token_stored "$T" 'token_hash: hashToken(rawToken),' 'token_hash: rawToken,'
   plant st_raw_code_stored "$O" 'code_hash: sha256Hex(rawCode),' 'code_hash: rawCode,'
   plant st_raw_refresh_stored "$O" '    token_hash: sha256Hex(rawRefreshToken),
@@ -181,8 +181,8 @@ plant banned_person_active "$AU" '  if (user.banned_until && new Date(user.banne
 plant active_check_skipped_at_acting "$AA" '  if (!(await isUserActive(serviceClient, verified.userId))) return null;' ''
 plant active_check_skipped_at_token "$RT" 'if (!(await isUserActive(supabase, consumed.userId))) {' 'if (false) {'
 plant revoked_token_accepted "$T" '  if (row.revoked_at) return null;
-  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked' '  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked'
-plant expired_token_accepted "$T" '  if (isTokenExpired(row.expires_at)) return null; // P4-12: expired is as dead as revoked' ''
+  if (isTokenExpired(row.expires_at)) return null; // expired is as dead as revoked' '  if (isTokenExpired(row.expires_at)) return null; // expired is as dead as revoked'
+plant expired_token_accepted "$T" '  if (isTokenExpired(row.expires_at)) return null; // expired is as dead as revoked' ''
 plant signs_even_when_inactive "$AA" '  if (!(await isUserActive(serviceClient, verified.userId))) return null;
 ' '  await isUserActive(serviceClient, verified.userId);
 '
