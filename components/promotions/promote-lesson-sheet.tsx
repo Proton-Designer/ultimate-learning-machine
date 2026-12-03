@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { promoteLesson } from "@/app/(app)/personal/promotion-actions";
 import { runSave } from "@/lib/client/run-save";
 import { SignInLink } from "@/components/ui/save-problem";
-import { ACTION_MAX_CHARS, CUE_MAX_CHARS, actionPart, cuePart, fromBookAction, planSentence } from "@/lib/promotions/plan";
+import { actionOver, cueOver, fromBookAction, planSentence } from "@/lib/promotions/plan";
 import { hasAction, type PromotionOfLesson } from "@/lib/promotions/types";
 
 const TEXTAREA_CLASS =
@@ -62,11 +62,12 @@ export function PromoteLessonSheet({
 
   if (!hasAction(actionTemplate)) return null;
 
-  const plan = planSentence(parts.cue, parts.action);
-  // a longer text is never cut behind the person's back: it has to be shortened first
-  const overCue = cuePart(parts.cue).length - CUE_MAX_CHARS;
-  const overAction = actionPart(parts.action).length - ACTION_MAX_CHARS;
-  const ready = plan !== "" && overCue <= 0 && overAction <= 0;
+  // a longer text is never cut behind the person's back: it has to be shortened first (the server asks the same question)
+  const overCue = cueOver(parts.cue);
+  const overAction = actionOver(parts.action);
+  const fits = overCue === 0 && overAction === 0;
+  const plan = fits ? planSentence(parts.cue, parts.action) : "";
+  const ready = plan !== "";
 
   function handleOpenChange(next: boolean) {
     if (isPending) return;
@@ -157,7 +158,7 @@ export function PromoteLessonSheet({
           <p className="text-xs text-muted-foreground">The book&rsquo;s wording is filled in as far as it goes. Change both to yours: you&rsquo;re the one doing it.</p>
         </div>
         <p className="text-sm" data-testid="promote-plan">
-          {plan ? <>Your plan: {plan}</> : <span className="text-muted-foreground">Write both parts to see your plan.</span>}
+          {plan ? <>Your plan: {plan}</> : <span className="text-muted-foreground">{fits ? "Write both parts to see your plan." : "Shorten what is too long to see your plan."}</span>}
         </p>
         {error && (
           <p className="text-sm text-destructive" role="alert" data-testid="promote-error">

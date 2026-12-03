@@ -5,8 +5,8 @@ import { getProfile, requireUser } from "@/lib/supabase/auth";
 import { idInput, textInput } from "@/lib/self-mastery/action-input";
 import { promoteLessonCore, recordVerdictCore } from "@/lib/promotions/actions-core";
 import { safeTimezone } from "@/lib/promotions/check-in";
-import { BOTH_PARTS_MESSAGE, GENERIC_MESSAGE, PromotionMessage } from "@/lib/promotions/messages";
-import { ACTION_MAX_CHARS, CUE_MAX_CHARS, planSentence } from "@/lib/promotions/plan";
+import { BOTH_PARTS_MESSAGE, GENERIC_MESSAGE, PromotionMessage, TOO_LONG_MESSAGE } from "@/lib/promotions/messages";
+import { actionOver, cueOver, planSentence } from "@/lib/promotions/plan";
 import { isVerdict, type ActionResult } from "@/lib/promotions/types";
 
 /**
@@ -39,7 +39,11 @@ export async function promoteLesson(input: unknown): Promise<ActionResult<{ prom
   const raw = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
   const lessonId = idInput(raw.lessonId);
   if (!lessonId) return { ok: false, message: BAD_INPUT };
-  const acceptedText = planSentence(textInput(raw.cue, CUE_MAX_CHARS), textInput(raw.action, ACTION_MAX_CHARS));
+  const cue = typeof raw.cue === "string" ? raw.cue : "";
+  const action = typeof raw.action === "string" ? raw.action : "";
+  // measured as the screen measures, and refused rather than cut: what is saved is what was shown
+  if (cueOver(cue) > 0 || actionOver(action) > 0) return { ok: false, message: TOO_LONG_MESSAGE };
+  const acceptedText = planSentence(cue, action);
   if (!acceptedText) return { ok: false, message: BOTH_PARTS_MESSAGE };
 
   let result: { promotionId: string };

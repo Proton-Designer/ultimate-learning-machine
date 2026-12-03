@@ -69,12 +69,38 @@ describe("promoteLesson", () => {
     expect(revalidated.mock.calls).toEqual([["/library"], ["/library/[bookId]", "page"], ["/review"]]);
   });
 
-  it("each part is cut to its limit (a 10 MB text never reaches the database), never through a character", async () => {
-    await promoteLesson({ lessonId: LESSON, cue: `${"c".repeat(299)}😀${"c".repeat(10_000_000)}`, action: "a".repeat(10_000_000) });
-    const input = promoteCore.mock.calls[0]![3] as { acceptedText: string };
-    expect(input.acceptedText).toBe(`If ${"c".repeat(299)}, I'll ${"a".repeat(700)}.`);
+  const TOO_LONG = { ok: false, message: "That's too long: \u201cIf this happens\u201d holds 300 characters and \u201cI\u2019ll\u201d holds 700. Nothing was saved." };
+  const saved = () => (promoteCore.mock.calls.at(-1)![3] as { acceptedText: string }).acceptedText;
+  const A298 = "a".repeat(298);
+
+  it.each<[string, string, string, string]>([
+    ["words the form already says before a long 'when'", `When ${"c".repeat(300)}`, "walk", `If ${"c".repeat(300)}, I'll walk.`],
+    ["'then I will' before a long action", "lunch ends", `then I will ${"w".repeat(700)}`, `If lunch ends, I'll ${"w".repeat(700)}.`],
+    ["double spaces and pasted line breaks", `  ${A298}   \n\n b  `, "walk", `If ${A298} b, I'll walk.`],
+    ["end marks after a part that is just long enough", `${"c".repeat(300)}......`, `${"w".repeat(699)}.,;  `, `If ${"c".repeat(300)}, I'll ${"w".repeat(699)}.`],
+    ["a character of two halves at the very end", `${"c".repeat(298)}😀`, "walk", `If ${"c".repeat(298)}😀, I'll walk.`],
+  ])("a part that fits as shown is saved whole: %s", async (_name, cue, action, sentence) => {
+    expect(await promoteLesson({ lessonId: LESSON, cue, action })).toEqual({ ok: true, promotionId: "p1" });
+    expect(saved()).toBe(sentence);
+  });
+
+  it.each<[string, string, string]>([
+    ["'when' one too many", `When ${"c".repeat(301)}`, "walk"],
+    ["action one too many", "lunch ends", `I'll ${"w".repeat(701)}`],
+    ["a character of two halves across the limit", `${"c".repeat(299)}😀`, "walk"],
+    ["a 10 MB 'when'", "c".repeat(10_000_000), "walk"],
+    ["a 10 MB action of spaces and dots", "lunch ends", `walk ${". ".repeat(5_000_000)}x`],
+    ["more raw text than is ever looked into, though little would be left of it", `lunch${" ".repeat(5_000)}`, "walk"],
+  ])("a part that is too long is refused with words, never shortened: %s", async (_name, cue, action) => {
+    const started = Date.now();
+    expect(await promoteLesson({ lessonId: LESSON, cue, action })).toEqual(TOO_LONG);
+    expect(promoteCore).not.toHaveBeenCalled();
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it("what cannot be stored is made storable before it is measured and saved", async () => {
     await promoteLesson({ lessonId: LESSON, cue: "a\u0000b \ud83d", action: "walk" });
-    expect((promoteCore.mock.calls[1]![3] as { acceptedText: string }).acceptedText).toBe("If ab \ufffd, I'll walk.");
+    expect(saved()).toBe("If ab \ufffd, I'll walk.");
   });
 
   it("values that are not what they should be never crash the action: a bad id is refused; a missing part is asked for; nothing reaches the core", async () => {

@@ -75,7 +75,7 @@ plant unit session_checked_after_values "$PA" 'export async function promoteLess
   if (!lessonId) return { ok: false, message: BAD_INPUT };
   const { supabase, userId } = await requireUser();'
 plant unit any_verdict_text_accepted "$PA" "!isVerdict(raw.verdict) || " ""
-plant unit text_not_capped "$PA" "textInput(raw.cue, CUE_MAX_CHARS)" 'String(raw.cue ?? "")'
+plant unit text_not_capped "$PA" "if (cueOver(cue) > 0 || actionOver(action) > 0)" "if (false)"
 plant unit failed_save_clears_the_text "$SH" "        setError(result.message);
         return;" '        setError(result.message);
         setParts({ cue: "", action: "" });
@@ -131,7 +131,16 @@ plant unit parts_not_required "$PA" '  if (!acceptedText) return { ok: false, me
 ' ''
 plant unit review_not_redrawn "$PA" '  revalidatePath("/review");
 ' ''
-plant unit too_long_cut_silently "$SH" 'const ready = plan !== "" && overCue <= 0 && overAction <= 0;' 'const ready = plan !== "";'
+plant unit too_long_offered_on_screen "$SH" 'const plan = fits ? planSentence(parts.cue, parts.action) : "";' 'const plan = planSentence(parts.cue, parts.action);'
+# the server measures what the screen measures, and never shortens (the lead's finding on the first version)
+plant unit server_cuts_raw_text "$PA" '  const cue = typeof raw.cue === "string" ? raw.cue : "";
+  const action = typeof raw.action === "string" ? raw.action : "";' '  const cue = textInput(raw.cue, 300);
+  const action = textInput(raw.action, 700);'
+plant unit measured_before_words_taken_off "$PL" 'return Math.max(0, part(text).length - max);' 'return Math.max(0, text.length - max);'
+plant unit one_too_many_let_in "$PL" 'return Math.max(0, part(text).length - max);' 'return Math.max(0, part(text).length - max - 1);'
+plant unit raw_text_not_bounded "$PL" '  if (text.length > RAW_PART_MAX_CHARS) return text.length - max;
+' ''
+plant unit when_measured_with_action_limit "$PL" 'export const cueOver = (text: string) => over(text, cuePart, CUE_MAX_CHARS);' 'export const cueOver = (text: string) => over(text, cuePart, ACTION_MAX_CHARS);'
 # ---- one answer saved once, with what happened ----
 plant unit answer_id_drawn "$AC" 'const id = answerId(userId, input.promotionId, input.answered);' 'const id = crypto.randomUUID();'
 plant unit answer_id_same_every_time "$AC" '`ulm-verdict:${userId}:${promotionId}:${answered}`' '`ulm-verdict:${userId}:${promotionId}`'

@@ -84,6 +84,18 @@ describe("PromoteLessonSheet", () => {
     off();
   });
 
+  it("a part that fits once the form's own words are taken off is shown whole and sent as typed (the server measures the same)", async () => {
+    const user = userEvent.setup();
+    renderSheet();
+    await user.click(screen.getByTestId("promote-lesson-trigger"));
+    await user.click(await findCue());
+    await user.paste(`When ${"c".repeat(300)}`);
+    expect(screen.queryByText(/characters too long/)).toBeNull();
+    expect(screen.getByTestId("promote-plan")).toHaveTextContent(`Your plan: If ${"c".repeat(300)}, I'll review a card after lunch.`);
+    await user.click(screen.getByTestId("promote-submit"));
+    await waitFor(() => expect(promoteLessonMock).toHaveBeenCalledWith({ lessonId: L1, cue: `When ${"c".repeat(300)}`, action: "review a card after lunch." }));
+  });
+
   it("a part that is too long is said and not saved: nothing is cut behind the person's back", async () => {
     const user = userEvent.setup();
     renderSheet({ actionTemplate: `When a meeting ends, ${"x".repeat(705)}` });
@@ -91,6 +103,7 @@ describe("PromoteLessonSheet", () => {
     await findCue();
     expect(screen.getByText("5 characters too long.")).toBeInTheDocument();
     expect(screen.getByTestId("promote-submit")).toBeDisabled();
+    expect(screen.getByTestId("promote-plan")).toHaveTextContent("Shorten what is too long to see your plan.");
     await user.click(cue());
     await user.paste("y".repeat(300));
     expect(screen.getAllByText(/characters too long/)).toHaveLength(2);

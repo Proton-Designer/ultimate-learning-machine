@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionPart, cuePart, fromBookAction, planSentence } from "../plan";
+import { RAW_PART_MAX_CHARS, actionOver, actionPart, cueOver, cuePart, fromBookAction, planSentence } from "../plan";
 
 describe("a plan as one sentence", () => {
   it("joins the two parts; words the form already says are not said twice", () => {
@@ -16,6 +16,18 @@ describe("a plan as one sentence", () => {
   });
   it("one part missing: no sentence", () => {
     for (const [cue, action] of [["", "walk"], ["lunch", ""], ["   ", "walk"], ["if", "walk"], ["lunch", "I'll"], ["lunch", ", ; "]]) expect(planSentence(cue!, action!)).toBe("");
+  });
+});
+
+describe("how long a part may be", () => {
+  it("is measured on the part as it will be saved", () => {
+    expect([cueOver(`When ${"c".repeat(300)}...`), cueOver(`When ${"c".repeat(301)}`)]).toEqual([0, 1]);
+    expect([actionOver(`then I will ${"w".repeat(700)} , `), actionOver("w".repeat(705))]).toEqual([0, 5]);
+  });
+  it("a raw text too long to be looked into is too long", () => {
+    expect(cueOver(`c${" ".repeat(RAW_PART_MAX_CHARS - 1)}`)).toBe(0);
+    expect(cueOver(`c${" ".repeat(RAW_PART_MAX_CHARS)}`)).toBe(RAW_PART_MAX_CHARS + 1 - 300);
+    expect(actionOver("w".repeat(RAW_PART_MAX_CHARS + 1))).toBe(RAW_PART_MAX_CHARS + 1 - 700);
   });
 });
 
