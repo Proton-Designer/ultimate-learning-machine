@@ -27,25 +27,33 @@ beforeEach(() => {
 
 describe("the podcast actions", () => {
   it("the person comes from the session; a made part redraws the page, a refused one does not", async () => {
-    expect(await makePodcastPart(ID, "book")).toEqual({ status: "made" });
-    expect(makePart.mock.calls[0]).toEqual(["client", "user-1", ID, "book"]);
+    expect(await makePodcastPart(ID, "book", [ID])).toEqual({ status: "made" });
+    expect(makePart.mock.calls[0]).toEqual(["client", "user-1", ID, "book", [ID]]);
     expect(revalidatePath).toHaveBeenCalledWith("/library/[bookId]/podcast", "page");
     revalidatePath.mockClear();
     makePart.mockResolvedValue({ status: "blocked", blocker: "no_key" });
-    await makePodcastPart(ID, ID);
+    await makePodcastPart(ID, ID, [ID, ID, ID, ID]);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
   it.each([["no", "book"], [ID, "everything"], [ID, ""]])("something that is not a book and a topic goes nowhere: %s %s", async (book, topic) => {
-    expect(await makePodcastPart(book, topic)).toEqual({ status: "blocked", blocker: "no_topic" });
+    expect(await makePodcastPart(book, topic, [ID])).toEqual({ status: "blocked", blocker: "no_topic" });
+    expect(makePart).not.toHaveBeenCalled();
+  });
+  it.each<[string, unknown]>([["none", []], ["five", [ID, ID, ID, ID, ID]], ["not ids", ["x"]], ["not a list", ID], ["left out", undefined]])("nor a list of lessons that cannot be a part: %s", async (_name, listed) => {
+    expect(await makePodcastPart(ID, "book", listed as string[])).toEqual({ status: "blocked", blocker: "no_topic" });
     expect(makePart).not.toHaveBeenCalled();
   });
   it("removing: own part only, and a failure is said", async () => {
     expect(await removePodcastPart(ID)).toEqual({ ok: true });
     expect(removePart.mock.calls[0]).toEqual(["client", "user-1", ID]);
+    // the page is drawn again, or the removed part would stay on screen
+    expect(revalidatePath).toHaveBeenCalledWith("/library/[bookId]/podcast", "page");
+    revalidatePath.mockClear();
     removePart.mockRejectedValue(new Error("x"));
     expect(await removePodcastPart(ID)).toEqual({ ok: false });
     expect(await removePodcastPart("no")).toEqual({ ok: false });
     expect(removePart).toHaveBeenCalledTimes(2);
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
 

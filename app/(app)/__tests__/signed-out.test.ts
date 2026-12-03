@@ -101,7 +101,7 @@ function argsFor(name: string): unknown[] {
     case "writeScenarioQuestions":
       return [ID];
     case "makePodcastPart":
-      return [ID, "book"];
+      return [ID, "book", [ID]];
     case "removePodcastPart":
       return [ID];
     case "searchMyLibrary":

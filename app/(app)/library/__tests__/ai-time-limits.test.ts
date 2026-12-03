@@ -82,7 +82,7 @@ describe("AI calls end inside their page's time limit", () => {
     expect([bookPage, conceptsPage, podcastPage]).toEqual([60, 60, 60]);
   });
   it("a part of a podcast (podcast page)", async () => {
-    await makePart(database, "u", "b", "book");
+    await makePart(database, "u", "b", "book", ["l"]);
     fits(theOneLimit(), podcastPage);
   });
   it("a story (book page)", async () => {

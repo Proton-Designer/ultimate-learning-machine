@@ -44,7 +44,7 @@ export function questionFor(lessons: readonly PodcastLesson[]): string {
   return `<lessons>\n${JSON.stringify(data).replace(/</g, "\\u003c")}\n</lessons>`;
 }
 
-export type PodcastBlocker = "not_set_up" | "no_topic" | "nothing_left" | "no_key";
+export type PodcastBlocker = "not_set_up" | "no_topic" | "nothing_left" | "changed" | "no_key";
 export type PodcastResult = { status: "made" } | { status: "blocked"; blocker: PodcastBlocker } | { status: "limit" | "failed"; message: string };
 
 type Ready = { blocker: PodcastBlocker } | { lessons: (PodcastLesson & { id: string })[]; fallbackTitle: string };
@@ -66,7 +66,8 @@ async function whatNext(client: TypedClient, userId: string, bookId: string, top
   return lessons.length === 0 ? { blocker: "no_topic" } : { lessons, fallbackTitle: topic.key === WHOLE_BOOK ? podcast.bookTitle : topic.title };
 }
 
-export async function makePart(client: TypedClient, userId: string, bookId: string, topicKey: string): Promise<PodcastResult> {
+/** `listed` is what the page said the press would send. When the next part is no longer that, nothing is sent. */
+export async function makePart(client: TypedClient, userId: string, bookId: string, topicKey: string, listed: readonly string[]): Promise<PodcastResult> {
   // everything that can stop it is looked at BEFORE anything is paid for
   let ready: Ready;
   try {
@@ -76,6 +77,7 @@ export async function makePart(client: TypedClient, userId: string, bookId: stri
   }
   if ("blocker" in ready) return { status: "blocked", blocker: ready.blocker };
   const { lessons, fallbackTitle } = ready;
+  if (lessons.length !== listed.length || lessons.some((l, i) => l.id !== listed[i])) return { status: "blocked", blocker: "changed" };
 
   const reply = await gatewayChat(
     client,

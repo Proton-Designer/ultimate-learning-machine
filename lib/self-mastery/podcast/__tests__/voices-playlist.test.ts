@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SpeechVoiceInfo } from "@/lib/reader/narration";
+import { watchVoices } from "@/lib/reader/web-speech-backend";
 import { playlist } from "../playlist";
-import { PITCH, pickVoices, voiceFor } from "../voices";
+import { JOKE_VOICES, PITCH, pickVoices, voiceFor } from "../voices";
+import { MAC_VOICES } from "./mac-voices";
 
 const voice = (uri: string, lang: string, name = uri): SpeechVoiceInfo => ({ uri, name, lang, local: true });
+const two = (a: string, b: string) => ({ mode: "two", a, b });
+afterEach(() => vi.unstubAllGlobals());
 
 describe("choosing the voices", () => {
   it("two of the first voice's language with different names", () => {
@@ -19,6 +23,52 @@ describe("choosing the voices", () => {
     expect([voiceFor({ mode: "two", a: "x", b: "y" }, "a"), voiceFor({ mode: "two", a: "x", b: "y" }, "b")]).toEqual([{ voiceUri: "x" }, { voiceUri: "y" }]);
     expect([voiceFor({ mode: "one", a: "x" }, "a"), voiceFor({ mode: "one", a: "x" }, "b")]).toEqual([{ voiceUri: "x", pitch: PITCH.a }, { voiceUri: "x", pitch: PITCH.b }]);
     expect(PITCH.a).toBeGreaterThan(PITCH.b);
+  });
+});
+
+describe("a second voice that is worth listening to", () => {
+  /** The real list, put through the browser adapter as the page does it. */
+  function onThisMac(language: string) {
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("navigator", { language });
+    vi.stubGlobal("SpeechSynthesisUtterance", class {});
+    vi.stubGlobal("speechSynthesis", { getVoices: () => MAC_VOICES.map(([name, lang, isDefault]) => ({ voiceURI: name, name, lang, localService: true, default: isDefault === true })) });
+    let listed: SpeechVoiceInfo[] = [];
+    watchVoices((v) => (listed = v))();
+    return pickVoices(listed);
+  }
+  it.each([
+    ["en-US", "Samantha", "Daniel"],
+    ["en-GB", "Samantha", "Daniel"],
+    ["de-DE", "Anna", "Eddy (German (Germany))"],
+    ["fr-FR", "Amélie", "Jacques"],
+  ])("this Mac's own list, browser in %s: %s and %s", (language, a, b) => {
+    expect(onThisMac(language)).toEqual(two(a, b));
+  });
+  it("every joke voice of the list is one the app knows, however the list names its accent", () => {
+    const jokes = ["Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Good News", "Jester", "Organ", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox"];
+    expect(MAC_VOICES.map(([name]) => name)).toEqual(expect.arrayContaining(jokes));
+    for (const name of jokes) expect(JOKE_VOICES.has(name)).toBe(true);
+    expect(pickVoices([voice("1", "en-US", "Zarvox (English (United States))"), voice("2", "en-US", "Nina")])).toEqual({ mode: "one", a: "2" });
+  });
+  it("only joke voices: the browser is left to choose", () => {
+    expect(pickVoices([voice("1", "en-US", "Bells"), voice("2", "en-US", "Boing")])).toEqual({ mode: "one", a: null });
+  });
+  it("the browser's own default reads first, when it is of that language and not a joke", () => {
+    const own = (v: SpeechVoiceInfo): SpeechVoiceInfo => ({ ...v, isDefault: true });
+    expect(pickVoices([voice("Ann", "en-US"), own(voice("Zoe", "en-GB"))])).toEqual(two("Zoe", "Ann"));
+    expect(pickVoices([voice("Anna", "de-DE"), voice("Petra", "de-DE"), own(voice("Zoe", "en-GB"))])).toEqual(two("Anna", "Petra"));
+    expect(pickVoices([voice("Ann", "en-US"), voice("Ben", "en-US"), own(voice("Zarvox", "en-US"))])).toEqual(two("Ann", "Ben"));
+  });
+  it("second: on the device before the network, then not an old voice, then the same accent", () => {
+    const net = (v: SpeechVoiceInfo): SpeechVoiceInfo => ({ ...v, local: false });
+    expect(pickVoices([voice("Ann", "en-US"), net(voice("Ben", "en-US")), voice("Fred", "en-GB")])).toEqual(two("Ann", "Fred"));
+    expect(pickVoices([voice("Ann", "en-US"), voice("Fred", "en-US"), voice("Cy", "en-GB")])).toEqual(two("Ann", "Cy"));
+    expect(pickVoices([voice("Ann", "en-US"), voice("Cy", "en-GB"), voice("Zed", "en_US")])).toEqual(two("Ann", "Zed"));
+    expect(pickVoices([voice("Ann", "en-US"), voice("Cy", "en-US"), voice("Zed", "en-US")])).toEqual(two("Ann", "Cy"));
+  });
+  it("one old voice in two accents is one speaker", () => {
+    expect(pickVoices([voice("1", "en-US", "Eddy (English (United States))"), voice("2", "en-GB", "Eddy (English (United Kingdom))")])).toEqual({ mode: "one", a: "1" });
   });
 });
 

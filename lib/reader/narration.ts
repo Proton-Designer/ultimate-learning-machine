@@ -16,6 +16,8 @@ export interface SpeechVoiceInfo {
   name: string;
   lang: string;
   local: boolean;
+  /** Set on the voice the browser itself would use when none is asked for. */
+  isDefault?: boolean;
 }
 
 export interface SpeakHandlers {

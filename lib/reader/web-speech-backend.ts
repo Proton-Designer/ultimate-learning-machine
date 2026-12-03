@@ -45,7 +45,7 @@ export function createWebSpeechBackend(): SpeechBackend | null {
 }
 
 function toInfo(v: SpeechSynthesisVoice): SpeechVoiceInfo {
-  return { uri: v.voiceURI, name: v.name, lang: v.lang, local: v.localService };
+  return { uri: v.voiceURI, name: v.name, lang: v.lang, local: v.localService, ...(v.default ? { isDefault: true } : {}) };
 }
 
 /** Voices in a useful order: the browser language first, on-device before network voices, then by name. */

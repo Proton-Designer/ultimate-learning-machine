@@ -72,7 +72,7 @@ export function PodcastView({ podcast }: { podcast: Podcast }) {
                   {t.next.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Every lesson here is in a part.</p>
                   ) : (
-                    <PodcastMake bookId={bookId} topicKey={t.key} topicTitle={t.title} number={t.parts.length + 1} lessons={t.next.map((l) => l.title)} partsLeft={t.partsLeft} />
+                    <PodcastMake bookId={bookId} topicKey={t.key} topicTitle={t.title} number={t.parts.length + 1} lessons={t.next.map((l) => ({ id: l.id, title: l.title }))} partsLeft={t.partsLeft} />
                   )}
                 </li>
               ))}

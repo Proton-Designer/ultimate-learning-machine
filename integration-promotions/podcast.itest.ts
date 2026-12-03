@@ -70,6 +70,8 @@ function seed(user: string, who: "a" | "b") {
 const count = () => psql(`select count(*) from public.podcast_episodes where user_id in ('${A}','${B}')`);
 const own = { title: "kept", lines: [{ speaker: "a" as const, text: "kept line" }] };
 const chapter = (who: "a" | "b") => id(who, 102);
+/** One press as the page makes it: it sends the ids of the lessons it lists. */
+const press = async (db: SupabaseClient<Database>, user: string, book: string, topic: string) => make.makePart(db, user, book, topic, (await store.loadPodcast(db, user, book))?.topics.find((t) => t.key === topic)?.next.map((l) => l.id) ?? []);
 const parts = async (db: SupabaseClient<Database>, user: string, book: string) => (await store.loadPodcast(db, user, book))!.topics.map((t) => [t.title, t.parts.map((p) => p.lessonIds), t.next.map((l) => l.id), t.partsLeft]);
 
 beforeAll(async () => {
@@ -146,25 +148,34 @@ describe("a book's podcast, as two people", () => {
   });
 
   it("each press makes the next part from that person's own lessons only, until the chapter is covered", async () => {
-    expect(await make.makePart(dbA, A, id("a", 1), chapter("a"))).toEqual({ status: "made" });
+    expect(await press(dbA, A, id("a", 1), chapter("a"))).toEqual({ status: "made" });
     expect(sent[0]).toContain("Claim 20 amark");
     expect(sent[0]).toContain("Claim 23 amark");
     expect(sent[0]).not.toContain("Claim 24 amark");
     expect(sent[0]).not.toContain("Claim 10 amark");
     expect(sent[0]).not.toContain("bmark");
-    expect(await make.makePart(dbA, A, id("a", 1), chapter("a"))).toEqual({ status: "made" });
+    expect(await press(dbA, A, id("a", 1), chapter("a"))).toEqual({ status: "made" });
     expect(sent[1]).toContain("Claim 24 amark");
-    expect(await make.makePart(dbA, A, id("a", 1), chapter("a"))).toEqual({ status: "blocked", blocker: "nothing_left" });
-    expect(await make.makePart(dbB, B, id("b", 5), "book")).toEqual({ status: "made" });
+    expect(await press(dbA, A, id("a", 1), chapter("a"))).toEqual({ status: "blocked", blocker: "nothing_left" });
+    expect(await press(dbB, B, id("b", 5), "book")).toEqual({ status: "made" });
     expect(sent).toHaveLength(3);
     expect((await parts(dbA, A, id("a", 1)))[1]).toEqual(["Chapter Two", [[20, 21, 22, 23].map((k) => id("a", k)), [id("a", 24)]], [], 0]);
     expect(count()).toBe("3");
   });
 
+  it("a page opened before another tab made a part sends nothing: not other lessons than it lists", async () => {
+    const listed = (await store.loadPodcast(dbB, B, id("b", 1)))!.topics.find((t) => t.key === chapter("b"))!.next.map((l) => l.id);
+    expect(await press(dbB, B, id("b", 1), chapter("b"))).toEqual({ status: "made" });
+    const requests = sent.length;
+    expect(await make.makePart(dbB, B, id("b", 1), chapter("b"), listed)).toEqual({ status: "blocked", blocker: "changed" });
+    expect(sent).toHaveLength(requests);
+    await store.removePart(dbB, B, listed[0]!);
+  });
+
   it("another person's book, a binned one, an unfinished one: nothing is read as theirs and nothing is sent", async () => {
     for (const book of [id("b", 1), id("a", 3), id("a", 4)]) {
       expect(await store.loadPodcast(dbA, A, book)).toBeNull();
-      expect(await make.makePart(dbA, A, book, "book")).toEqual({ status: "blocked", blocker: "no_topic" });
+      expect(await press(dbA, A, book, "book")).toEqual({ status: "blocked", blocker: "no_topic" });
     }
     expect(sent).toEqual([]);
   });
@@ -187,7 +198,7 @@ describe("a book's podcast, as two people", () => {
   it("a connector session of the same person sees nothing and changes nothing", async () => {
     const before = count();
     expect((await connectorA.from("podcast_episodes").select("*")).data).toEqual([]);
-    expect(await make.makePart(connectorA, A, id("a", 1), id("a", 101))).toMatchObject({ status: "failed", message: "Your AI answered, but the part couldn't be saved. Try again." });
+    expect(await press(connectorA, A, id("a", 1), id("a", 101))).toMatchObject({ status: "failed", message: "Your AI answered, but the part couldn't be saved. Try again." });
     await expect(store.savePart(connectorA, A, [id("a", 20)], own)).rejects.toMatchObject({ code: "42501" });
     // a plain insert too, on a lesson with no part
     expect((await connectorA.from("podcast_episodes").insert({ user_id: A, lesson_id: id("a", 10), lesson_ids: [id("a", 10)], title: "t", script: "A: by an app" })).error?.code).toBe("42501");
@@ -219,7 +230,7 @@ describe("a book's podcast, as two people", () => {
     // each line is cut at 600 units, and the cut falls inside the emoji; many words, so that what is left is still a conversation
     next = talk(`${"t".repeat(149)}😀`, `half \ud83d and a NUL\u0000 ${"word ".repeat(116)}ab😀 tail`);
     next.lines = [...next.lines, ...next.lines, ...next.lines];
-    expect(await make.makePart(dbA, A, id("a", 1), id("a", 101))).toEqual({ status: "made" });
+    expect(await press(dbA, A, id("a", 1), id("a", 101))).toEqual({ status: "made" });
     next = null;
     const kept = (await store.loadPodcast(dbA, A, id("a", 1)))!.topics[0]!.parts[0]!;
     expect(kept.title).toBe("t".repeat(149));

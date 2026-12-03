@@ -33,6 +33,10 @@ describe("reading the AI's conversation", () => {
     expect(toScript(longWords.lines).length).toBeLessThanOrEqual(MAX_SCRIPT_CHARS);
     expect(MAX_SCRIPT_CHARS).toBeLessThanOrEqual(8000); // the database's limit
   });
+  it("it ends at the first line that does not fit: no shorter line from further on is slipped in", () => {
+    const lines = [...turns(30, 30), { speaker: "A", text: words(150) }, { speaker: "B", text: words(5, "tail") }, ...turns(4, 5)];
+    expect(read(lines)!.lines).toHaveLength(30);
+  });
   it("a single huge line is cut, and every line is one line of text the database takes", () => {
     const out = read([{ speaker: "A", text: words(400) }, ...turns(8), { speaker: "B", text: "half \ud83d of\u0000 one\nand a break" }, { speaker: "A", text: `${"a".repeat(MAX_LINE_CHARS - 1)}😀 tail` }])!;
     expect(out.lines[0]!.text.length).toBeLessThanOrEqual(MAX_LINE_CHARS);

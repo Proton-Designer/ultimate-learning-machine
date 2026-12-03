@@ -26,20 +26,29 @@ export interface PlayerPart {
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
 export const CANNOT_READ = "This browser can't read aloud. You can read every part below.";
 export const TWO_VOICES = `${HOSTS.a} and ${HOSTS.b} are read by two different voices of your browser.`;
-export const ONE_VOICE = `Your browser offers only one voice here, so ${HOSTS.b} speaks lower than ${HOSTS.a} and each line starts with the speaker's name.`;
+export const TWO_VOICES_NAMED = `${TWO_VOICES} Each line starts with the speaker's name.`;
+export const ONE_VOICE = `Your browser has no two suitable voices here, so one voice reads both hosts: ${HOSTS.b} speaks lower than ${HOSTS.a} and each line starts with the speaker's name.`;
+export const NO_VOICES = `Your browser hasn't listed any voices. Until it does, it reads with its own: ${HOSTS.b} speaks lower than ${HOSTS.a} and each line starts with the speaker's name.`;
+export const REMOVE_WORDS = "Removing a part deletes its text. Making it again is another request with your own AI key.";
 
 /**
  * The parts of a book's podcast: play, pause, speed, previous and next; one part follows another. The voices are the browser's own (the reader's narrator).
- * The text to read is fixed when the player appears: the page gives it a new key when the parts change (see PodcastView).
+ * The text to read is fixed when the player appears: the page gives it a new key when the parts change (see PodcastView), so the same parts drawn again leave the
+ * voice reading.
  */
 export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
   const [voices, setVoices] = useState<SpeechVoiceInfo[]>([]);
-  /** Browsers hand over their voices late. The choice is fixed at the first Play, so a late list never cuts off what is being read. */
+  /**
+   * Browsers hand over their voices late. Whether names are spoken is part of the text, so it is fixed at the first Play: a late list never cuts off what is being
+   * read. The two voices are fixed at the first Play that has two; until then a voice that arrives is used from the next line on.
+   */
   const [fixed, setFixed] = useState<VoiceChoice | null>(null);
+  const [fixedNames, setFixedNames] = useState<boolean | null>(null);
   useEffect(() => watchVoices(setVoices), []);
   const choice = fixed ?? pickVoices(voices);
-  const sayNames = choice.mode === "one";
-  const { words, starts, speakerAt } = useMemo(() => playlist(parts, sayNames), [parts, sayNames]);
+  const sayNames = fixedNames ?? choice.mode === "one";
+  const [text] = useState(parts);
+  const { words, starts, speakerAt } = useMemo(() => playlist(text, sayNames), [text, sayNames]);
 
   const [current, setCurrent] = useState(0);
   const [rate, setRate] = useState<number>(1);
@@ -71,7 +80,8 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
 
   const playFrom = (word: number) => {
     setEnded(false);
-    setFixed(choice);
+    setFixedNames(sayNames);
+    if (choice.mode === "two") setFixed(choice);
     resume.current = word;
     setCurrent(partAt(starts, word));
     start(word);
@@ -121,7 +131,7 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
             </label>
           </div>
           <p className="text-xs text-muted-foreground" data-testid="voice-note">
-            {choice.mode === "two" ? TWO_VOICES : ONE_VOICE}
+            {choice.mode === "two" ? (sayNames ? TWO_VOICES_NAMED : TWO_VOICES) : voices.length > 0 ? ONE_VOICE : NO_VOICES}
           </p>
           <p className="text-xs text-muted-foreground">One part follows another. Keep this page open: locking the phone can stop the reading.</p>
           <p aria-live="polite" className="text-sm empty:hidden" data-testid="podcast-status">
@@ -133,6 +143,10 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
           {CANNOT_READ}
         </p>
       )}
+
+      <p id="remove-words" className="text-xs text-muted-foreground">
+        {REMOVE_WORDS}
+      </p>
 
       <ol className="flex min-w-0 flex-col gap-3" aria-label="Parts">
         {parts.map((p, i) => (
@@ -180,7 +194,7 @@ function RemovePart({ lessonId, title }: { lessonId: string; title: string }) {
   }
   return (
     <>
-      <Button type="button" variant="ghost" className="min-h-11" disabled={busy} aria-label={`Remove this part: ${title}`} onClick={() => void remove()}>
+      <Button type="button" variant="ghost" className="min-h-11" disabled={busy} aria-label={`Remove this part: ${title}`} aria-describedby="remove-words" onClick={() => void remove()}>
         {busy ? "Removing…" : "Remove"}
       </Button>
       {problem ? <SaveProblemNotice problem={problem} /> : null}

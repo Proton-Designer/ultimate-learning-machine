@@ -5,7 +5,7 @@ import { CANCEL_TO_SPEAK_GAP_MS } from "@/lib/reader/narration";
 import type { Podcast } from "@/lib/self-mastery/podcast/store";
 import { buildTopics } from "@/lib/self-mastery/podcast/topics";
 import { BLOCKER_WORDS, NO_ANSWER } from "../podcast-make";
-import { CANNOT_READ, ONE_VOICE, TWO_VOICES } from "../podcast-player";
+import { CANNOT_READ, NO_VOICES, ONE_VOICE, REMOVE_WORDS, TWO_VOICES, TWO_VOICES_NAMED } from "../podcast-player";
 import { FAILED_WORDS, PodcastFailed, PodcastView } from "../podcast-view";
 
 const make = vi.fn();
@@ -23,14 +23,16 @@ interface Said {
   onerror: ((e: { error: string }) => void) | null;
 }
 let said: Said[] = [];
+let cancels = 0;
 let voices: { voiceURI: string; name: string; lang: string; localService: boolean }[] = [];
 const listeners = new Set<() => void>();
 const voicesChanged = () => listeners.forEach((f) => f());
 const voice = (uri: string) => ({ voiceURI: uri, name: uri, lang: "en-US", localService: true });
 function installVoice(list = [voice("Ann"), voice("Ben")]) {
   said = [];
+  cancels = 0;
   voices = list;
-  vi.stubGlobal("speechSynthesis", { speak: (u: Said) => said.push(u), cancel: () => {}, getVoices: () => voices, addEventListener: (_n: string, f: () => void) => listeners.add(f), removeEventListener: (_n: string, f: () => void) => listeners.delete(f) });
+  vi.stubGlobal("speechSynthesis", { speak: (u: Said) => said.push(u), cancel: () => void cancels++, getVoices: () => voices, addEventListener: (_n: string, f: () => void) => listeners.add(f), removeEventListener: (_n: string, f: () => void) => listeners.delete(f) });
   vi.stubGlobal("SpeechSynthesisUtterance", class { rate = 1; onend = null; onerror = null; onboundary = null; constructor(public text: string) {} });
 }
 
@@ -105,13 +107,19 @@ describe("making a part", () => {
   it("one press asks once for this book and topic", async () => {
     view();
     await press("Make part 3: The whole book");
-    expect(make.mock.calls).toEqual([["b1", "book"]]);
+    expect(make.mock.calls).toEqual([["b1", "book", ["l4", "l5", "l6"]]]);
   });
   it("says why when nothing was made", async () => {
     make.mockResolvedValue({ status: "blocked", blocker: "no_key" });
     view();
     await press(/^Make part/);
     expect(screen.getByTestId("podcast-make-result")).toHaveTextContent(BLOCKER_WORDS.no_key);
+  });
+  it("a list that is no longer the next part is said, with nothing sent", async () => {
+    make.mockResolvedValue({ status: "blocked", blocker: "changed" });
+    view();
+    await press(/^Make part/);
+    expect(screen.getByTestId("podcast-make-result")).toHaveTextContent("The next part here is no longer the one listed, perhaps because another tab made a part. Nothing was sent. Reload the page.");
   });
   it("waits the long time, with the button off, and then says it cannot tell", async () => {
     vi.useFakeTimers();
@@ -171,7 +179,7 @@ describe("listening", () => {
   it("voices that arrive late are used if nothing has played; after the first Play they change nothing", async () => {
     installVoice([]);
     view();
-    expect(screen.getByTestId("voice-note")).toHaveTextContent(ONE_VOICE);
+    expect(screen.getByTestId("voice-note")).toHaveTextContent(NO_VOICES);
     voices = [voice("Ann"), voice("Ben")];
     act(() => voicesChanged());
     expect(screen.getByTestId("voice-note")).toHaveTextContent(TWO_VOICES);
@@ -207,6 +215,92 @@ describe("listening", () => {
     await press("Play");
     await later();
     expect(said.at(-1)!.text).toBe("Talk 2.");
+  });
+  it("Play before the browser has listed any voice: it reads at once, and the two voices take over from the next line without a break", async () => {
+    installVoice([]);
+    view();
+    expect(screen.getByTestId("voice-note")).toHaveTextContent(NO_VOICES);
+    await press("Play");
+    expect([said[0]!.voice, said[0]!.pitch]).toEqual([undefined, 1.15]);
+    const before = cancels;
+    voices = [voice("Ann"), voice("Ben")];
+    act(() => voicesChanged());
+    expect(screen.getByTestId("voice-note")).toHaveTextContent(TWO_VOICES_NAMED);
+    expect(cancels).toBe(before);
+    end();
+    end();
+    expect(said.slice(1).map((u) => [u.text, u.voice?.voiceURI, u.pitch])).toEqual([
+      ["Alex: Alpha 1.", "Ann", undefined],
+      ["Sam: Beta 1.", "Ben", undefined],
+    ]);
+    expect(screen.getByTestId("now-part")).toHaveTextContent("Playing 1 of 2");
+    // two voices once heard are kept at the next Play, whatever the list does then
+    await press("Pause");
+    await press("Play");
+    voices = [];
+    act(() => voicesChanged());
+    expect(screen.getByTestId("voice-note")).toHaveTextContent(TWO_VOICES_NAMED);
+  });
+  it("one voice listed at the first Play, a second a moment later: it is used from the next line on", async () => {
+    installVoice([voice("Ann")]);
+    view();
+    await press("Play");
+    voices = [voice("Ann"), voice("Ben")];
+    act(() => voicesChanged());
+    end();
+    end();
+    expect(said.at(-1)!.voice?.voiceURI).toBe("Ben");
+  });
+  it("the same parts drawn again leave the voice reading", async () => {
+    const { rerender } = view();
+    await press("Play");
+    const before = cancels;
+    rerender(<PodcastView podcast={podcast()} />);
+    expect(cancels).toBe(before);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    end();
+    expect(said.at(-1)!.text).toBe("Alpha 1.");
+  });
+  it("changed parts stop the voice, the screen says nothing is playing, and Play reads the new list", async () => {
+    const { rerender } = view();
+    await press("Play");
+    const before = cancels;
+    rerender(<PodcastView podcast={podcast([part(2, ["l3"])])} />);
+    expect(cancels).toBeGreaterThan(before);
+    expect(screen.getByTestId("now-part")).toHaveTextContent("Part 1 of 1: Talk 2");
+    await press("Play");
+    expect(said.at(-1)!.text).toBe("Talk 2.");
+  });
+  it("after the last part, Play starts the first one again", async () => {
+    view();
+    await press("Play");
+    for (let i = 0; i < 6; i++) end();
+    expect(screen.getByTestId("podcast-status")).toHaveTextContent("That was the last part.");
+    await press("Play");
+    expect(said.at(-1)!.text).toBe("Talk 1.");
+  });
+  it("a voice that stops with an error is said, and Play goes on from the same line", async () => {
+    view();
+    await press("Play");
+    end();
+    act(() => void said.at(-1)!.onerror!({ error: "synthesis-failed" }));
+    expect(screen.getByTestId("podcast-status")).toHaveTextContent("The browser's voice stopped. Press Play to try again");
+    await press("Play");
+    expect(said.at(-1)!.text).toBe("Alpha 1.");
+    expect(screen.getByTestId("podcast-status")).toBeEmptyDOMElement();
+  });
+  it("Previous is off at the first part and Next at the last", async () => {
+    view();
+    const off = () => [screen.getByRole("button", { name: "Previous" }), screen.getByRole("button", { name: "Next" })].map((b) => (b as HTMLButtonElement).disabled);
+    expect(off()).toEqual([true, false]);
+    await press("Next");
+    expect(off()).toEqual([false, true]);
+  });
+  it("Remove says before the press that making the part again is another request", () => {
+    view();
+    expect(screen.getByText(REMOVE_WORDS)).toBeInTheDocument();
+    expect(REMOVE_WORDS).toContain("another request with your own AI key");
+    for (const b of screen.getAllByRole("button", { name: /^Remove this part/ })) expect(b).toHaveAccessibleDescription(REMOVE_WORDS);
   });
   it("a browser that cannot read says so and opens every text, with the speakers named", () => {
     vi.stubGlobal("speechSynthesis", undefined);

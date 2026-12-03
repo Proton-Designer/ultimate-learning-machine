@@ -79,6 +79,7 @@ if [ "$MODE" = stack ]; then
   plant st_chapters_ignored "$STORE" 'sections.data ?? []' '[]'
   plant st_picked_order_used "$TOPICS" 'known(a.passage) - known(b.passage) || known(a.page) - known(b.page) || ' ''
   plant st_chapter_places_ignored "$TOPICS" '.sort(([a], [b]) => chapterPlace(a) - chapterPlace(b))' ''
+  plant st_stale_page_sends "$MAKE" 'if (lessons.length !== listed.length || lessons.some((l, i) => l.id !== listed[i])) return' 'if (false) return'
   plant st_same_lessons_again "$TOPICS" 'const waiting = own.filter((l) => !covered.has(l.id));' 'const waiting = own;'
   plant st_half_character_kept "$SCRIPT" 'const oneLine = (text: string) => storable(text)' 'const oneLine = (text: string) => text'
   apply_sql() { docker exec -i "$ULM_PR_DB_CONTAINER" psql -U postgres -X -q -v ON_ERROR_STOP=1; }
@@ -170,7 +171,7 @@ plant passages_not_read "$STORE" '    if (error) throw error;
     for (const c of data ?? []) passages.set(c.id, c.sort_order);' '    for (const c of data ?? []) passages.set(c.id, c.sort_order);'
 plant only_first_passages "$STORE" 'for (let from = 0; from < chunkIds.length; from += IDS) {' 'for (let from = 0; from < Math.min(chunkIds.length, IDS); from += IDS) {'
 # ---- voices and reading ----
-plant same_voice_twice "$VOICES" ' && v.uri !== first.uri && v.name !== first.name' ''
+plant same_voice_twice "$VOICES" ' && v.uri !== first.uri && speaker(v) !== speaker(first)' ''
 plant other_language "$VOICES" 'base(v) === base(first) && ' ''
 plant no_pitch "$VOICES" ': { voiceUri: choice.a, pitch: PITCH[speaker] };' ': { voiceUri: choice.a };'
 plant wrong_speaker "$LIST" 'speakers[words.blockIds[blockSlotOf(words, word)] ?? 0]' 'speakers[words.blockIds[word] ?? 0]'
@@ -180,8 +181,8 @@ plant narrator_drops_pitch "$NARR" '...(pitch === undefined ? {} : { pitch })' '
 plant browser_drops_pitch "$WEB" '      if (pitch !== undefined) u.pitch = Math.min(2, Math.max(0, pitch));' ''
 plant hook_ignores_voice_for "$HOOK" '...(live.current.voiceFor?.(word) ?? { voiceUri: live.current.voiceUri })' 'voiceUri: live.current.voiceUri'
 # ---- screens ----
-plant names_never_said "$PLAYER" 'const sayNames = choice.mode === "one";' 'const sayNames = false;'
-plant voices_not_fixed "$PLAYER" '    setFixed(choice);
+plant names_never_said "$PLAYER" 'const sayNames = fixedNames ?? choice.mode === "one";' 'const sayNames = false;'
+plant voices_not_fixed "$PLAYER" '    if (choice.mode === "two") setFixed(choice);
 ' ''
 plant pause_forgotten "$PLAYER" '      resume.current = word;
       setCurrent(partAt(starts, word));
@@ -210,5 +211,40 @@ plant remove_failure_ok "$ACT" '  } catch {
   }'
 plant page_short "$PAGE" 'export const maxDuration = 60;' 'export const maxDuration = 30;'
 plant book_link_gone "$BOOKV" 'href={`/library/${bookId}/podcast`}' 'href={`/library/${bookId}`}'
+# ---- fixes after the separate check ----
+plant joke_voices_used "$VOICES" '!JOKE_VOICES.has(bare(v.name))' 'true'
+plant one_joke_forgotten "$VOICES" '"Bad News", ' ''
+plant joke_with_accent_missed "$VOICES" 'JOKE_VOICES.has(bare(v.name))' 'JOKE_VOICES.has(v.name)'
+plant default_ignored "$VOICES" 'usable.find((v) => v.isDefault && base(v) === base(top)) ?? top' 'top'
+plant default_of_any_language "$VOICES" 'v.isDefault && base(v) === base(top)' 'v.isDefault'
+plant default_joke_taken "$VOICES" 'usable.find((v) => v.isDefault' 'voices.find((v) => v.isDefault'
+plant default_flag_dropped "$WEB" ', ...(v.default ? { isDefault: true } : {})' ''
+plant network_before_device "$VOICES" '(v.local ? 0 : 4) + ' ''
+plant old_voice_as_good "$VOICES" '(isOld(v) ? 2 : 0) + ' ''
+plant accent_ignored "$VOICES" ' + (tag(v) === tag(first) ? 0 : 1)' ''
+plant underscore_accent "$VOICES" '.replace("_", "-")' ''
+plant old_voice_twice "$VOICES" '(isOld(v) ? bare(v.name) : v.name);' 'v.name;'
+plant stale_page_sends "$MAKE" 'if (lessons.length !== listed.length || lessons.some((l, i) => l.id !== listed[i])) return' 'if (false) return'
+plant stale_only_count "$MAKE" ' || lessons.some((l, i) => l.id !== listed[i])' ''
+plant stale_only_ids "$MAKE" 'lessons.length !== listed.length || ' ''
+plant press_sends_no_list "$MAKEV" 'lessons.map((l) => l.id)),' '[]),'
+plant action_any_list "$ACT" 'const Listed = z.array(Id).min(1).max(LESSONS_PER_PART);' 'const Listed = z.any();'
+plant redrawn_parts_stop_voice "$PLAYER" 'const [text] = useState(parts);' 'const text = parts;'
+plant one_voice_locked_early "$PLAYER" 'if (choice.mode === "two") setFixed(choice);' 'setFixed(choice);'
+plant names_not_fixed "$PLAYER" 'const sayNames = fixedNames ?? choice.mode === "one";' 'const sayNames = choice.mode === "one";'
+plant no_voice_words "$PLAYER" ': voices.length > 0 ? ONE_VOICE : NO_VOICES}' ': ONE_VOICE}'
+plant spoken_names_not_said "$PLAYER" '(sayNames ? TWO_VOICES_NAMED : TWO_VOICES)' 'TWO_VOICES'
+plant default_token_limit "$MAKE" 'maxTokens: 2400, ' ''
+plant changed_parts_keep_old_text "$VIEW" 'key={JSON.stringify(parts.map((p) => [p.lessonId, p.title, p.lines]))}' 'key="player"'
+plant removed_part_stays_shown "$ACT" '  refresh();
+  return { ok: true };' '  return { ok: true };'
+plant end_remembers_last_word "$PLAYER" '    onFinish: () => {
+      resume.current = null;' '    onFinish: () => {'
+plant voice_error_silent "$PLAYER" '{error ? "The browser' '{false ? "The browser'
+plant next_on_past_end "$PLAYER" 'disabled={here >= parts.length - 1}' 'disabled={here > parts.length - 1}'
+plant short_lines_after_limit "$SCRIPT" 'if (words > MAX_WORDS || chars > MAX_SCRIPT_CHARS) break;' 'if (words > MAX_WORDS || chars > MAX_SCRIPT_CHARS) continue;'
+plant remove_words_gone "$PLAYER" '        {REMOVE_WORDS}
+' ''
+plant remove_not_described "$PLAYER" ' aria-describedby="remove-words"' ''
 echo "unit plants: $n planted, $bad not caught"
 [ $bad -eq 0 ]

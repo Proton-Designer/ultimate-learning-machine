@@ -36,6 +36,8 @@ const words = (n: number) => Array.from({ length: n }, () => "word").join(" ");
 const good = { ok: true, content: JSON.stringify({ title: "A talk", lines: Array.from({ length: 8 }, (_, i) => ({ speaker: i % 2 ? "B" : "A", text: words(30) })) }) };
 const missing: Reply = { data: null, error: { code: "42P01", message: "no table" } };
 const broken: Reply = { data: null, error: { code: "XX000", message: "boom" } };
+/** What the page lists for the first press on that book. */
+const FIRST = ["l1", "l2", "l3", "l4"];
 /** A book of six lessons, nothing made yet. */
 const replies = (over: Record<string, Reply[]> = {}): Record<string, Reply[]> => ({
   books: [book],
@@ -104,11 +106,12 @@ describe("reading a book's podcast", () => {
 describe("one press, one request", () => {
   it("sends the next lessons, in the book's order, makes one request with no second try, and saves", async () => {
     const { client, calls } = fakeClient(replies());
-    expect(await makePart(client, "user-1", "book-1", "book")).toEqual({ status: "made" });
+    expect(await makePart(client, "user-1", "book-1", "book", FIRST)).toEqual({ status: "made" });
     expect(gatewayChat).toHaveBeenCalledTimes(1);
     const [, user, feature, messages, options] = gatewayChat.mock.calls[0]!;
     expect([user, feature]).toEqual(["user-1", FEATURE]);
-    expect(options).toMatchObject({ json: true, timeoutMs: TIMEOUT_MS, retry: { maxAttempts: 1 } });
+    // without a limit of its own the gateway allows 300 tokens: every part would be cut off, paid for and unusable
+    expect(options).toMatchObject({ json: true, maxTokens: 2400, timeoutMs: TIMEOUT_MS, retry: { maxAttempts: 1 } });
     expect(messages[0]).toEqual({ role: "system", content: SYSTEM_PROMPT });
     expect([...messages[1].content.matchAll(/claim (\d)/g)].map((m: RegExpMatchArray) => m[1])).toEqual(["1", "2", "3", "4"]);
     expect(filters(calls, "lessons").slice(2)).toEqual([["user_id", "user-1"], ["book_id", "book-1"], ["status", "active"]]);
@@ -130,15 +133,25 @@ describe("one press, one request", () => {
     ["every lesson is in a part", { lessons: [{ data: rows(2), error: null }], podcast_episodes: [{ data: [{ lesson_id: "l1", lesson_ids: ["l1", "l2"], title: "t", script: "A: x" }], error: null }] }, "nothing_left"],
     ["the lessons went away meanwhile", { lessons: [{ data: rows(2), error: null }, { data: [], error: null }] }, "no_topic"],
   ])("nothing is sent when %s", async (_name, over, blocker) => {
-    expect(await makePart(fakeClient(replies(over)).client, "u", "book-1", "book")).toEqual({ status: "blocked", blocker });
+    expect(await makePart(fakeClient(replies(over)).client, "u", "book-1", "book", FIRST)).toEqual({ status: "blocked", blocker });
+    expect(gatewayChat).not.toHaveBeenCalled();
+  });
+  it.each<[string, string[]]>([
+    ["another tab made those and these are next", ["l5", "l6"]],
+    ["one that is next was not listed", ["l1", "l2", "l3"]],
+    ["more was listed than is next", [...FIRST, "l5"]],
+    ["the order changed", ["l2", "l1", "l3", "l4"]],
+    ["nothing was listed", []],
+  ])("nothing is sent when the next part is not the one the page listed: %s", async (_name, listed) => {
+    expect(await makePart(fakeClient(replies()).client, "u", "book-1", "book", listed)).toEqual({ status: "blocked", blocker: "changed" });
     expect(gatewayChat).not.toHaveBeenCalled();
   });
   it("nor for a topic the book does not have", async () => {
-    expect(await makePart(fakeClient(replies()).client, "u", "book-1", "other")).toEqual({ status: "blocked", blocker: "no_topic" });
+    expect(await makePart(fakeClient(replies()).client, "u", "book-1", "other", FIRST)).toEqual({ status: "blocked", blocker: "no_topic" });
     expect(gatewayChat).not.toHaveBeenCalled();
   });
   it("a failed read before asking is said, and nothing is sent", async () => {
-    const out = await makePart(fakeClient(replies({ lessons: [{ data: rows(6), error: null }, broken] })).client, "u", "book-1", "book");
+    const out = await makePart(fakeClient(replies({ lessons: [{ data: rows(6), error: null }, broken] })).client, "u", "book-1", "book", FIRST);
     expect(out).toEqual({ status: "failed", message: "Your book couldn't be read just now. Nothing was sent." });
     expect(gatewayChat).not.toHaveBeenCalled();
   });
@@ -150,11 +163,11 @@ describe("one press, one request", () => {
   ])("%s: nothing is saved", async (_name, reply, result) => {
     gatewayChat.mockResolvedValue(reply);
     const { client, calls } = fakeClient(replies());
-    expect(await makePart(client, "u", "book-1", "book")).toEqual(result);
+    expect(await makePart(client, "u", "book-1", "book", FIRST)).toEqual(result);
     expect(calls.some(([, n]) => n === "upsert")).toBe(false);
   });
   it("an answer that cannot be saved is said", async () => {
-    const out = await makePart(fakeClient(replies({ podcast_episodes: [{ data: [], error: null }, broken] })).client, "u", "book-1", "book");
+    const out = await makePart(fakeClient(replies({ podcast_episodes: [{ data: [], error: null }, broken] })).client, "u", "book-1", "book", FIRST);
     expect(out).toEqual({ status: "failed", message: "Your AI answered, but the part couldn't be saved. Try again." });
   });
 });
