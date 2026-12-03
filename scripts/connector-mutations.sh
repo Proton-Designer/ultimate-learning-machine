@@ -12,7 +12,7 @@ if [ -n "${ULM_CN_DB_CONTAINER:-}" ]; then MODE=stack; else MODE=unit; fi
 
 run_tests() {
   if [ "$MODE" = stack ]; then npx vitest run --config vitest.connector.config.ts 2>&1
-  else npx vitest run __tests__ lib/mcp app/api/mcp app/.well-known lib/auth lib/supabase __tests__/proxy.test.ts 2>&1; fi
+  else npx vitest run __tests__ lib/mcp lib/agent-api app/api/mcp app/.well-known lib/auth lib/supabase __tests__/proxy.test.ts --exclude 'lib/file-reading/**' --exclude '**/node_modules/**' 2>&1; fi
 }
 
 plant() { # name file old new
@@ -99,6 +99,14 @@ if [ "$MODE" = stack ]; then
   plant st_refresh_hash_not_sent "$O" 'p_refresh_token_hash: sha256Hex(rawRefreshToken),' 'p_refresh_token_hash: rawRefreshToken,'
   plant st_failures_not_counted "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${ipHash}:${Math.random()}`,'
   plant st_failure_key_not_hashed "$AF" 'p_key: `authfail:${ipHash}`,' 'p_key: `authfail:${request.headers.get("x-forwarded-for")}`,'
+  # 14b: the read tools against the real database (a hidden book's rows stay visible to the owner's session unless the guard hides them)
+  # NOT planted here on purpose (equivalent on a real database): the `.is(...)` hidden-book filters and the by-id guard (the inner join to `books` is already cut by the books row rule, so
+  # the filter is a second layer; the unit plants cover each), and the answer-size cap (5 rows of 4000 characters never reach it; a unit plant covers it).
+  plant st_read_book_guard_removed_entirely lib/mcp/registry.ts 'const GUARD_BOOK = (): BookGuard => ({ kind: "path", embed: "books!inner(id)", filter: "books.deleted_at" });' 'const GUARD_BOOK = (): BookGuard => ({ kind: "none", reason: "plant" });'
+  plant st_read_book_not_joined lib/mcp/tools/read.ts 'return def.bookGuard.kind === "path" ? `${own}, ${def.bookGuard.embed}` : own;' 'return own;'
+  plant st_read_registry_promotion_guard lib/mcp/registry.ts 'const GUARD_LESSON = (): BookGuard => ({ kind: "path", embed: "lessons!inner(books!inner(id))", filter: "lessons.books.deleted_at" });' 'const GUARD_LESSON = (): BookGuard => ({ kind: "none", reason: "plant" });'
+  plant st_read_book_text_page_unlimited lib/mcp/tools/read.ts 'return Math.min(PAGE_SIZE, def.maxPageSize ?? PAGE_SIZE);' 'return 1000;'
+  plant st_read_long_text_not_cut lib/mcp/tools/read.ts '  if (!max || typeof value !== "string" || value.length <= max) return value;' '  return value;'
   # 14c0: connector sessions cannot make, change or delete tokens and codes (the claim in the session and the restrictive policies)
   plant st_guard_claim_not_in_session "$S" ', [CONNECTOR_SESSION_CLAIM]: true' ''
   plant st_guard_claim_false_in_session "$S" '[CONNECTOR_SESSION_CLAIM]: true' '[CONNECTOR_SESSION_CLAIM]: false'
@@ -260,6 +268,69 @@ plant log_refresh_token "$O" '  const rawRefreshToken = randomToken(REFRESH_PREF
   console.warn(rawRefreshToken);'
 plant log_caller_address "$AF" '  const ipHash = requestIpHash(request.headers);' '  const ipHash = requestIpHash(request.headers);
   console.log(request.headers.get("x-forwarded-for"));'
+# ---- 14b: the read tools and the entry route ------------------------------------------------------------------------------------
+RD=lib/mcp/tools/read.ts; AUD=lib/mcp/audit.ts; ENT=app/api/mcp/route.ts; RG14=lib/mcp/registry.ts; EX=lib/agent-api/execute.ts
+plant read_hidden_books_self_open "$RD" '      return query.is("deleted_at", null);' '      return query;'
+plant read_hidden_books_path_open "$RD" '      return query.is(def.bookGuard.filter, null);' '      return query;'
+plant read_hidden_book_by_id "$RD" '    idQuery = applyBookGuard(idQuery, def);' ''
+plant read_hidden_book_in_list "$RD" '  query = applyBookGuard(query, def);
+  if (args.filter) {' '  if (args.filter) {'
+plant read_book_not_joined "$RD" 'return def.bookGuard.kind === "path" ? `${own}, ${def.bookGuard.embed}` : own;' 'return own;'
+plant read_by_id_not_own_rows "$RD" '.eq(def.idColumn, args.id).eq("user_id", userId)' '.eq(def.idColumn, args.id)'
+plant read_list_not_own_rows "$RD" 'select(select, { count: "exact" }).eq("user_id", userId)' 'select(select, { count: "exact" })'
+plant read_any_field_allowed "$RD" 'const invalid = fields.filter((f) => !maximal.has(f));' 'const invalid: string[] = [];'
+plant read_ids_floor_widened "$RD" '  if (detail === "ids") return []; // the floor: id and updated_at only; `fields` does not widen it' ''
+plant read_page_size_unlimited "$RD" 'return Math.min(PAGE_SIZE, def.maxPageSize ?? PAGE_SIZE);' 'return 1000;'
+plant read_answer_cap_off "$RD" '  while (text.length > MAX_ANSWER_CHARS && items.length > 1) {' '  while (false) {'
+plant read_one_row_cap_off "$RD" '    if (text.length > MAX_ANSWER_CHARS) throw new ToolInputError(`That' '    if (false) throw new ToolInputError(`That'
+plant read_required_filter_off "$RD" '  if (def.requiredFilter) {' '  if (false) {'
+plant read_any_filter_allowed "$RD" '      if (!def.filterableColumns.includes(col)) {' '      if (false) {'
+plant read_long_text_not_cut "$RD" '  if (!max || typeof value !== "string" || value.length <= max) return value;' '  return value;'
+plant read_writes_something "$RD" '  const { data, error, count } = await query.range(offset, offset + pageSize - 1);' '  await supabase.from(def.table).update({}).eq("user_id", userId);
+  const { data, error, count } = await query.range(offset, offset + pageSize - 1);'
+plant registry_book_text_open "$RG14" '        maxPageSize: 5,' '        maxPageSize: 500,'
+plant audit_args_unbounded "$AUD" '    args: boundAuditArgs(entry.args),' '    args: entry.args ?? {},'
+plant audit_long_text_kept "$AUD" 'return value.length > AUDIT_MAX_STRING_CHARS ? `<long text, ${value.length} characters>` : value;' 'return value;'
+plant audit_size_cap_off "$AUD" '  if (json.length <= AUDIT_MAX_ARGS_BYTES) return bounded;' '  return bounded;'
+plant entry_answers_cached "$ENT" '  for (const [name, value] of Object.entries(NO_STORE)) headers.set(name, value);' ''
+plant entry_get_gate_missing "$ENT" 'export async function GET() {
+  if (!connectorEnabled()) return connectorOffResponse();' 'export async function GET() {'
+plant entry_post_gate_missing "$ENT" 'export async function POST(request: Request) {
+  if (!connectorEnabled()) return connectorOffResponse();' 'export async function POST(request: Request) {'
+plant entry_delete_gate_missing "$ENT" 'export async function DELETE() {
+  if (!connectorEnabled()) return connectorOffResponse();' 'export async function DELETE() {'
+plant entry_failed_tries_not_counted "$ENT" '  const verdict = await noteAuthFailure(createServiceRoleClient(), request);' '  const verdict = { limited: false as const, retryAfterSeconds: 0 };'
+plant entry_token_not_required "$ENT" 'verifyToken, { required: true, resourceUrl: origin }' 'verifyToken, { required: false, resourceUrl: origin }'
+plant entry_scope_check_off "$EX" '  if (!tokenAllowsOperation(auth.scopes, requiredScope, operation)) {' '  if (false) {'
+plant entry_rate_limit_off "$EX" '  if (!rateLimit.ok) {' '  if (false) {'
+plant entry_audit_not_failing_the_call "$EX" '    return failure("audit_failed", AUDIT_FAILED_MESSAGE);' '    void 0;'
+# ---- 14b round 2 (lead's points on the entry route and the audit record) --------------------------------------------------------
+plant entry_address_from_request "$ENT" 'withMcpAuth(limitedHandler, verifyToken, { required: true, resourceUrl: origin })' 'withMcpAuth(limitedHandler, verifyToken, { required: true })'
+plant entry_address_hard_coded "$ENT" '  const origin = publicOrigin();' '  const origin = "https://ulm.example.com";'
+plant entry_body_unlimited "$ENT" 'const text = await readLimitedText(request, BODY_LIMIT_MCP);' 'const text: string | null = await request.text();'
+plant entry_limit_skipped "$ENT" '  if (request.method !== "POST") return baseHandler(request);
+  const text' '  return baseHandler(request);
+  const text'
+plant entry_rebuilt_request_drops_auth "$ENT" '  (forwarded as Request & { auth?: unknown }).auth = (request as Request & { auth?: unknown }).auth;' ''
+plant entry_counts_tokenless_requests "$ENT" '  if (!carriedToken(request)) return noStore(response);' ''
+plant entry_get_open "$ENT" '  if (!connectorEnabled()) return connectorOffResponse();
+  return methodNotAllowed();
+}
+export async function POST' '  if (!connectorEnabled()) return connectorOffResponse();
+  return new Response("open", { status: 200 });
+}
+export async function POST'
+plant entry_delete_open "$ENT" '  return methodNotAllowed();
+}
+' '  return new Response("open", { status: 200 });
+}
+'
+plant audit_unexpected_error_text_kept "$EX" ': UNEXPECTED_ERROR_SUMMARY;' ': (e instanceof Error ? e.message.slice(0, 500) : "Unknown error");'
+plant audit_expected_error_unbounded "$EX" '(e as Error).message.slice(0, AUDIT_EXPECTED_ERROR_CHARS)' '(e as Error).message'
+plant audit_every_rate_limit_denial "$EX" 'if (code !== "rate_limited" || shouldAuditRateLimitDenial(auth.tokenId)) {' 'if (true) {'
+plant audit_rate_limit_never_again "$EX" 'if (last !== undefined && now - last < RATE_LIMIT_AUDIT_WINDOW_MS) return false;' 'if (last !== undefined) return false;'
+plant audit_rate_limit_window_never_set "$EX" '  lastRateLimitAudit.set(tokenId, now);
+  return true;' '  return true;'
 # ---- 14c0: the claim that marks a connector session -------------------------------------------------------------------------------
 plant claim_not_in_session "$S" ', [CONNECTOR_SESSION_CLAIM]: true' ''
 plant claim_value_false "$S" '[CONNECTOR_SESSION_CLAIM]: true' '[CONNECTOR_SESSION_CLAIM]: false'
@@ -301,10 +372,11 @@ plant guard_same_origin_not_checked "$G" '      if (same < 0) problems.push(' ' 
 plant guard_cookie_session_not_required "$G" '    if (!/\bgetAuthedUser\s*\(/.test(code)) problems.push(' '    if (false) problems.push('
 plant guard_signer_import_not_checked "$G" '    if (imports.some(resolves)) problems.push(' '    if (false) problems.push('
 plant guard_admin_exception_too_wide "$G" '        if (uses.some((name) => name !== "getUserById")) problems.push(' '        if (false) problems.push('
-plant guard_service_role_list_too_wide "$G" '  "/api/mcp/oauth/authorize",
-].map(' '  "/api/mcp/oauth/authorize",
+plant guard_service_role_list_too_wide "$G" '  "/api/mcp",
+].map(' '  "/api/mcp",
   "/api/mcp/oauth/x",
 ].map('
+
 
 echo "unit plants: $n planted, $bad not caught"
 [ $bad -eq 0 ]

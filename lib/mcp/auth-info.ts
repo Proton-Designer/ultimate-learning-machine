@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { McpScope } from "./tokens";
 
 /**
@@ -11,6 +12,8 @@ import type { McpScope } from "./tokens";
 export interface McpAuthExtra {
   userId: string;
   tokenId: string;
+  /** The person's own database client, made once per request by actAsTokenOwner. */
+  client: SupabaseClient;
 }
 
 /** The minimal slice of `@modelcontextprotocol/server`'s `AuthInfo` this module actually reads — avoids importing that package's type into every consumer just to read two fields off `.extra`. */
@@ -24,7 +27,9 @@ function isMcpAuthExtra(value: unknown): value is McpAuthExtra {
     typeof value === "object" &&
     value !== null &&
     typeof (value as Record<string, unknown>).userId === "string" &&
-    typeof (value as Record<string, unknown>).tokenId === "string"
+    typeof (value as Record<string, unknown>).tokenId === "string" &&
+    typeof (value as Record<string, unknown>).client === "object" &&
+    (value as Record<string, unknown>).client !== null
   );
 }
 
@@ -34,8 +39,8 @@ function isMcpAuthExtra(value: unknown): value is McpAuthExtra {
  * `ctx.http.authInfo` of the wrong shape must read as "not authenticated",
  * never as a crash half-way through a tool handler).
  */
-export function readMcpAuth(authInfo: AuthInfoLike | undefined): { userId: string; tokenId: string; scopes: McpScope[] } | null {
+export function readMcpAuth(authInfo: AuthInfoLike | undefined): { userId: string; tokenId: string; client: SupabaseClient; scopes: McpScope[] } | null {
   if (!authInfo || !isMcpAuthExtra(authInfo.extra)) return null;
   const scopes = authInfo.scopes.filter((s): s is McpScope => s === "read" || s === "write" || s === "jobs");
-  return { userId: authInfo.extra.userId, tokenId: authInfo.extra.tokenId, scopes };
+  return { userId: authInfo.extra.userId, tokenId: authInfo.extra.tokenId, client: authInfo.extra.client, scopes };
 }

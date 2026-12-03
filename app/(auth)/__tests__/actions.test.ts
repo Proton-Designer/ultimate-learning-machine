@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_MESSAGES } from "@/lib/auth/messages";
 
 const signInWithPassword = vi.fn();
@@ -225,8 +225,75 @@ describe("signUp", () => {
     signUp.mockResolvedValue({ data: {}, error: { code: "unexpected_failure", status: 400, message: "SECRET internal detail" } });
     const r = await signUpAction({}, form(ok));
     expect(r).toMatchObject({ error: AUTH_MESSAGES.signUpFailed });
-    signUp.mockResolvedValue({ data: {}, error: { code: "over_email_send_rate_limit", status: 429, message: "x" } });
+    signUp.mockResolvedValue({ data: {}, error: { code: "over_request_rate_limit", status: 429, message: "x" } });
     expect(await signUpAction({}, form(ok))).toMatchObject({ error: AUTH_MESSAGES.tooManyAttempts });
+  });
+
+  it("13c: when no confirmation email can be sent, says so (not 'too many attempts'), and keeps the email", async () => {
+    signUp.mockResolvedValue({ data: {}, error: { code: "over_email_send_rate_limit", status: 429, message: "email rate limit exceeded" } });
+    expect(await signUpAction({}, form(ok))).toEqual({ error: "We can't send the confirmation email right now. Try again in an hour.", email: "New@Example.com" });
+    expect(AUTH_MESSAGES.emailSendLimit).toBe("We can't send the confirmation email right now. Try again in an hour.");
+  });
+
+  it("13c: every OTHER rate limit still says 'too many attempts' (also a 429 without a code)", async () => {
+    for (const error of [{ status: 429, message: "x" }, { code: "over_request_rate_limit", status: 429, message: "x" }, { code: "over_sms_send_rate_limit", status: 429, message: "x" }]) {
+      signUp.mockResolvedValue({ data: {}, error });
+      expect((await signUpAction({}, form(ok))).error, JSON.stringify(error)).toBe(AUTH_MESSAGES.tooManyAttempts);
+    }
+  });
+
+  it("13c: the email text is about sending, never about an account: it is the same for any address, and no other path says it", async () => {
+    signUp.mockResolvedValue({ data: {}, error: { code: "over_email_send_rate_limit", status: 429, message: "x" } });
+    const one = await signUpAction({}, form(ok));
+    const two = await signUpAction({}, form({ ...ok, email: "someone-else@example.com" }));
+    expect(one.error).toBe(two.error);
+    expect(AUTH_MESSAGES.emailSendLimit).not.toMatch(/account|exist|register|address/i);
+    // sign-in is not changed: it sends no email
+    signInWithPassword.mockResolvedValue({ error: { code: "over_email_send_rate_limit", status: 429, message: "x" } });
+    expect((await signIn({}, form({ email: "a@b.co", password: "long enough pw" }))).error).toBe(AUTH_MESSAGES.tooManyAttempts);
+    // the reset form keeps its one answer
+    resetPasswordForEmail.mockResolvedValue({ data: null, error: { code: "over_email_send_rate_limit", status: 429, message: "x" } });
+    expect(await requestPasswordReset({}, form({ email: "a@b.co" }))).toEqual({ message: AUTH_MESSAGES.resetRequested });
+  });
+});
+
+describe("13c: the server log says the error code, and only the code", () => {
+  const ok = { email: "secret.person@example.com", password: "long enough pw", confirmPassword: "long enough pw" };
+  const logged = () => warn.mock.calls.map((c: unknown[]) => c.map(String).join(" ")).join("\n");
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  it("a refused sign-up logs the code; never the email, the password or the provider's message", async () => {
+    signUp.mockResolvedValue({ data: {}, error: { code: "over_email_send_rate_limit", status: 429, message: "limit for secret.person@example.com" } });
+    await signUpAction({}, form(ok));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(logged()).toContain("over_email_send_rate_limit");
+    expect(logged()).not.toMatch(/secret\.person|example\.com|long enough pw|limit for/);
+  });
+  it("a reset whose send failed logs the code too, and still answers the same", async () => {
+    resetPasswordForEmail.mockResolvedValue({ data: null, error: { code: "over_email_send_rate_limit", status: 429, message: "for secret.person@example.com" } });
+    expect(await requestPasswordReset({}, form({ email: "secret.person@example.com" }))).toEqual({ message: AUTH_MESSAGES.resetRequested });
+    expect(logged()).toContain("over_email_send_rate_limit");
+    expect(logged()).not.toMatch(/secret\.person|example\.com/);
+  });
+  it("a code that is not a plain code (or carries an address) is not copied into the log", async () => {
+    for (const code of ["secret.person@example.com", "x".repeat(200), "has space", "", undefined]) {
+      warn.mockClear();
+      signUp.mockResolvedValue({ data: {}, error: { code, status: 400, message: "m" } });
+      await signUpAction({}, form(ok));
+      expect(logged(), String(code)).toContain("unknown");
+      expect(logged()).not.toMatch(/secret\.person|example\.com|xxxxxxxxxx|has space/);
+    }
+  });
+  it("a successful sign-up or reset logs nothing", async () => {
+    signUp.mockResolvedValue({ data: { session: null }, error: null });
+    await signUpAction({}, form(ok));
+    resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
+    await requestPasswordReset({}, form({ email: "a@b.co" }));
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 
