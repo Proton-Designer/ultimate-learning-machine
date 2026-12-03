@@ -103,6 +103,8 @@ plant failed_save_default_words "$FS" '        failedMessage: "Your answer could
 ' ''
 plant failed_reveal_silent "$FS" '      setPhase("asking");
       setMessage(out.message);' '      setPhase("asking");'
+plant list_follows_refreshed_data "$FS" '  const [items] = useState(loaded);' '  const items = loaded;'
+plant card_not_containing_block "$FS" 'className="relative flex h-[calc(100dvh-9rem)]' 'className="flex h-[calc(100dvh-9rem)]'
 plant offline_show_answer_enabled "$FS" 'disabled={!online || phase === "revealing"}' 'disabled={phase === "revealing"}'
 plant offline_rating_enabled "$FS" 'disabled={!online || phase === "saving"}' 'disabled={phase === "saving"}'
 plant key_on_button_moves_feed "$FS" '    if (e.target !== e.currentTarget) return;

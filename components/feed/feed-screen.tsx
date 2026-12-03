@@ -40,7 +40,10 @@ function elapsedSince(shownAt: number | null): number {
 }
 
 /** The feed: one idea per full-screen card, a question from a due card every few cards. Moving between cards does nothing but move; only an answer to a question is saved. */
-export function FeedScreen({ items }: { items: FeedItem[] }) {
+export function FeedScreen({ items: loaded }: { items: FeedItem[] }) {
+  // the list stays as it was when the screen opened: saving an answer refreshes the page's data (the answered card is no longer due), and a list that
+  // followed it would remove the card under the person's eyes, with its "Saved" words, and shift every card after it
+  const [items] = useState(loaded);
   const online = useOnline();
   const scroller = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
@@ -124,7 +127,7 @@ export function FeedScreen({ items }: { items: FeedItem[] }) {
         tabIndex={0}
         onScroll={onScroll}
         onKeyDown={onKeyDown}
-        className="h-[calc(100dvh-9rem)] snap-y snap-mandatory overflow-y-auto overscroll-contain scroll-smooth outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:scroll-auto sm:h-[calc(100dvh-6rem)]"
+        className="h-[calc(100dvh-9rem)] snap-y snap-mandatory overflow-y-auto overscroll-contain scroll-smooth outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:scroll-auto sm:h-[calc(100dvh-6rem)]"
         data-testid="feed-scroller"
       >
         <ol className="m-0 list-none p-0">
@@ -132,7 +135,8 @@ export function FeedScreen({ items }: { items: FeedItem[] }) {
             <li
               key={item.kind === "lesson" ? `l-${item.id}` : `q-${item.cardId}`}
               aria-label={`${item.kind === "quiz" ? "Question" : "Idea"} ${i + 1} of ${items.length}`}
-              className="flex h-[calc(100dvh-9rem)] snap-start items-center justify-center px-4 sm:h-[calc(100dvh-6rem)]"
+              // "relative": the screen-reader-only message inside a card is positioned absolutely; without it the page itself grows as tall as the whole feed
+              className="relative flex h-[calc(100dvh-9rem)] snap-start items-center justify-center overflow-hidden px-4 sm:h-[calc(100dvh-6rem)]"
               data-testid="feed-item"
             >
               {item.kind === "lesson" ? (

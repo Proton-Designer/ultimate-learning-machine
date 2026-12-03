@@ -276,6 +276,24 @@ describe("an answer that gets no reply: it may have been saved, so it is never o
   });
 });
 
+describe("the list stays put while the page's data refreshes", () => {
+  it("after a save the page may send a list without the answered card; the screen keeps its cards and the Saved words", async () => {
+    const { rerender } = render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => q.getByTestId("feed-answer"));
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => q.getByText(/Saved/));
+    rerender(<FeedScreen items={items.filter((i) => !(i.kind === "quiz" && i.cardId === "c1"))} />);
+    expect(screen.getAllByTestId("feed-item")).toHaveLength(4);
+    expect(within(quizCard(0)).getByText(/Saved/)).toBeTruthy();
+  });
+  it("each card is the containing block of its own hidden words (otherwise the page grows as tall as the feed: seen in a real browser)", () => {
+    render(<FeedScreen items={items} />);
+    for (const li of screen.getAllByTestId("feed-item")) expect(li.className).toMatch(/(^| )relative( |$)/);
+  });
+});
+
 describe("offline after the answer is shown", () => {
   it("the rating buttons are switched off while offline (nothing is sent), and work again online", async () => {
     render(<FeedScreen items={items} />);
