@@ -250,7 +250,7 @@ export function PageView({
       className="h-full overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--reader-focal)] overscroll-contain px-5 pb-24 pt-2 [-webkit-overflow-scrolling:touch]"
     >
       <article
-        className="mx-auto max-w-[40rem] font-serif leading-[1.75]"
+        className="mx-auto max-w-[40rem] font-serif leading-[1.75] [overflow-wrap:anywhere]"
         style={{ fontSize: `calc(1.125rem * ${fontScale})` }}
       >
         {doc.blocks.map((block, id) => {

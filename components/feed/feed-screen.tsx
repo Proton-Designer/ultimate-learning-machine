@@ -168,7 +168,7 @@ export function FeedScreen({ items: loaded }: { items: FeedItem[] }) {
 
 function LessonCard({ lesson }: { lesson: FeedLesson }) {
   return (
-    <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-border/40 bg-card p-5 sm:p-8" data-testid="feed-lesson">
+    <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-lesson">
       <p className="text-xs uppercase tracking-wide text-muted-foreground">{lesson.bookTitle}</p>
       <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
       {lesson.why ? (
@@ -280,7 +280,7 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
   };
 
   return (
-    <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-primary/30 bg-card p-5 sm:p-8" data-testid="feed-quiz">
+    <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-primary/30 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-quiz">
       <p className="text-xs font-medium uppercase tracking-wide text-primary">Question</p>
       <h2 className="text-xl font-semibold leading-snug">{quiz.prompt}</h2>
 

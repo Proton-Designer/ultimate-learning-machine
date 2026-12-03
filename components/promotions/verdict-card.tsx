@@ -80,7 +80,7 @@ export function VerdictCard({ promotion }: { promotion: DuePromotion }) {
   }
 
   return (
-    <div className="rounded-lg border border-border p-4" data-testid="verdict-card">
+    <div className="rounded-lg border border-border p-4 [overflow-wrap:anywhere]" data-testid="verdict-card">
       <p className="text-xs text-muted-foreground">
         From &ldquo;{promotion.lessonTitle}&rdquo; &middot; started {promotion.startedLabel}
       </p>

@@ -141,7 +141,7 @@ export async function SelfMasteryLibrary() {
               {book.status === "failed" ? (
                 <div className="flex flex-col gap-2">
                   {book.errorMessage ? (
-                    <p className="text-xs text-muted-foreground" data-testid="book-error">
+                    <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="book-error">
                       {book.errorMessage}
                     </p>
                   ) : null}
