@@ -68,7 +68,7 @@ describe("the podcast page", () => {
     expect(within(box).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Lesson 4", "Lesson 5", "Lesson 6"]);
     expect(box).toHaveTextContent("One press is one request with your own AI key, sending these lessons only.");
     expect(box).not.toHaveTextContent("presses and");
-    expect(screen.getByText(/saved lessons name no chapters/)).toBeInTheDocument();
+    expect(screen.getByText(/saved lessons name no chapters/)).toHaveTextContent("usually lasts about 3 to 5 minutes.");
     expect(screen.getByText(/Made by your AI; it can be wrong/)).toBeInTheDocument();
     expect(said).toHaveLength(0);
     expect(make).not.toHaveBeenCalled();
@@ -143,6 +143,8 @@ describe("listening", () => {
   it("two voices: each host has one, and one part follows the other by itself", async () => {
     view();
     expect(screen.getByTestId("voice-note")).toHaveTextContent(TWO_VOICES);
+    // nothing is playing yet, and the line does not say it is
+    expect(screen.getByTestId("now-part")).toHaveTextContent("Part 1 of 2: Talk 1");
     await press("Play");
     for (let i = 0; i < 3; i++) end();
     expect(said.map((u) => [u.text, u.voice?.voiceURI, u.pitch])).toEqual([
@@ -154,6 +156,7 @@ describe("listening", () => {
     expect(screen.getByTestId("now-part")).toHaveTextContent("Playing 2 of 2: Talk 2");
     for (let i = 0; i < 3; i++) end();
     expect(screen.getByTestId("podcast-status")).toHaveTextContent("That was the last part.");
+    expect(screen.getByTestId("now-part")).not.toHaveTextContent("Playing");
   });
   it("one voice: said on the page, names spoken, one host higher and one lower", async () => {
     installVoice([voice("Ann")]);

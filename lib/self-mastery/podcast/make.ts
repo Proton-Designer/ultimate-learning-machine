@@ -4,7 +4,7 @@ import { gatewayChat } from "@/lib/ai/gateway";
 import type { Database } from "@/lib/supabase/database.types";
 import { MAX_LESSON_FIELD_CHARS } from "@/lib/self-mastery/own-context/example";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
-import { HOSTS, readEpisode } from "./script";
+import { ASKED_WORDS, HOSTS, readEpisode } from "./script";
 import { loadPodcast, savePart } from "./store";
 import { WHOLE_BOOK } from "./topics";
 
@@ -20,7 +20,7 @@ export const FEATURE = "self-mastery-podcast";
 /** The page that runs the action may take 60 s. */
 export const TIMEOUT_MS = 45_000;
 
-export const SYSTEM_PROMPT = `You write one part of a spoken two-person conversation, 500 to 800 words, for someone listening while walking or driving.
+export const SYSTEM_PROMPT = `You write one part of a spoken two-person conversation, ${ASKED_WORDS[0]} to ${ASKED_WORDS[1]} words, for someone listening while walking or driving.
 The two hosts are ${HOSTS.a} (A) and ${HOSTS.b} (B). One explains, the other asks, doubts and gives everyday examples; they take turns in short lines.
 You get a few lessons inside <lessons> as JSON. Go through each of them in order: the idea, why it works, how the listener could use it. End with a short recap.
 The conversation is invented. Say nothing about real people, real companies or real events, not even the book's author, and do not present any number or study

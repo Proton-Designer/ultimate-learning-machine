@@ -91,7 +91,7 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
       {!known ? null : supported ? (
         <div className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card p-4" data-testid="podcast-controls">
           <p className="text-sm" data-testid="now-part">
-            Playing {here + 1} of {parts.length}: <span className="font-medium">{parts[here]?.title}</span>
+            {speaking ? "Playing" : "Part"} {here + 1} of {parts.length}: <span className="font-medium">{parts[here]?.title}</span>
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" className="min-h-11" disabled={here === 0} onClick={() => go(here - 1)}>

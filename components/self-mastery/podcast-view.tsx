@@ -4,6 +4,7 @@ import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import type { Podcast } from "@/lib/self-mastery/podcast/store";
 import { LESSONS_PER_PART, WHOLE_BOOK } from "@/lib/self-mastery/podcast/topics";
+import { USUAL_LENGTH } from "@/lib/self-mastery/podcast/script";
 import { PodcastMake } from "./podcast-make";
 import { PodcastPlayer, type PlayerPart } from "./podcast-player";
 
@@ -59,7 +60,7 @@ export function PodcastView({ podcast }: { podcast: Podcast }) {
           <section aria-label="Make parts" className="flex min-w-0 flex-col gap-3">
             <h2 className="text-lg font-semibold">Make parts</h2>
             <p className="text-sm text-muted-foreground">
-              {whole ? "This book's saved lessons name no chapters, so the parts follow the book from the start." : "Parts follow the book's chapters."} One part talks through up to {LESSONS_PER_PART} lessons and lasts about 4 to 6 minutes.
+              {whole ? "This book's saved lessons name no chapters, so the parts follow the book from the start." : "Parts follow the book's chapters."} One part talks through up to {LESSONS_PER_PART} lessons and {USUAL_LENGTH}.
             </p>
             <ul className="flex min-w-0 flex-col gap-3">
               {topics.map((t) => (

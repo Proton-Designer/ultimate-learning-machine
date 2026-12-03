@@ -11,6 +11,10 @@ export interface Line {
 /** The two invented hosts. */
 export const HOSTS: Record<Speaker, string> = { a: "Alex", b: "Sam" };
 
+/** The length the AI is asked for, in words. What the page says a part lasts comes from these. */
+export const ASKED_WORDS = [500, 800] as const;
+export const WORDS_A_MINUTE = 150;
+
 export const MIN_LINES = 6;
 export const MIN_WORDS = 150;
 export const MAX_WORDS = 1000;
@@ -21,7 +25,9 @@ export const MAX_TITLE_CHARS = 150;
 export const wordCount = (lines: readonly Line[]) => lines.reduce((n, l) => n + l.text.split(/\s+/).filter(Boolean).length, 0);
 
 /** About how long it takes to hear, at an ordinary speaking pace. */
-export const minutes = (lines: readonly Line[], rate = 1) => Math.max(1, Math.round(wordCount(lines) / (150 * rate)));
+export const minutes = (lines: readonly Line[], rate = 1) => Math.max(1, Math.round(wordCount(lines) / (WORDS_A_MINUTE * rate)));
+
+export const USUAL_LENGTH = `usually lasts about ${ASKED_WORDS.map((w) => Math.round(w / WORDS_A_MINUTE)).join(" to ")} minutes`;
 
 export const toScript = (lines: readonly Line[]) => lines.map((l) => `${l.speaker.toUpperCase()}: ${l.text}`).join("\n");
 

@@ -37,7 +37,7 @@ export function PodcastMake({ bookId, topicKey, topicTitle, number, lessons, par
   return (
     <div className="flex min-w-0 flex-col items-start gap-2" data-testid="podcast-make">
       <p className="text-sm">The next part would talk through:</p>
-      <ul className="list-inside list-disc text-sm text-muted-foreground">
+      <ul className="list-disc pl-5 text-sm text-muted-foreground">
         {lessons.map((title, i) => (
           <li key={i}>{title}</li>
         ))}

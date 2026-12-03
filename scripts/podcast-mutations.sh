@@ -177,6 +177,8 @@ plant pause_forgotten "$PLAYER" '      resume.current = word;
       setCurrent(partAt(starts, word));
     },' '      setCurrent(partAt(starts, word));
     },'
+plant says_playing_when_not "$PLAYER" '{speaking ? "Playing" : "Part"}' 'Playing'
+plant length_overstated "$SCRIPT" 'export const WORDS_A_MINUTE = 150;' 'export const WORDS_A_MINUTE = 120;'
 plant next_resumes_old "$PLAYER" '    resume.current = null;
     if (speaking)' '    if (speaking)'
 plant speed_not_applied "$PLAYER" '    restart();
