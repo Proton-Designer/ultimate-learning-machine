@@ -467,6 +467,8 @@ async function chunkingStage(ctx: StageContext): Promise<StageWorkResult> {
  * return a model string directly) per row.
  */
 const EMBEDDING_BATCH_SIZE = 20;
+/** The merging step starts no further group of claim vectors after this long. */
+export const MERGE_EMBEDDING_BUDGET_MS = 120_000;
 
 async function embeddingStage(ctx: StageContext): Promise<StageWorkResult> {
   const chunkIndex = ctx.job.cursor_chunk_index ?? 0;
@@ -772,16 +774,30 @@ async function mergingStage(ctx: StageContext): Promise<StageWorkResult> {
   // merely because embeddings hit a transient problem, the same
   // "degradation behaving as designed" posture this stage already commits
   // to for the earlier no-embedder case.
-  // the vectors made here are kept (card F3: the concept map compares the ideas of different books with them): no further call, no further cost
+  // the vectors made here are kept (card F3: the concept map compares the ideas of different books with them): the same texts, no further cost.
+  // They are asked for in small groups, as in the passage step: one request with every candidate of a large book may be refused (Google). A group
+  // that fails (or comes from another provider) ends the asking, and repeats are then not looked for; vectors already received are still kept.
   const ideaVectors = new Map<string, { embedding: string; embedding_model: string }>();
   const embed: Embedder = async (texts) => {
-    const result = await getUserEmbeddings(ctx.supabase, ctx.job.user_id, texts);
-    if (result.status !== "ok") return texts.map(() => []);
-    texts.forEach((text, i) => {
-      const embedding = storableVector(result.embeddings[i]);
-      if (text.trim() && embedding) ideaVectors.set(text, { embedding, embedding_model: embeddingModelTag(result.provider) });
-    });
-    return result.embeddings;
+    const started = Date.now();
+    const vectors: number[][] = [];
+    let provider: string | null = null;
+    for (let from = 0; from < texts.length; from += EMBEDDING_BATCH_SIZE) {
+      // slow answers must not run the step past its own time limit
+      if (Date.now() - started >= MERGE_EMBEDDING_BUDGET_MS) return texts.map(() => []);
+      const batch = texts.slice(from, from + EMBEDDING_BATCH_SIZE);
+      const result = await getUserEmbeddings(ctx.supabase, ctx.job.user_id, batch);
+      if (result.status !== "ok" || (provider !== null && result.provider !== provider)) return texts.map(() => []);
+      provider = result.provider;
+      const model = embeddingModelTag(result.provider);
+      batch.forEach((text, i) => {
+        const vector = result.embeddings[i] ?? []; // a short answer must not move later vectors onto other claims
+        vectors.push(vector);
+        const embedding = storableVector(vector);
+        if (text.trim() && embedding) ideaVectors.set(text, { embedding, embedding_model: model });
+      });
+    }
+    return vectors;
   };
   const heuristic = new HeuristicProvider(embed);
   const survivors = await heuristic.mergeLessons({

@@ -21,7 +21,8 @@ type TypedClient = SupabaseClient<Database>;
  */
 
 export const FEATURE = "self-mastery-concept-match";
-export const VECTORS_PER_REQUEST = 64;
+/** Small groups: one large request may be refused by the embeddings service (Google). */
+export const VECTORS_PER_REQUEST = 20;
 export const MAX_VECTORS_PER_RUN = 500;
 /** No new request is started after this long: the run says it was cut and the person can press again. */
 export const TIME_BUDGET_MS = 40_000;

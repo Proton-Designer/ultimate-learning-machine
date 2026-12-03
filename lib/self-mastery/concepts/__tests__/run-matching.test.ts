@@ -114,6 +114,8 @@ describe("a run", () => {
     const out = await runMatching(client, "u");
     expect(out).toMatchObject({ status: "done", vectorsAdded: MAX_VECTORS_PER_RUN, asked: MAX_PAIRS_PER_RUN, more: true });
     expect(getUserEmbeddings.mock.calls.every((c) => (c[2] as string[]).length <= VECTORS_PER_REQUEST)).toBe(true);
+    expect(VECTORS_PER_REQUEST).toBe(20); // small groups: one large request may be refused by the embeddings service
+    expect(getUserEmbeddings).toHaveBeenCalledTimes(MAX_VECTORS_PER_RUN / VECTORS_PER_REQUEST);
     expect(gatewayChat).toHaveBeenCalledTimes(MAX_PAIRS_PER_RUN / PAIRS_PER_REQUEST);
   });
   it("more close pairs than one run asks: says there is more, even when every vector was there already", async () => {

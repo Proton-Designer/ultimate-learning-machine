@@ -125,6 +125,13 @@ plant ask_two_answers_accepted "$ASK" 'byNumber.has(a.pair) && byNumber.get(a.pa
 plant saved_no_ignored "$BUILD" '  if (saved && !saved.same) return null;
 ' ''
 plant saved_yes_ignored "$BUILD" '?? (saved?.same ? "ai" : null)' '?? null'
+plant claims_in_one_request "$STAGES" 'const EMBEDDING_BATCH_SIZE = 20;' 'const EMBEDDING_BATCH_SIZE = 1000;'
+plant claims_short_answer_shifts "$STAGES" '        vectors.push(vector);' '        if (vector.length) vectors.push(vector);'
+plant claims_providers_mixed "$STAGES" ' || (provider !== null && result.provider !== provider)' ''
+plant claims_asked_after_failure "$STAGES" 'result.provider !== provider)) return texts.map(() => []);' 'result.provider !== provider)) continue;'
+plant claims_no_time_budget "$STAGES" 'if (Date.now() - started >= MERGE_EMBEDDING_BUDGET_MS)' 'if (started < 0)'
+plant vector_too_large_stored "$VEC" 'Number.isFinite(Math.fround(n))' 'Number.isFinite(n)'
+plant run_vectors_large_groups "$RUNM" 'export const VECTORS_PER_REQUEST = 20;' 'export const VECTORS_PER_REQUEST = 64;'
 plant ai_label_lost "$BUILD" '(g.ai ? "ai" : g.meaning ? "meaning" : "words")' '(g.meaning ? "meaning" : "words")'
 plant answer_partners_not_looked_at "$BUILD" 'const worth = byAnswer.length === 0 ?' 'const worth = true ?'
 plant ai_overrides_person "$MATCHES" '{ onConflict: "user_id,lesson_a,lesson_b", ignoreDuplicates: true }' '{ onConflict: "user_id,lesson_a,lesson_b" }'
