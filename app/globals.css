@@ -3,6 +3,18 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * 15e P10: on a phone, every control is at least 44 px tall (the size Apple and Google ask for). One rule in one place, so a control added later
+ * cannot forget it. min-height wins over any h-* a component sets; :where() keeps it weaker than a component's own min-h-* (those are 44 or more).
+ * Exempt: checkboxes, radios, sliders, hidden and file inputs (they have their own sizing), switches (their hit area is widened in switch.tsx),
+ * and a control that says data-touch="exempt". Icon-only buttons also get a 44 px width in button.tsx.
+ */
+@media (max-width: 639px) {
+  :where(button, summary, select, textarea, [role="button"], [role="tab"], input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"])):not([role="switch"], [data-touch="exempt"]) {
+    min-height: 44px;
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

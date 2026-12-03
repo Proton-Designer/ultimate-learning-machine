@@ -161,6 +161,14 @@ export interface FinishSessionResult extends SessionCompletionResult {
   dueTomorrow: number;
   /** Whichever named study techniques this session actually recorded (lib/self-mastery/study-methods.ts). Empty for a session that touched nothing. */
   studyMethods: StudyMethodId[];
+  /** How many cards were graded in this session, as the database holds them (a session opened again later counts the earlier ones too). */
+  cardsReviewed: number;
+}
+
+/** Grades recorded for one session. A failed count is 0, not an error: the summary's other numbers must still show (the screen keeps its own count too). */
+async function countSessionReviews(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, sessionId: string): Promise<number> {
+  const { count, error } = await supabase.from("reviews").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("session_id", sessionId);
+  return error ? 0 : (count ?? 0);
 }
 
 /**
@@ -177,13 +185,14 @@ export async function finishSession(sessionId: string): Promise<FinishSessionRes
   // — {} for an empty session is a legitimate no-op, not an
   // error (computeSessionBookStrengths's own contract).
   const bookStrengths = await computeSessionBookStrengths(supabase, userId, sessionId, new Date());
-  const [result, dueTomorrow, studyMethods] = await Promise.all([
+  const [result, dueTomorrow, studyMethods, cardsReviewed] = await Promise.all([
     completeTodaysSession(supabase, sessionId, bookStrengths),
     countDueTomorrow(supabase, userId, localDate, timezone),
     fetchSessionStudyMethods(supabase, sessionId),
+    countSessionReviews(supabase, userId, sessionId),
   ]);
   refreshStudyPages();
-  return { ...result, dueTomorrow, studyMethods };
+  return { ...result, dueTomorrow, studyMethods, cardsReviewed };
 }
 
 export interface LogSelfExplanationInput {

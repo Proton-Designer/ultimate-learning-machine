@@ -12,6 +12,7 @@ export const AUTH_MESSAGES = {
   resetDone: "Your password is updated.",
   linkInvalid: "That link is invalid or has expired. Request a new one.",
   passwordMismatch: "The two passwords don't match.",
+  unavailable: "ULM can't be reached right now. Wait a moment and try again.",
   genericFailure: "Something went wrong. Try again in a moment.",
   accountDeleted: "Your account and everything in it has been deleted.",
 } as const;

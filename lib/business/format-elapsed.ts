@@ -14,6 +14,18 @@ export function formatElapsedDuration(elapsedMs: number): string {
 }
 
 /**
+ * "0:07" / "12:40" / "1:05:03": a running clock, to the second. Clamped at zero like formatElapsedDuration.
+ */
+export function formatClock(elapsedMs: number): string {
+  const totalSeconds = Math.floor(Math.max(0, elapsedMs) / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const ss = String(seconds).padStart(2, "0");
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${ss}` : `${minutes}:${ss}`;
+}
+
+/**
  * Whole minutes elapsed since `startedAtIso`. Floors partial minutes, same convention as formatElapsedDuration.
  * Clamped at zero for the same reason: `startedAtIso` can be slightly ahead of the caller's own clock.
  */

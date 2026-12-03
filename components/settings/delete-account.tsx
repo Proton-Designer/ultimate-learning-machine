@@ -3,6 +3,26 @@
 import { useActionState } from "react";
 import { deleteMyAccount, type DeleteAccountState } from "@/app/(app)/settings/account-actions";
 import { DELETE_CONFIRMATION_PHRASE } from "@/lib/account/delete-account";
+import { isRedirectError, runSave, SLOW_SAVE_TIMEOUT_MS, type SaveProblem } from "@/lib/client/run-save";
+import { SaveProblemNotice } from "@/components/ui/save-problem";
+
+/**
+ * The deletion call, watched: it can never leave "Deleting…" up for ever. If no answer comes it says the account may NOT have been
+ * deleted (it may have been), and trying again is safe: a second try on an account that is already gone finds nobody signed in.
+ * A successful deletion ends in a redirect, which passes through untouched.
+ */
+type State = DeleteAccountState & { problem?: SaveProblem };
+
+async function watchedDelete(prev: State, form: FormData): Promise<State> {
+  const outcome = await runSave(() => deleteMyAccount(prev, form), {
+    timeoutMs: SLOW_SAVE_TIMEOUT_MS,
+    passThrough: isRedirectError,
+    failedMessage: "Couldn't delete the account. Try again.",
+    messages: { timeout: "ULM didn't answer in time. Your account may not have been deleted yet. Reload the page to check, then try again." },
+  });
+  if (outcome.ok) return outcome.value;
+  return { error: outcome.message, problem: { failure: outcome.failure, message: outcome.message } };
+}
 
 /**
  * Settings > Delete account. Closed by default (a native <details>, so it opens with the keyboard); inside, the person types their
@@ -10,7 +30,7 @@ import { DELETE_CONFIRMATION_PHRASE } from "@/lib/account/delete-account";
  * its own message and keeps the form so the person can try again; success is a redirect to the sign-in page, never a message here.
  */
 export function DeleteAccount() {
-  const [state, formAction, isPending] = useActionState<DeleteAccountState, FormData>(deleteMyAccount, {});
+  const [state, formAction, isPending] = useActionState<State, FormData>(watchedDelete, {});
   return (
     <details className="group rounded-md border border-red-600/30 p-3" data-testid="delete-account">
       <summary className="cursor-pointer text-sm font-medium text-red-700">Delete my account…</summary>
@@ -40,7 +60,9 @@ export function DeleteAccount() {
             className="rounded-md border border-foreground/20 bg-transparent px-3 py-2 text-sm"
           />
         </label>
-        {state.error ? (
+        {state.problem ? (
+          <SaveProblemNotice problem={state.problem} className="text-sm text-red-600" />
+        ) : state.error ? (
           <p role="alert" className="text-sm text-red-600">
             {state.error}
           </p>

@@ -6,7 +6,7 @@ import { Mic, Sparkles, Target, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useDictation } from "@/components/shared/use-dictation";
-import { formatElapsedDuration } from "@/lib/business/format-elapsed";
+import { formatClock } from "@/lib/business/format-elapsed";
 import { startTimer, pauseTimer, resumeTimer, elapsedMs, type TimerState } from "@/lib/self-mastery/session/timer";
 import { getScheduler, toFsrsCard, computeNextState, toRpcNextState } from "@/lib/self-mastery/fsrs-scheduler";
 import {
@@ -15,6 +15,8 @@ import {
   localStorageAdapter,
 } from "@/lib/self-mastery/session/offline-queue";
 import { createClient } from "@/lib/supabase/client";
+import { runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { buildCardSequence, rollNextInterstitialGap } from "./build-card-sequence";
 import {
   loadTodaysSession,
@@ -69,6 +71,8 @@ function thinkingMs(timer: TimerState): number {
 function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
+  // Not a failure: the last answer is kept on this device and goes to ULM as soon as it answers (see handleGrade).
+  const [notice, setNotice] = useState<{ text: string; signedOut: boolean } | null>(null);
   const [built, setBuilt] = useState<BuiltSession | null>(null);
   // The cards of today's session, in the order they are asked (warm-up, due, new, closer last).
   const [sequence, setSequence] = useState<SessionCard[]>([]);
@@ -99,7 +103,9 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
 
   // Set to a real start the moment a card shows (see the effects below); only read in handlers and timers.
   const timerRef = useRef<TimerState>(startTimer(0));
-  const [elapsedLabel, setElapsedLabel] = useState(() => formatElapsedDuration(0));
+  const [elapsedLabel, setElapsedLabel] = useState(() => formatClock(0));
+  /** Cards graded since this screen opened: the summary shows the larger of this and the database's count (a grade still waiting in the offline queue is not in the database yet). */
+  const [gradedThisOpen, setGradedThisOpen] = useState(0);
   const nextInterstitialAtRef = useRef(rollNextInterstitialGap());
   const cardsSinceInterstitialRef = useRef(0);
 
@@ -118,8 +124,15 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await loadTodaysSession();
+        // The long limit (it builds the whole queue), but the screen never waits for ever. Opening it again is safe (it resumes today's session).
+        const loaded = await runSave(() => loadTodaysSession(), { timeoutMs: SLOW_SAVE_TIMEOUT_MS });
         if (cancelled) return;
+        if (!loaded.ok) {
+          setError(loaded.failure === "failed" ? "Couldn't load today's session. Check your connection and try again." : loaded.message);
+          setPhase("error");
+          return;
+        }
+        const result = loaded.value;
         setBuilt(result);
         const seq = buildCardSequence(result.plan);
         setSequence(seq);
@@ -177,7 +190,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   }, [built]);
 
   function resetCardInputs() {
-    setElapsedLabel(formatElapsedDuration(0));
+    setElapsedLabel(formatClock(0));
     setAnsweredText("");
     dictation.reset();
     setConfidence(null);
@@ -197,10 +210,15 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
       // display content, not part of the reveal invariant's success/failure
       // path, so a failure here must never block or error out the reveal
       // the way a failed revealCardAnswer does.
-      const [answer, context] = await Promise.all([
-        revealCardAnswer(currentCard.id),
-        revealLessonContext(currentCard.lessonId).catch(() => null),
-      ]);
+      const revealed = await runSave(
+        () => Promise.all([revealCardAnswer(currentCard.id), revealLessonContext(currentCard.lessonId).catch(() => null)]),
+      );
+      if (!revealed.ok) {
+        setError(revealed.failure === "failed" ? "Couldn't load the answer. Try again." : revealed.message);
+        setIsSubmitting(false);
+        return;
+      }
+      const [answer, context] = revealed.value;
       setRevealedAnswer(answer);
       setLessonContext(context);
       setPhase("revealed");
@@ -235,8 +253,10 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
       .catch(() => {});
   }
 
-  function advanceToNextCardOrInterstitial() {
+  /** `counted: false` for a rating that could not be saved for good: the session moves on, but "You reviewed N cards" does not include it. */
+  function advanceToNextCardOrInterstitial(counted = true) {
     cardsSinceInterstitialRef.current += 1;
+    if (counted) setGradedThisOpen((n) => n + 1);
     resetCardInputs();
     const isLastCard = cardIndex + 1 >= sequence.length;
     // A self-explanation interstitial falls every 4-6 cards, right after grading one
@@ -281,10 +301,19 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   async function handleGrade(rating: Rating) {
     if (!currentCard || !built) return;
     setError(null);
+    setNotice(null);
     setIsSubmitting(true);
+    let counted = true; // false when this rating was lost for good (see below)
     try {
       {
-        const currentState = await fetchCurrentCardState(currentCard.id);
+        // Step 1, reading the card's current state: nothing is queued yet, so failing here (or getting no answer) is a plain error and a
+        // second try is the same as the first.
+        const fetched = await runSave(() => fetchCurrentCardState(currentCard.id));
+        if (!fetched.ok) {
+          setError(fetched.failure === "failed" ? "Couldn't save that grade. Try again." : fetched.message);
+          return; // not advancing: answeredText and confidence stay, and the same Grade buttons are still live
+        }
+        const currentState = fetched.value;
         // built.settings.desiredRetention, not the default -- read fresh at
         // grade time from the already-resolved session (see
         // fsrs-scheduler.ts's header comment for why this call site is
@@ -308,23 +337,42 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
           nextState: toRpcNextState(nextCard),
         });
 
+        // Step 2, sending it. From here the grade is QUEUED on this device, so a send that gets no answer is NOT retried by grading again (that
+        // would queue a second review of the same card, which can land twice). It is the offline case: the queue sends it, verified against what
+        // the database already holds, when ULM answers (every reconnect, and the next time the session opens), and the session keeps moving.
         const browserClient = createClient();
-        const result = await replayPendingReviews(browserClient, localStorageAdapter, built.session.id);
-        const permanentFailure = result.failures.find((f) => f.classification === "permanent");
-        if (permanentFailure) {
-          // Rare, and by definition unrecoverable by retrying -- surface it
-          // rather than silently dropping the attempt, but don't block the
-          // session over one card.
-          setError(`That review couldn't be saved: ${permanentFailure.error}`);
+        const sent = await runSave(() => replayPendingReviews(browserClient, localStorageAdapter, built.session.id));
+        if (!sent.ok) {
+          setNotice({
+            text:
+              sent.failure === "signed_out"
+                ? "You were signed out. Your answers are kept on this device and will be saved when you sign in."
+                : sent.failure === "unreachable"
+                  ? "ULM can't be reached right now. Your last answer is kept on this device and will be saved when it answers."
+                  : "ULM didn't answer in time. Your last answer may not have been saved yet: it is kept on this device and will be sent when ULM answers.",
+            signedOut: sent.failure === "signed_out",
+          });
         } else {
-          void revalidateAfterReview();
+          const result = sent.value;
+          const permanentFailure = result.failures.find((f) => f.classification === "permanent");
+          // Lost for good (refused for ever, or given up on after too many tries): never counted in "You reviewed N cards". A rating that is only
+          // waiting in the queue on this device (transient-retrying) still is: it will be sent.
+          if (result.failures.some((f) => f.cardId === currentCard.id && (f.classification === "permanent" || f.classification === "transient-exhausted"))) counted = false;
+          if (permanentFailure) {
+            // Rare, and by definition unrecoverable by retrying -- surface it
+            // rather than silently dropping the attempt, but don't block the
+            // session over one card.
+            setError(`That review couldn't be saved: ${permanentFailure.error}`);
+          } else {
+            void revalidateAfterReview();
+          }
         }
         // transient-retrying is NOT an error from the user's point of view —
         // this is the offline case working as designed: the attempt is
         // safely queued and will replay on the next reconnect, and the
         // session keeps moving. Nothing here blocks on it.
       }
-      advanceToNextCardOrInterstitial();
+      advanceToNextCardOrInterstitial(counted);
     } catch {
       setError("Couldn't save that grade. Try again.");
     } finally {
@@ -336,12 +384,15 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
     if (!currentCard || !built) return;
     setIsSubmitting(true);
     try {
-      await logSelfExplanation({
-        lessonId: currentCard.lessonId,
-        sessionId: built.session.id,
-        prompt: "Put this lesson in your own words.",
-        response: skip ? null : explanationText.trim() || null,
-      });
+      // Ungraded and never blocking: bounded so a silent server cannot hold the session here either.
+      await runSave(() =>
+        logSelfExplanation({
+          lessonId: currentCard.lessonId,
+          sessionId: built.session.id,
+          prompt: "Put this lesson in your own words.",
+          response: skip ? null : explanationText.trim() || null,
+        }),
+      );
     } catch {
       // Ungraded, never blocking -- a failed log shouldn't strand the
       // session. Continue regardless; nothing here is scored.
@@ -361,8 +412,14 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
     if (!built) return;
     setPhase("finishing");
     try {
-      const result = await finishSession(built.session.id);
-      setCompletion(result);
+      // complete_session is idempotent (safe to call twice), so a second try after "may not have been saved" cannot double anything.
+      const finished = await runSave(() => finishSession(built.session.id), { timeoutMs: SLOW_SAVE_TIMEOUT_MS });
+      if (!finished.ok) {
+        setError(finished.failure === "signed_out" ? finished.message : "Session saved, but the summary couldn't load. Your progress is safe.");
+        setPhase("error");
+        return;
+      }
+      setCompletion(finished.value);
       setPhase("complete");
     } catch {
       setError("Session saved, but the summary couldn't load. Your progress is safe.");
@@ -373,7 +430,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   // A ticking clock for the label above the card: it reads the thinking timer once a second while a card is on screen.
   useEffect(() => {
     if (phase !== "card" && phase !== "revealed") return;
-    const id = setInterval(() => setElapsedLabel(formatElapsedDuration(thinkingMs(timerRef.current))), 1000);
+    const id = setInterval(() => setElapsedLabel(formatClock(thinkingMs(timerRef.current))), 1000);
     return () => clearInterval(id);
   }, [phase, cardIndex]);
 
@@ -397,7 +454,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
           </DialogPrimitive.Description>
 
           <div className="flex w-full items-center justify-between">
-            <span className="font-mono text-sm tabular-nums text-muted-foreground">
+            <span className="font-mono text-sm tabular-nums text-muted-foreground" title="Thinking time on this card" data-testid="card-clock">
               {phase === "card" || phase === "revealed" ? elapsedLabel : null}
             </span>
             <Button type="button" variant="ghost" size="icon" aria-label="Close session" onClick={onClose}>
@@ -411,6 +468,22 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
               couldn't be saved (session-screen-spec.md: a permanent
               submit_review failure) -- real, but must not strand the rest
               of the session over one card. */}
+          {notice && phase !== "error" && (
+            <div role="status" data-testid="grade-queued-notice" className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-border/50 bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+              <span>
+                {notice.text}
+                {notice.signedOut ? (
+                  <>
+                    {" "}
+                    <SignInLink />
+                  </>
+                ) : null}
+              </span>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setNotice(null)}>
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          )}
           {error && phase !== "error" && (
             <div
               role="alert"
@@ -469,7 +542,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
                       aria-label={dictation.dictating ? "Listening" : "Dictate"}
                       aria-pressed={dictation.dictating}
                       className={cn(
-                        "flex size-9 shrink-0 items-center justify-center rounded-full border border-input",
+                        "flex size-9 max-sm:size-11 shrink-0 items-center justify-center rounded-full border border-input",
                         dictation.dictating ? "bg-destructive/10 text-destructive" : "text-muted-foreground hover:text-foreground"
                       )}
                     >
@@ -597,6 +670,12 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
             {phase === "complete" && completion && (
               <div className="flex flex-col items-center gap-3 text-center">
                 <p className="text-lg font-medium">Session complete.</p>
+                <p className="text-sm text-foreground" data-testid="cards-reviewed">
+                  {(() => {
+                    const n = Math.max(completion.cardsReviewed, gradedThisOpen);
+                    return `You reviewed ${n} card${n === 1 ? "" : "s"}.`;
+                  })()}
+                </p>
                 <p className="font-mono text-4xl font-semibold tabular-nums">{completion.currentStreak}</p>
                 <p className="text-sm text-muted-foreground">day streak</p>
                 {completion.freezeConsumed && (

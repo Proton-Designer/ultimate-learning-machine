@@ -6,12 +6,14 @@ const removePushSubscription = vi.fn();
 const forget = vi.fn();
 vi.mock("@/app/(app)/actions", () => ({ signOut: () => signOut() }));
 vi.mock("@/app/(app)/settings/notification-actions", () => ({ removePushSubscription: (e: string) => removePushSubscription(e) }));
+const localSignOut = vi.fn();
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut: (o: unknown) => localSignOut(o) } }) }));
 vi.mock("@/lib/pwa/push-subscribe", () => ({ forgetDeviceOnSignOut: (r: unknown) => forget(r) }));
 
 import { SignOutForm } from "../sign-out-form";
 
 beforeEach(() => {
-  [signOut, removePushSubscription, forget].forEach((m) => m.mockReset());
+  [signOut, removePushSubscription, forget, localSignOut].forEach((m) => m.mockReset());
   signOut.mockResolvedValue(undefined);
   forget.mockResolvedValue(undefined);
 });
@@ -39,5 +41,29 @@ describe("SignOutForm", () => {
     render(<SignOutForm email={null} />);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+  });
+
+  it("when the server cannot be reached, drops the session in this browser and goes to the sign-in page (signing out always works)", async () => {
+    const fake = { href: "http://localhost/library" };
+    vi.stubGlobal("location", fake);
+    signOut.mockRejectedValue(new Error("masked"));
+    localSignOut.mockResolvedValue({ error: null });
+    render(<SignOutForm email={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(fake.href).toBe("/login"));
+    expect(localSignOut).toHaveBeenCalledWith({ scope: "local" });
+    vi.unstubAllGlobals();
+  });
+
+  it("does nothing more after a normal sign-out (the redirect does the rest)", async () => {
+    const fake = { href: "http://localhost/library" };
+    vi.stubGlobal("location", fake);
+    render(<SignOutForm email={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fake.href).toBe("http://localhost/library");
+    expect(localSignOut).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

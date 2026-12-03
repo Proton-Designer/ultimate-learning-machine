@@ -2,6 +2,8 @@
 
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { runSave, SLOW_SAVE_TIMEOUT_MS, type SaveProblem } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { getTeachableLessons, submitTeachBack, getLessonFeedbackState, markLessonFeedbackSeen, type TeachableLesson, type SubmitTeachBackResult } from "@/app/(app)/personal/teach-back-actions";
 import type { FeedbackState } from "@/lib/self-mastery/feedback-notes";
 
@@ -26,7 +28,7 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
   const [lessons, setLessons] = useState<TeachableLesson[] | null>(null);
   const [lessonId, setLessonId] = useState<string | null>(null);
   const [explanation, setExplanation] = useState("");
-  const [result, setResult] = useState<SubmitTeachBackResult | { outcome: "failed" } | null>(null);
+  const [result, setResult] = useState<SubmitTeachBackResult | { outcome: "failed"; problem?: SaveProblem } | null>(null);
   // Feedback an agent attached to earlier explanations of the picked lesson ("feedback later"), and whether one is still on its way.
   const [agentFeedback, setAgentFeedback] = useState<FeedbackState | null>(null);
   const [lessonsError, setLessonsError] = useState(false);
@@ -47,14 +49,10 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
     setResult(null);
     setLessonsError(false);
     startTransition(async () => {
-      try {
-        const list = await getTeachableLessons(id);
-        if (pickedBook.current !== id) return; // another book was picked meanwhile: these lessons belong to the first one
-        setLessons(list);
-      } catch {
-        if (pickedBook.current !== id) return;
-        setLessonsError(true);
-      }
+      const outcome = await runSave(() => getTeachableLessons(id));
+      if (pickedBook.current !== id) return; // another book was picked meanwhile: these lessons belong to the first one
+      if (outcome.ok) setLessons(outcome.value);
+      else setLessonsError(true);
     });
   }
 
@@ -78,15 +76,12 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
     if (!lessonId) return;
     const forLesson = lessonId;
     startTransition(async () => {
-      try {
-        const answer = await submitTeachBack(forLesson, explanation);
-        if (pickedLesson.current !== forLesson) return; // the result of another lesson's explanation: not shown here
-        setResult(answer);
-      } catch {
-        // The call itself failed (network, server): keep what was typed and say so.
-        if (pickedLesson.current !== forLesson) return;
-        setResult({ outcome: "failed" });
-      }
+      // The AI check can take a while (the long limit), but never for ever. A call that fails or gets no answer keeps what was typed and says so.
+      // Submitting again asks the AI again (nothing of yours is stored twice by the in-app path; on the agent-queue path a repeat could queue a
+      // second job, which only adds a second feedback note). It is never a rating or a book.
+      const outcome = await runSave(() => submitTeachBack(forLesson, explanation), { timeoutMs: SLOW_SAVE_TIMEOUT_MS });
+      if (pickedLesson.current !== forLesson) return; // the result of another lesson's explanation: not shown here
+      setResult(outcome.ok ? outcome.value : { outcome: "failed", problem: { failure: outcome.failure, message: outcome.message } });
     });
   }
 
@@ -184,7 +179,15 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
 
       {result && result.outcome !== "evaluated" && (
         <p role="status" className="text-xs text-muted-foreground">
-          {OUTCOME_MESSAGE[result.outcome] ?? "Something went wrong."}
+          {result.outcome === "failed" && result.problem && result.problem.failure !== "failed"
+            ? result.problem.message
+            : (OUTCOME_MESSAGE[result.outcome] ?? "Something went wrong.")}
+          {result.outcome === "failed" && result.problem?.failure === "signed_out" ? (
+            <>
+              {" "}
+              <SignInLink />
+            </>
+          ) : null}
           {result.outcome === "no_key" ? (
             <>
               {" "}

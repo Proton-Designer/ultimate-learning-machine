@@ -131,6 +131,14 @@ describe("ApiKeySettings keeps the key out of sight", () => {
   it("does not use another product's name", () => {
     render(<ApiKeySettings providers={PROVIDERS} initialStatuses={[]} storageConfigured />);
     expect(document.body.textContent).not.toMatch(/lifeos|life os/i);
-    expect(document.body.textContent).toMatch(/Everything in ULM works without this/);
+  });
+
+  it("P3: does not claim everything works without a key: it says a book cannot be processed without a key or an agent, and what still works", () => {
+    render(<ApiKeySettings providers={PROVIDERS} initialStatuses={[]} storageConfigured />);
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(/Everything in ULM works without this/);
+    expect(text).not.toMatch(/skipping it costs you nothing/i);
+    expect(text).toMatch(/A book\s+can.t be processed until you add a key or connect an agent/);
+    expect(text).toMatch(/Reading, your library and the cards you already\s+have work without one/);
   });
 });

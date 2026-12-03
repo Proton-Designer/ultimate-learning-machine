@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
+import { runSave } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { deleteBook } from "@/app/(app)/library/book-actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -60,6 +62,7 @@ export function DeleteBookButton({ bookId, title, readerOnly }: { bookId: string
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   const [deleted, setDeleted] = useState(false);
 
   function onOpenChange(next: boolean) {
@@ -71,11 +74,23 @@ export function DeleteBookButton({ bookId, title, readerOnly }: { bookId: string
   async function confirm() {
     setBusy(true);
     setError(null);
+    setSignedOut(false);
     const all = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="delete-book"]'));
     const mine = all.findIndex((el) => el.getAttribute("data-book-id") === bookId);
     const neighbourId = (all[mine + 1] ?? all[mine - 1])?.getAttribute("data-book-id") ?? null;
     try {
-      const r = await deleteBook(bookId);
+      // Deleting is "make it gone": after "may not have been saved" the person can look at the library and try again; a book that is
+      // already gone is simply reported as not found, never deleted twice.
+      const outcome = await runSave(() => deleteBook(bookId), {
+        failedMessage: "That didn't go through. Check your connection and try again.",
+        messages: { timeout: "ULM didn't answer in time. The book may not have been deleted. Check your library, then try again." },
+      });
+      if (!outcome.ok) {
+        setError(outcome.message);
+        setSignedOut(outcome.failure === "signed_out");
+        return;
+      }
+      const r = outcome.value;
       if (!r.ok) {
         setError(r.message);
         return;
@@ -84,8 +99,6 @@ export function DeleteBookButton({ bookId, title, readerOnly }: { bookId: string
       setDeleted(true);
       setOpen(false);
       router.refresh();
-    } catch {
-      setError("That didn't go through. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -117,6 +130,12 @@ export function DeleteBookButton({ bookId, title, readerOnly }: { bookId: string
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
+            {signedOut ? (
+              <>
+                {" "}
+                <SignInLink />
+              </>
+            ) : null}
           </p>
         ) : null}
         <DialogFooter>

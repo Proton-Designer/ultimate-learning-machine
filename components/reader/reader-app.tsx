@@ -366,11 +366,12 @@ function ReaderSession({
       style={{ ...readerThemeVars(settings.theme), background: "var(--reader-bg)", color: "var(--reader-fg)" }}
       className="flex h-dvh w-full flex-col overflow-hidden overscroll-none"
     >
-      <header className="flex items-center gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
+      {/* On a phone the title gets the first row beside the back button and the controls the row under it (they do not fit on one row at 320 px with 44 px targets) */}
+      <header className="flex items-center gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 max-sm:flex-wrap max-sm:justify-end max-sm:gap-1">
         <Link href={backHref} aria-label="Back to library" className={cn(READER_BTN, "size-11")}>
           <ChevronLeft aria-hidden className="size-5" />
         </Link>
-        <h1 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{doc.title}</h1>
+        <h1 className="min-w-0 flex-1 truncate px-1 text-sm font-medium max-sm:basis-[calc(100%-3rem)]">{doc.title}</h1>
         <button type="button" aria-label="Highlight this sentence" onClick={highlightSentence} className={cn(READER_BTN, "size-11")}>
           <Highlighter aria-hidden className="size-5" />
         </button>
@@ -392,7 +393,7 @@ function ReaderSession({
               type="button"
               aria-pressed={mode === m}
               onClick={() => changeMode(m)}
-              className={cn("min-h-10 rounded-full px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-focal)]", mode === m ? "bg-[var(--reader-fg)] text-[var(--reader-bg)]" : "text-[var(--reader-muted)]")}
+              className={cn("min-h-11 rounded-full px-3 max-sm:px-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-focal)]", mode === m ? "bg-[var(--reader-fg)] text-[var(--reader-bg)]" : "text-[var(--reader-muted)]")}
             >
               {m === "rsvp" ? "Fast" : "Page"}
             </button>
@@ -411,7 +412,7 @@ function ReaderSession({
       {stats || highlights.length > 0 ? (
         <div className="flex items-center justify-between gap-3 px-4 pb-1 text-xs text-[var(--reader-muted)]">
           {stats ? (
-            <button type="button" aria-label={statsLabel(stats)} onClick={() => setStatsOpen(true)} className="flex min-h-9 items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-focal)]" data-testid="stats-bar">
+            <button type="button" aria-label={statsLabel(stats)} onClick={() => setStatsOpen(true)} className="flex min-h-11 items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-focal)]" data-testid="stats-bar">
               <GoalRing stats={stats} className="size-5" />
               <span className="tabular-nums">
                 {stats.todayWords.toLocaleString("en-US")}

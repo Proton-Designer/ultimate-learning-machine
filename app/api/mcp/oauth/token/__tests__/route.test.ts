@@ -97,7 +97,7 @@ describe("POST /api/mcp/oauth/token", () => {
       expect(isUserActive).toHaveBeenCalledWith("service-client-marker", "user-1");
     });
 
-    it("on success: mints an access token AND a refresh token (P4-12: a 30-day mcp_oauth token, reported as expires_in)", async () => {
+    it("on success: mints an access token AND a refresh token (a 30-day mcp_oauth token, reported as expires_in)", async () => {
       consumeAuthorizationCode.mockResolvedValueOnce({ ok: true, userId: "user-1", scopes: ["read", "write"], resource: null });
       createAccessToken.mockResolvedValueOnce({ ok: true, token: "ulm_pat_new", status: { id: "tok-1", scopes: ["read", "write"] } });
       mintRefreshToken.mockResolvedValueOnce({ ok: true, refreshToken: "ulm_oauthrefresh_new" });
@@ -140,7 +140,7 @@ describe("POST /api/mcp/oauth/token", () => {
     });
   });
 
-  describe("grant_type=refresh_token (P4-13: one serialized grant, migration 217)", () => {
+  describe("grant_type=refresh_token (one serialized grant)", () => {
     const FOUND = { accessTokenId: "tok-old", userId: "user-1", clientId: "cid" };
 
     it("rejects a missing refresh_token", async () => {

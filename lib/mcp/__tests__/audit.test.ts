@@ -16,7 +16,7 @@ describe("writeAuditRow", () => {
       userId: "user-1",
       tokenId: "tok-1",
       toolName: "read",
-      operation: "deen.prayer.read",
+      operation: "self_mastery.book.read",
       args: { q: 1 },
       outcome: "ok",
       resultSummary: "done",
@@ -27,7 +27,7 @@ describe("writeAuditRow", () => {
       user_id: "user-1",
       token_id: "tok-1",
       tool_name: "read",
-      operation: "deen.prayer.read",
+      operation: "self_mastery.book.read",
       args: { q: 1 },
       outcome: "ok",
       result_summary: "done",
@@ -35,7 +35,7 @@ describe("writeAuditRow", () => {
     });
   });
 
-  it("P4-12: records the transport the call arrived on (migration 215), defaulting to mcp", async () => {
+  it("records the transport the call arrived on, defaulting to mcp", async () => {
     const { client, insert } = makeClient({ error: null });
     await writeAuditRow(client, { userId: "u", tokenId: "t", toolName: "write", operation: "x.y.save", args: {}, outcome: "ok", transport: "scheduler" });
     expect(insert).toHaveBeenLastCalledWith(expect.objectContaining({ transport: "scheduler" }));

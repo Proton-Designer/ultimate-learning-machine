@@ -8,8 +8,8 @@
  * body. This file is small on purpose — the one thing worth getting
  * exactly right is escaping, not layout.
  *
- * WHY THIS PAGE EXISTS AT ALL — the finding from Eng2's R2 red-team
- * (docs/ai-connector/PROGRAM-PLAN.md): "no consent screen, single user,
+ * WHY THIS PAGE EXISTS AT ALL — the finding from the red-team review:
+ * "no consent screen, single user,
  * auto-approve" was the original plan, and it is a real vulnerability, not
  * a UX simplification. DCR is a public endpoint (RFC 7591) — anyone can
  * register a client with their OWN redirect_uri and craft a link to

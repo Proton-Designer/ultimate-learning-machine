@@ -176,7 +176,7 @@ describe("registerOAuthClient", () => {
       data: { client_id: "ulm_client_abc", client_name: "Claude", redirect_uris: ["https://a.example.com/cb"], created_at: "2026-09-09T00:00:00Z" },
       error: null,
     });
-    const client = clientWithSequence([insertChain]); // P4-13: no global count query (no ipHash given)
+    const client = clientWithSequence([insertChain]); // no global count query (no ipHash given)
 
     const result = await registerOAuthClient(client, { redirect_uris: ["https://a.example.com/cb"], client_name: "Claude" });
 
@@ -193,7 +193,7 @@ describe("registerOAuthClient", () => {
       data: { client_id: "ulm_client_xyz", client_name: null, redirect_uris: ["https://a.example.com/cb"], created_at: "2026-09-09T00:00:00Z" },
       error: null,
     });
-    const client = clientWithSequence([insertChain]); // P4-13: no global count query (no ipHash given)
+    const client = clientWithSequence([insertChain]); // no global count query (no ipHash given)
 
     const result = await registerOAuthClient(client, {
       redirect_uris: ["https://a.example.com/cb"],
@@ -280,7 +280,7 @@ describe("mintAuthorizationCode", () => {
     // This one mock CAN'T fail the way production did (a mock has no NOT
     // NULL constraint), which is exactly why lib/mcp/__tests__/
     // oauth-schema-coverage.test.ts exists alongside this — that file reads
-    // migration 132's real DDL rather than trusting this list to stay
+    // the real table definition rather than trusting this list to stay
     // complete. Kept here too because it names the specific column the
     // specific bug forgot, which the schema-coverage test's generic sweep
     // does not surface as directly.
@@ -377,7 +377,7 @@ describe("mintRefreshToken / findAccessTokenForRefreshToken", () => {
   });
 });
 
-describe("runRefreshGrant — P4-13: the whole refresh grant is one SQL call (mcp_oauth_refresh_grant, migration 217)", () => {
+describe("runRefreshGrant — the whole refresh grant is one SQL call (mcp_oauth_refresh_grant)", () => {
   function rpcClient(result: { data: unknown; error: unknown }) {
     const rpc = vi.fn(async () => result);
     return { client: { rpc } as unknown as SupabaseClient, rpc };

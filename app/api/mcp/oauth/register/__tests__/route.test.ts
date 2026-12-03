@@ -67,7 +67,7 @@ describe("POST /api/mcp/oauth/register", () => {
     expect(body.error).toBe("temporarily_unavailable");
   });
 
-  it("P4-13: passes the keyed hash of the caller's IP (never the raw IP) for the per-IP limit", async () => {
+  it("passes the keyed hash of the caller's IP (never the raw IP) for the per-IP limit", async () => {
     registerOAuthClient.mockResolvedValueOnce({ ok: false, status: 429, error: "temporarily_unavailable", message: "Too many" });
     const req = new Request("https://ulm.example.com/api/mcp/oauth/register", {
       method: "POST",

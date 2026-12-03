@@ -67,7 +67,7 @@ export function ReaderControls({
           aria-label="Position in book"
           aria-valuetext={position}
           onChange={(e) => onSeek(Number(e.target.value))}
-          className="h-8 w-full cursor-pointer accent-[var(--reader-focal)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-focal)]"
+          className="h-11 w-full cursor-pointer accent-[var(--reader-focal)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-focal)]"
         />
         <div className="flex items-center justify-between gap-3 text-xs text-[var(--reader-muted)]">
           {/* Polite status that is silent while reading and speaks the place when the reader stops or jumps: a live region
@@ -82,7 +82,7 @@ export function ReaderControls({
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2">
+      <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 max-sm:flex-wrap max-sm:justify-center">
         <div className="flex items-center gap-2">
           <button type="button" aria-label="Back one sentence" onClick={onBack} className={cn(READER_BTN, "size-12")}>
             <SkipBack aria-hidden className="size-5" />

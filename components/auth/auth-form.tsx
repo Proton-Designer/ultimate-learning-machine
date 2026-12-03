@@ -2,6 +2,7 @@
 import { useActionState, type ReactNode } from "react";
 import type { AuthFormState } from "@/lib/auth/form-state";
 import { SubmitButton } from "./submit-button";
+import { AuthFormStateContext } from "./auth-form-state";
 
 /** One form shell for every auth screen: shows the action's error or message, and passes hidden fields through. */
 export function AuthForm(props: {
@@ -17,7 +18,7 @@ export function AuthForm(props: {
       {Object.entries(props.hidden ?? {}).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}
-      {props.children}
+      <AuthFormStateContext.Provider value={state}>{props.children}</AuthFormStateContext.Provider>
       {state.error ? (
         <p role="alert" className="text-sm text-red-600">
           {state.error}

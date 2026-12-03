@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * R4a (PROGRAM-PLAN.md) — the deliberately separate step verifyAccessToken's
+ * the deliberately separate step verifyAccessToken's
  * own comment warns a caller not to skip: a locally-signed ES256 session
  * JWT bypasses GoTrue entirely, so GoTrue's own banned/deleted/disabled
  * checks never run on the mint path. This function IS that check, called

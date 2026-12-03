@@ -26,7 +26,7 @@ import { noteAuthFailure, tooManyAuthFailuresResponse } from "@/lib/mcp/auth-fai
  * lib/mcp/tokens.ts's verifyAccessToken.
  *
  * THE ACCESS TOKEN THIS MINTS IS A REAL `mcp_access_tokens` ROW — the exact
- * same table and shape L2's Settings "Create token" button produces, per
+ * same table and shape the Settings "Create token" button produces, per
  * the explicit instruction not to invent a parallel credential. It shows up
  * in Settings' connector list like any other PAT (labeled "OAuth: <client
  * _name>" via lib/mcp/oauth.ts's formatOAuthTokenLabel — NOT the raw
@@ -34,8 +34,8 @@ import { noteAuthFailure, tooManyAuthFailuresResponse } from "@/lib/mcp/auth-fai
  * this label was a real bug, not a cosmetic choice), with the same
  * one-click revocation.
  *
- * ACCESS TOKENS EXPIRE AFTER 30 DAYS, AND THE RESPONSE SAYS SO (P4-12,
- * migration 215). Before 215 there was no `expires_at` column, so this route
+ * ACCESS TOKENS EXPIRE AFTER 30 DAYS, AND THE RESPONSE SAYS SO (that change,
+ * the database file). Before 215 there was no `expires_at` column, so this route
  * deliberately returned no `expires_in` rather than claim an expiry nothing
  * enforced -- which also meant no client ever refreshed on a timer. Now every
  * token minted here (both grants) is `client_kind='mcp_oauth'` with
@@ -44,11 +44,11 @@ import { noteAuthFailure, tooManyAuthFailuresResponse } from "@/lib/mcp/auth-fai
  * The refresh_token stays clock-free: single-use rotation, and a REPLAYED
  * (already-rotated) refresh token is a theft signal that revokes the family.
  * Refreshing an EXPIRED access token is the normal path and is allowed, but
- * a REVOKED one is never refreshable (P4-11 security fix). The refresh grant
- * is one serialized transaction (P4-13, migration 217).
+ * a REVOKED one is never refreshable . The refresh grant
+ * is one serialized transaction .
  */
 
-/** P4-12: every OAuth-minted access token is a 30-day mcp_oauth token. An instant (now + TTL), never a calendar date. */
+/** every OAuth-minted access token is a 30-day mcp_oauth token. An instant (now + TTL), never a calendar date. */
 function oauthTokenOptions() {
   return { clientKind: "mcp_oauth" as const, expiresAt: new Date(Date.now() + OAUTH_ACCESS_TOKEN_TTL_SECONDS * 1000).toISOString() };
 }
@@ -63,7 +63,7 @@ const GENERIC_SERVER_ERROR = "The token request couldn't be completed. Try again
 const TOKEN_CAP_MESSAGE_FOR_CLIENT = "This account already has the maximum number of active connections. Revoke one in ULM Settings, then reconnect.";
 
 /**
- * P4-14: invalid_grant / invalid_request are the failure shapes a client
+ * invalid_grant / invalid_request are the failure shapes a client
  * guessing or replaying a dead credential produces -- so, like the /api/mcp
  * and /api/v1 401 paths, they consume a per-IP auth-failure bucket, and over
  * the limit this becomes 429 instead. unsupported_grant_type/server_error
@@ -164,15 +164,15 @@ export async function POST(request: Request) {
     if (!(await isUserActive(supabase, found.userId))) return tokenError(request, supabase, "invalid_grant", "Refresh token is invalid.");
     const client = await getOAuthClient(supabase, found.clientId);
 
-    // P4-13: the whole grant is public.mcp_oauth_refresh_grant (migration
+    // the whole grant is public.mcp_oauth_refresh_grant (migration
     // 217), serialized per (user, client) under an advisory lock:
     //   - REUSE of an already-rotated refresh token (theft signal) burns every
     //     unused refresh token for the pair and revokes the replayed token plus
     //     every live one -- in the same locked transaction, so a refresh racing
     //     the replay can no longer mint a token that survives it (the race the
-    //     P4-11 security fix left open).
+    //     security fix left open).
     //   - a REVOKED access token (Settings, or reuse detection) is never
-    //     refreshed; an EXPIRED one is (P4-12's normal path).
+    //     refreshed; an EXPIRED one is (normal path).
     //   - otherwise: rotate, revoke the old token, mint the new one with the
     //     SAME scopes (never widened), mint the next refresh token.
     const grant = await runRefreshGrant(supabase, rawRefreshToken, {
