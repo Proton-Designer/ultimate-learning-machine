@@ -144,3 +144,16 @@ describe("answering a feed question goes through the normal review path", () => 
     expect(Number(psql(`select count(*) from public.reviews where card_id = '${id("a", 21)}'`))).toBe(0);
   });
 });
+
+describe("which ideas come first, on the real tables", () => {
+  it("an idea with no answered card comes before the one whose cards were answered; nothing of the other person's", async () => {
+    psql(`select set_config('request.jwt.claim.sub', '${A}', true); insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote, mechanism, action_template, rank)
+      values ('${id("a", 40)}', '${id("a", 1)}', '${id("a", 4)}', '${id("a", 5)}', 'Never answered a', 'q', '${"Spacing works because each return asks the memory to work again. ".repeat(30)}', 'Come back tomorrow.', 3)`);
+    const items = await feed.buildFeed(dbA as never, A);
+    expect(titles(items)).toEqual(["Never answered a", "Visible lesson a"]);
+    const long = items.find((i) => i.kind === "lesson") as { shortened?: boolean; why: string; action: string; bookId: string };
+    expect(long).toMatchObject({ shortened: true, action: "Come back tomorrow.", bookId: id("a", 1) });
+    expect(long.why.endsWith("again.")).toBe(true);
+    expect(titles(await feed.buildFeed(dbB as never, B))).toEqual(["Visible lesson b"]);
+  });
+});

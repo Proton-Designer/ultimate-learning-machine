@@ -18,6 +18,9 @@ export interface LessonIdea {
   claim: string;
   quote: string;
   page: number | null;
+  /** The stored passage the quote is in, and, in a transcript, when the quote is said ("2:05"). */
+  chunkId?: string;
+  time?: string | null;
   /** The place on its book's lesson list (lower comes first), the order the book page lists them in. NOT the order of the book: see merge.ts. */
   rank: number;
   vector: number[] | null;
@@ -36,6 +39,8 @@ export interface ConceptSource {
   claim: string;
   quote: string;
   page: number | null;
+  /** When the quote is said in a transcript ("2:05"), where its passage holds times and there is no page. */
+  time?: string | null;
   /** 1-based place of this lesson on its book's lesson list, and how many lessons the list shows. Not a place in the book. */
   position: number;
   of: number;
@@ -208,6 +213,7 @@ function toConcept(g: Group): Concept & { bestPlace: number } {
       claim: m.lesson.claim,
       quote: m.lesson.quote,
       page: m.lesson.page,
+      time: m.lesson.time ?? null,
       position: m.position,
       of: m.of,
     })),

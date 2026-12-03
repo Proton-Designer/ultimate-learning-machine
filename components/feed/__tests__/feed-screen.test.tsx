@@ -48,6 +48,15 @@ afterEach(() => {
 const quizCard = (n: number) => screen.getAllByTestId("feed-quiz")[n];
 
 describe("what the feed shows", () => {
+  it("a shortened idea says so and links to the whole one", () => {
+    render(<FeedScreen items={[{ kind: "lesson", id: "l9", title: "T", why: "First.", action: null, bookTitle: "B", bookId: "b9", shortened: true }, items[1]]} />);
+    expect(screen.getByTestId("feed-lesson-short")).toHaveTextContent("Shortened for the feed.");
+    expect(screen.getByRole("link", { name: "Read the whole idea" })).toHaveAttribute("href", "/library/b9#lesson-l9");
+  });
+  it("a whole idea says nothing of the kind", () => {
+    render(<FeedScreen items={items} />);
+    expect(screen.queryByTestId("feed-lesson-short")).toBeNull();
+  });
   it("one card per idea or question, each a labelled item of the feed, in the order given", () => {
     render(<FeedScreen items={items} />);
     const region = screen.getByRole("region", { name: "Feed" });

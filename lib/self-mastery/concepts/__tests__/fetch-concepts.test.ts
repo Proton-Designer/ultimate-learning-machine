@@ -12,7 +12,7 @@ function fakeClient(answer: (table: string, calls: Call[]) => { data: unknown; e
     const q = { table, calls: [] as Call[] };
     queries.push(q);
     const builder: Record<string, unknown> = {};
-    for (const name of ["select", "eq", "not", "is", "in", "order", "range"]) {
+    for (const name of ["select", "eq", "not", "is", "in", "order", "range", "like"]) {
       builder[name] = (...args: unknown[]) => {
         q.calls.push([name, args]);
         return builder;
@@ -30,6 +30,21 @@ const BOOKS = [{ id: "b1", title: "One" }, { id: "b2", title: "Two" }];
 const rangeOf = (calls: Call[]) => calls.find(([n]) => n === "range")![1] as [number, number];
 
 describe("fetching the concept map", () => {
+  const timed = (chunks: { data: unknown; error: unknown }) =>
+    fakeClient((table) => (table === "source_chunks" ? chunks : { data: table === "books" ? BOOKS : [row("l1", "b1", { page_ref: null, source_chunk_id: "k1", provenance_quote: "come back" })], error: null }));
+  it("a quote from a transcript says when it is said; only own passages without a page are read", async () => {
+    const { client, queries } = timed({ data: [{ id: "k1", text: "[0:05] hello [2:05] come back [3:00] end" }], error: null });
+    const map = await fetchConceptMap(client, "u1");
+    expect(map.concepts[0]!.sources[0]!.time).toBe("2:05");
+    const read = queries.find((q) => q.table === "source_chunks")!;
+    expect(read.calls).toContainEqual(["eq", ["user_id", "u1"]]);
+    expect(read.calls).toContainEqual(["in", ["id", ["k1"]]]);
+  });
+  it("when those passages can't be read the map stands, without times", async () => {
+    const { client } = timed({ data: null, error: new Error("down") });
+    const map = await fetchConceptMap(client, "u1");
+    expect(map.concepts[0]!.sources[0]).toMatchObject({ quote: "come back", time: null });
+  });
   it("asks only for this person's ready, visible books and their active, selected lessons of those books", async () => {
     const { client, queries } = fakeClient((table) => ({ data: table === "books" ? BOOKS : [row("l1", "b1")], error: null }));
     await fetchConceptMap(client, "user-1");

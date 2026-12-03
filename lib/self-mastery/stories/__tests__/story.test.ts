@@ -14,7 +14,7 @@ import { NOT_SENT } from "@/lib/ai/not-sent";
 
 const LESSON = { title: "Space your practice", core_claim: "Spread study over days.", mechanism: "Forgetting a little helps.", action_template: "Come back tomorrow.", provenance_quote: "Spacing wins." };
 const words = (n: number, w = "word") => Array.from({ length: n }, () => w).join(" ");
-const answer = (story = `${words(60)}.`, title = "Maya waits") => ({ ok: true, content: JSON.stringify({ title, story }) });
+const answer = (story = `${words(200)}.`, title = "Maya waits") => ({ ok: true, content: JSON.stringify({ title, story }) });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -27,7 +27,7 @@ beforeEach(() => {
 describe("one press, one request", () => {
   it("makes it, saves it and answers with it", async () => {
     const out = await makeStory("client" as never, "user-1", "lesson-1");
-    expect(out).toEqual({ status: "made", story: { title: "Maya waits", story: `${words(60)}.` } });
+    expect(out).toEqual({ status: "made", story: { title: "Maya waits", story: `${words(200)}.` } });
     expect(gatewayChat).toHaveBeenCalledTimes(1);
     const [client, user, feature, messages, options] = gatewayChat.mock.calls[0]!;
     expect([client, user, feature]).toEqual(["client", "user-1", FEATURE]);
@@ -35,7 +35,7 @@ describe("one press, one request", () => {
     expect(options).toMatchObject({ json: true, retry: { maxAttempts: 1 } });
     expect(fetchLesson).toHaveBeenCalledWith("client", "user-1", "lesson-1");
     expect(loadStories).toHaveBeenCalledWith("client", "user-1", ["lesson-1"]);
-    expect(saveStory).toHaveBeenCalledWith("client", "user-1", "lesson-1", { title: "Maya waits", story: `${words(60)}.` });
+    expect(saveStory).toHaveBeenCalledWith("client", "user-1", "lesson-1", { title: "Maya waits", story: `${words(200)}.` });
   });
   it("nothing is sent without the table or without a usable lesson of the person's own", async () => {
     loadStories.mockResolvedValue({ available: false, stories: new Map() });
@@ -87,10 +87,18 @@ describe("what is sent", () => {
 
 describe("reading the answer", () => {
   const read = (story: string, title?: string) => readStory(JSON.stringify({ title, story }), "The lesson");
-  it("too short to be a story is refused", () => {
+  it("under about a minute read aloud (150 words) is refused", () => {
+    expect(MIN_STORY_WORDS).toBe(150);
     expect(read(words(MIN_STORY_WORDS - 1))).toBeNull();
     expect(read(words(MIN_STORY_WORDS))).not.toBeNull();
     expect(readStory('{"title":"x"}', "l")).toBeNull();
+  });
+  it("a short one is said with its length, and nothing is saved", async () => {
+    gatewayChat.mockResolvedValue(answer(words(149)));
+    expect(await makeStory("c" as never, "u", "l")).toEqual({ status: "failed", message: "Your AI's story was only 149 words, under about a minute read aloud (150 words), so it wasn't saved. Nothing was changed." });
+    expect(saveStory).not.toHaveBeenCalled();
+    gatewayChat.mockResolvedValue(answer("   "));
+    expect(await makeStory("c" as never, "u", "l")).toEqual({ status: "failed", message: "Your AI's answer couldn't be used as a story. Nothing was changed." });
   });
   it("a long one is cut to about three minutes, at the end of a sentence", () => {
     const sentence = "one two three four five six seven eight nine ten. ";
@@ -101,26 +109,26 @@ describe("reading the answer", () => {
     expect(mid.story).toBe(sentence.repeat(44).trim());
   });
   it("very long words still fit the database", () => {
-    const out = read(words(200, "x".repeat(40)))!;
+    const out = read(words(200, "x".repeat(24)))!; // 4999 characters, and still over 150 words once cut
     expect(out.story.length).toBeLessThanOrEqual(MAX_STORY_CHARS);
   });
   it("the title falls back to the lesson's, is one line and short; null characters and CRLF are cleaned", () => {
-    expect(read(words(50))!.title).toBe("The lesson");
-    expect(read(words(50), "  ")!.title).toBe("The lesson");
-    expect(read(words(50), "a\nb")!.title).toBe("a b");
-    expect(read(words(50), "t".repeat(500))!.title).toHaveLength(MAX_TITLE_CHARS);
-    expect(read(`a\u0000b\r\n${words(50)}`)!.story.startsWith("ab\nword")).toBe(true);
+    expect(read(words(MIN_STORY_WORDS))!.title).toBe("The lesson");
+    expect(read(words(MIN_STORY_WORDS), "  ")!.title).toBe("The lesson");
+    expect(read(words(MIN_STORY_WORDS), "a\nb")!.title).toBe("a b");
+    expect(read(words(MIN_STORY_WORDS), "t".repeat(500))!.title).toHaveLength(MAX_TITLE_CHARS);
+    expect(read(`a\u0000b\r\n${words(MIN_STORY_WORDS)}`)!.story.startsWith("ab\nword")).toBe(true);
   });
   it("never leaves half a character: not where the story or title is cut, and not one the AI sent", () => {
-    const start = `${words(60)} `;
+    const start = `${words(200)} `;
     const endless = `${start}${"x".repeat(MAX_STORY_CHARS - 1 - start.length)}😀 tail`; // the limit falls inside the emoji, and no sentence ends
     expect(read(endless)!.story).toBe(endless.slice(0, MAX_STORY_CHARS - 1));
-    expect(read(words(50), `${"t".repeat(MAX_TITLE_CHARS - 1)}😀`)!.title).toBe("t".repeat(MAX_TITLE_CHARS - 1));
-    const sent = read(`half \ud83d ${words(50)}`, "one \ude00")!;
+    expect(read(words(MIN_STORY_WORDS), `${"t".repeat(MAX_TITLE_CHARS - 1)}😀`)!.title).toBe("t".repeat(MAX_TITLE_CHARS - 1));
+    const sent = read(`half \ud83d ${words(MIN_STORY_WORDS)}`, "one \ude00")!;
     expect(sent.story.startsWith("half \ufffd word")).toBe(true);
     expect(sent.title).toBe("one \ufffd");
   });
   it("a fenced answer is accepted", () => {
-    expect(readStory(`\`\`\`json\n${JSON.stringify({ story: words(50) })}\n\`\`\``, "L")).not.toBeNull();
+    expect(readStory(`\`\`\`json\n${JSON.stringify({ story: words(MIN_STORY_WORDS) })}\n\`\`\``, "L")).not.toBeNull();
   });
 });
