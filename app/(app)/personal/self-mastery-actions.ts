@@ -60,6 +60,8 @@ export interface UploadBookResult {
 export interface UploadBookError {
   ok: false;
   message: string;
+  /** The server is SURE it removed this upload (its file and its row): the screen must start a fresh attempt next time, not ask to finish this one. */
+  removed?: true;
 }
 export interface PrepareBookUploadResult {
   ok: true;
@@ -151,6 +153,7 @@ export async function prepareBookUpload(
     .single()
     .returns<{ id: string }>();
   let bookId: string;
+  let reused = false;
   if (insertError) {
     // The same attempt again (the first try's answer never arrived): its row is already there, still 'uploading' and the caller's own. Reuse it.
     // The row is looked up by the caller's own id AND the attempt id, so another person's row (or any other kind of row) is never taken over.
@@ -163,12 +166,14 @@ export async function prepareBookUpload(
       .returns<{ id: string; status: string } | null>();
     if (!earlier || earlier.status !== "uploading") return { ok: false, message: GENERIC_UPLOAD_ERROR };
     bookId = earlier.id;
+    reused = true;
   } else {
     bookId = inserted.id;
   }
   const path = `${userId}/${bookId}.${sourceExt}`;
 
-  const { data: signed, error: signError } = await supabase.storage.from(BOOKS_BUCKET).createSignedUploadUrl(path);
+  // A retry of the same attempt may find its file already stored (the first try's upload went through): the new address may overwrite it.
+  const { data: signed, error: signError } = await supabase.storage.from(BOOKS_BUCKET).createSignedUploadUrl(path, ...(reused ? [{ upsert: true }] : []));
   if (signError) {
     await untypedFrom(supabase, "books").delete().eq("id", bookId);
     return { ok: false, message: GENERIC_UPLOAD_ERROR };
@@ -177,10 +182,59 @@ export async function prepareBookUpload(
   return { ok: true, bookId, path, token: signed.token, contentType: mimeForExtension(sourceExt) };
 }
 
+/**
+ * Makes sure the book has its processing job. "ok" when the job exists after this call: it was inserted, or it was already there (one job per
+ * book, so a duplicate means another try made it), or the insert's answer was lost but a look finds it. "unknown" when it cannot be told.
+ */
+async function ensureIngestionJob(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, bookId: string): Promise<"ok" | "unknown"> {
+  const { error } = await untypedFrom(supabase, "ingestion_jobs").insert({ book_id: bookId, user_id: userId, stage: "queued" });
+  if (!error || (error as { code?: string }).code === "23505") return "ok";
+  const { data, error: lookupError } = await untypedFrom(supabase, "ingestion_jobs").select("book_id").eq("book_id", bookId).maybeSingle().returns<{ book_id: string } | null>();
+  return !lookupError && data ? "ok" : "unknown";
+}
+
 /** Removes a rejected upload: its file (whichever extension it was stored under) and its row. */
 async function removeUpload(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, bookId: string): Promise<void> {
   await supabase.storage.from(BOOKS_BUCKET).remove(ALL_SOURCE_EXTENSIONS.map((ext) => `${userId}/${bookId}.${ext}`));
   await untypedFrom(supabase, "books").delete().eq("id", bookId);
+}
+
+/** Removes a rejected upload and says so, so the screen drops the attempt (the book and its file are gone) and keeps the message. */
+async function refuseAndRemove(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, bookId: string, message: string): Promise<UploadBookError> {
+  await removeUpload(supabase, userId, bookId);
+  return { ok: false, message, removed: true };
+}
+
+/**
+ * What finalize answers for a book that is no longer 'uploading', or null while it still is (the work is still to do).
+ * A book taken in from THIS file is done: finalizing twice (the first try's answer never arrived, or two at once) is the same as finalizing
+ * once. One still 'processing' gets its job made if it has none (the status change can go through while the job insert's answer is lost); one
+ * the worker has already moved on ('ready', 'failed') is done as it is. Any other state is an error.
+ */
+async function answerFromBook(
+  supabase: Awaited<ReturnType<typeof requireUser>>["supabase"],
+  userId: string,
+  bookId: string,
+  path: string,
+  book: { status: string; file_path: string | null },
+): Promise<UploadBookResult | UploadBookError | null> {
+  if (book.status === "uploading") return null;
+  if (book.file_path !== path) return { ok: false, message: GENERIC_UPLOAD_ERROR };
+  if (book.status === "processing" && (await ensureIngestionJob(supabase, userId, bookId)) === "unknown") return { ok: false, message: GENERIC_UPLOAD_ERROR };
+  return { ok: true, bookId };
+}
+
+/** Looks at the caller's own book again (after a conditional change reached no row) and answers from what is there. */
+async function lookAgainAndAnswer(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string, bookId: string, path: string): Promise<UploadBookResult | UploadBookError> {
+  const { data: now, error } = await untypedFrom(supabase, "books")
+    .select("id, status, file_path")
+    .eq("id", bookId)
+    .eq("user_id", userId)
+    .maybeSingle()
+    .returns<{ id: string; status: string; file_path: string | null } | null>();
+  if (error || !now) return { ok: false, message: GENERIC_UPLOAD_ERROR };
+  // Still 'uploading' although the change reached no row: nothing can be said for sure, so it is not done.
+  return (await answerFromBook(supabase, userId, bookId, path, now)) ?? { ok: false, message: GENERIC_UPLOAD_ERROR };
 }
 
 export async function finalizeBookUpload(bookId: string, path: string): Promise<UploadBookResult | UploadBookError> {
@@ -200,9 +254,8 @@ export async function finalizeBookUpload(bookId: string, path: string): Promise<
     .maybeSingle()
     .returns<{ id: string; status: string; file_path: string | null } | null>();
   if (bookFetchError || !bookRow) return { ok: false, message: GENERIC_UPLOAD_ERROR };
-  // Finalizing twice (the first try's answer never arrived) must not fail or queue a second job: a book already queued from THIS file is done.
-  if (bookRow.status === "processing" && bookRow.file_path === path) return { ok: true, bookId };
-  if (bookRow.status !== "uploading") return { ok: false, message: GENERIC_UPLOAD_ERROR };
+  const settled = await answerFromBook(supabase, userId, bookId, path, bookRow);
+  if (settled) return settled;
 
   // What Storage really holds: size and content type from the object's own metadata, never from the browser.
   const stored = await readStoredObjectInfo(supabase, userId, path);
@@ -210,20 +263,16 @@ export async function finalizeBookUpload(bookId: string, path: string): Promise<
   if (stored.status === "missing") return { ok: false, message: UPLOAD_NOT_FOUND_MESSAGE };
   const sizeBytes = stored.size ?? 0;
   if (sizeBytes <= 0) {
-    await removeUpload(supabase, userId, bookId);
-    return { ok: false, message: EMPTY_FILE_MESSAGE };
+    return refuseAndRemove(supabase, userId, bookId, EMPTY_FILE_MESSAGE);
   }
   if (sizeBytes > BOOK_MAX_BYTES) {
-    await removeUpload(supabase, userId, bookId);
-    return { ok: false, message: BOOK_MAX_SIZE_MESSAGE };
+    return refuseAndRemove(supabase, userId, bookId, BOOK_MAX_SIZE_MESSAGE);
   }
   if (!isAllowedStoredType(pathKind, stored.mimetype)) {
-    await removeUpload(supabase, userId, bookId);
-    return { ok: false, message: UNSUPPORTED_BOOK_TYPE_MESSAGE };
+    return refuseAndRemove(supabase, userId, bookId, UNSUPPORTED_BOOK_TYPE_MESSAGE);
   }
   if (!(await storedBytesMatch(supabase, path, pathKind))) {
-    await removeUpload(supabase, userId, bookId);
-    return { ok: false, message: NOT_A_VALID_FILE[pathKind] };
+    return refuseAndRemove(supabase, userId, bookId, NOT_A_VALID_FILE[pathKind]);
   }
 
   // No usable key for this person's chosen provider: keep the book (and its file, so it can be read and a later "Try again" has
@@ -232,25 +281,35 @@ export async function finalizeBookUpload(bookId: string, path: string): Promise<
   const keyCheck = await hasUsableIngestionKey(supabase, userId);
   const agentWillDoIt = !keyCheck.usable && (await hasAgentConnector(supabase, userId, new Date()));
   if (!keyCheck.usable && !agentWillDoIt) {
-    const { error: noKeyError } = await untypedFrom(supabase, "books")
+    // Only while the book is still 'uploading': a slower first try must never pull a book the other try already finished back to 'failed'.
+    const { data: noKeyChanged, error: noKeyError } = await untypedFrom(supabase, "books")
       .update({ file_path: path, status: "failed", error_message: NO_KEY_MESSAGE, file_size_bytes: sizeBytes })
-      .eq("id", bookId);
+      .eq("id", bookId)
+      .eq("user_id", userId)
+      .eq("status", "uploading")
+      .select("id")
+      .returns<{ id: string }[]>();
     if (noKeyError) return { ok: false, message: GENERIC_UPLOAD_ERROR };
+    if ((noKeyChanged ?? []).length === 0) return lookAgainAndAnswer(supabase, userId, bookId, path);
     revalidatePath("/library");
     return { ok: true, bookId };
   }
 
-  const { error: updateError } = await untypedFrom(supabase, "books")
+  // Only while the book is still 'uploading' (the same reason): if no row changed, look again and answer from what is there.
+  const { data: changed, error: updateError } = await untypedFrom(supabase, "books")
     .update({ file_path: path, status: "processing", file_size_bytes: sizeBytes })
-    .eq("id", bookId);
+    .eq("id", bookId)
+    .eq("user_id", userId)
+    .eq("status", "uploading")
+    .select("id")
+    .returns<{ id: string }[]>();
   if (updateError) return { ok: false, message: GENERIC_UPLOAD_ERROR };
+  if ((changed ?? []).length === 0) return lookAgainAndAnswer(supabase, userId, bookId, path);
 
-  const { error: jobError } = await untypedFrom(supabase, "ingestion_jobs").insert({ book_id: bookId, user_id: userId, stage: "queued" });
-  if (jobError) {
-    // The row is already 'processing' and cancelBookUpload only cleans up 'uploading' rows: take the whole upload back out.
-    await removeUpload(supabase, userId, bookId);
-    return { ok: false, message: GENERIC_UPLOAD_ERROR };
-  }
+  // NOTHING is deleted after an unclear answer: the insert may well have gone through. If the answer cannot be settled the book stays
+  // 'processing' with its file; a retry (same book, same file) makes the job, and a book left with no job is failed with a "Try again" by the
+  // stuck-book sweep after ten minutes, so it cannot stay on "Processing" for ever.
+  if ((await ensureIngestionJob(supabase, userId, bookId)) === "unknown") return { ok: false, message: GENERIC_UPLOAD_ERROR };
 
   revalidatePath("/library");
   return { ok: true, bookId };

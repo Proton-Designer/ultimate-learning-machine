@@ -198,6 +198,27 @@ describe("the auth service or database is down (P9): closed, and honest about it
     expect(res.headers.get("set-cookie")).toBeNull();
   });
 
+  it("carries the session cookies that were refreshed just before the failure (15d point 6): the browser must not keep the old refresh token", async () => {
+    cookiesToSetOnRefresh = [{ name: "sb-token", value: "fresh" }];
+    getClaims.mockResolvedValue(outages[0][1]);
+    const page = await proxy(req("/library"));
+    expect(page.status).toBe(503);
+    expect(page.cookies.get("sb-token")?.value).toBe("fresh");
+    const api = await proxy(req("/api/books"));
+    expect(api.status).toBe(503);
+    expect(api.cookies.get("sb-token")?.value).toBe("fresh");
+  });
+
+  it("and sets no cookie at all when nothing was refreshed", async () => {
+    cookiesToSetOnRefresh = [];
+    getClaims.mockResolvedValue(outages[0][1]);
+    for (const path of ["/library", "/api/books"]) {
+      const res = await proxy(req(path));
+      expect(res.cookies.getAll()).toEqual([]);
+      expect(res.headers.get("set-cookie")).toBeNull();
+    }
+  });
+
   it("still lets the public pages through (they hold nothing private)", async () => {
     getClaims.mockResolvedValue(outages[0][1]);
     for (const path of ["/", "/login", "/signup", "/forgot-password", "/api/health"]) {

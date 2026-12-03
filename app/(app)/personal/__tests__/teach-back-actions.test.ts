@@ -16,6 +16,8 @@ vi.mock("@/lib/self-mastery/teach-back", () => ({
 }));
 const routeMock = vi.fn(async (..._a: unknown[]): Promise<string> => "inline");
 vi.mock("@/lib/agent-jobs/route", () => ({ routeAiRequest: (...a: unknown[]) => routeMock(...a) }));
+const liveJobMock = vi.fn(async (..._a: unknown[]) => false);
+vi.mock("@/lib/agent-jobs/live-job", () => ({ hasLiveAgentJob: (...a: unknown[]) => liveJobMock(...a) }));
 const enqueueMock = vi.fn(async (..._a: unknown[]) => "job-1");
 vi.mock("@/lib/agent-jobs/core", () => ({ enqueueAgentJobCore: (...a: unknown[]) => enqueueMock(...a) }));
 
@@ -38,6 +40,7 @@ beforeEach(() => {
   recordTeachBackUsageMock.mockClear();
   routeMock.mockReset().mockResolvedValue("inline");
   enqueueMock.mockClear();
+  liveJobMock.mockReset().mockResolvedValue(false);
   fetchTeachableLessonMock.mockClear();
 });
 
@@ -153,6 +156,18 @@ describe("submitTeachBack — no key, connected agent (feedback later)", () => {
     });
     expect(evaluateTeachBackMock).not.toHaveBeenCalled();
     expect(recordTeachBackUsageMock).not.toHaveBeenCalled(); // "recite" is recorded only on a genuine evaluation
+  });
+
+  it("15d point 9: the same explanation submitted again while its job is still waiting is NOT queued a second time (it still says queued)", async () => {
+    liveJobMock.mockResolvedValueOnce(true);
+    expect(await submitTeachBack(LESSON, EXPLANATION)).toEqual({ outcome: "queued" });
+    expect(enqueueMock).not.toHaveBeenCalled();
+    expect(liveJobMock).toHaveBeenCalledWith(expect.anything(), "user-1", { kind: "self_mastery.teach_back_grade", subjectId: LESSON, inputField: "explanation", inputValue: EXPLANATION });
+  });
+
+  it("a different explanation for the same lesson is queued as its own job", async () => {
+    expect(await submitTeachBack(LESSON, EXPLANATION)).toEqual({ outcome: "queued" });
+    expect(enqueueMock).toHaveBeenCalledTimes(1);
   });
 
   it("a too-short explanation is still too_short, never queued", async () => {

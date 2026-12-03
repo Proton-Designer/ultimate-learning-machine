@@ -132,6 +132,48 @@ describe("signIn keeps what the person typed, except the password (P2)", () => {
   });
 });
 
+describe("sign-up and password reset when the service cannot be reached (15d point 10)", () => {
+  const outageErrors = [
+    { name: "AuthRetryableFetchError", status: 0, message: "fetch failed" },
+    { name: "AuthApiError", code: "unexpected_failure", status: 500, message: "db" },
+  ];
+
+  it("signUp says 'can't be reached' (not 'we couldn't create your account'), keeps the email, never the password", async () => {
+    for (const error of outageErrors) {
+      signUp.mockResolvedValue({ data: {}, error });
+      const r = await signUpAction({}, form({ email: "New@Example.com", password: "long enough pw", confirmPassword: "long enough pw" }));
+      expect(r.error).toBe(AUTH_MESSAGES.unavailable);
+      expect(r.email).toBe("New@Example.com");
+      expect(JSON.stringify(r)).not.toContain("long enough pw");
+    }
+    signUp.mockRejectedValue(new TypeError("fetch failed"));
+    expect((await signUpAction({}, form({ email: "a@b.co", password: "long enough pw", confirmPassword: "long enough pw" }))).error).toBe(AUTH_MESSAGES.unavailable);
+  });
+
+  it("signUp's other failures still map as before (an outage is told apart only by its own signals)", async () => {
+    signUp.mockResolvedValue({ data: {}, error: { code: "weak_password", status: 422, message: "weak" } });
+    expect((await signUpAction({}, form({ email: "a@b.co", password: "long enough pw", confirmPassword: "long enough pw" }))).error).toBe("Choose a stronger password.");
+  });
+
+  it("password reset says 'can't be reached' in an outage (the answer depends on the service, never on whether the email has an account)", async () => {
+    for (const error of outageErrors) {
+      resetPasswordForEmail.mockResolvedValue({ data: null, error });
+      expect(await requestPasswordReset({}, form({ email: "a@b.co" }))).toMatchObject({ error: AUTH_MESSAGES.unavailable, email: "a@b.co" });
+    }
+    resetPasswordForEmail.mockRejectedValue(new TypeError("fetch failed"));
+    expect((await requestPasswordReset({}, form({ email: "a@b.co" }))).error).toBe(AUTH_MESSAGES.unavailable);
+  });
+
+  it("password reset still gives the same answer for every account situation when the service works", async () => {
+    resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
+    const ok = await requestPasswordReset({}, form({ email: "a@b.co" }));
+    resetPasswordForEmail.mockResolvedValue({ data: null, error: { code: "user_not_found", status: 404, message: "no such user" } });
+    expect(await requestPasswordReset({}, form({ email: "nobody@b.co" }))).toEqual(ok);
+    resetPasswordForEmail.mockResolvedValue({ data: null, error: { code: "over_email_send_rate_limit", status: 429, message: "x" } });
+    expect(await requestPasswordReset({}, form({ email: "a@b.co" }))).toEqual(ok);
+  });
+});
+
 describe("signUp", () => {
   const ok = { email: "New@Example.com", password: "long enough pw", confirmPassword: "long enough pw" };
 
@@ -180,7 +222,7 @@ describe("signUp", () => {
   it("maps other failures to fixed texts", async () => {
     signUp.mockResolvedValue({ data: {}, error: { code: "weak_password", status: 422, message: "Password is known to be weak" } });
     expect(await signUpAction({}, form(ok))).toMatchObject({ error: "Choose a stronger password." });
-    signUp.mockResolvedValue({ data: {}, error: { code: "unexpected_failure", status: 500, message: "SECRET internal detail" } });
+    signUp.mockResolvedValue({ data: {}, error: { code: "unexpected_failure", status: 400, message: "SECRET internal detail" } });
     const r = await signUpAction({}, form(ok));
     expect(r).toMatchObject({ error: AUTH_MESSAGES.signUpFailed });
     signUp.mockResolvedValue({ data: {}, error: { code: "over_email_send_rate_limit", status: 429, message: "x" } });

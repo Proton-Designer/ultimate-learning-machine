@@ -363,3 +363,104 @@ describe("replayPendingReviews", () => {
     expect(remaining).toHaveLength(1); // still queued, worth retrying
   });
 });
+
+describe("replayPendingReviews runs one at a time and never loses an answer added meanwhile (15d point 6)", () => {
+  /** An rpc whose first call stays open until released: the situation after a send that got no answer. */
+  function slowClient() {
+    const releases: (() => void)[] = [];
+    const calledCardIds: string[] = [];
+    const rpc = vi.fn(
+      (_fn: string, args: { p_card_id: string }) =>
+        new Promise<{ data: unknown; error: null }>((resolve) => {
+          calledCardIds.push(args.p_card_id);
+          releases.push(() => resolve({ data: null, error: null }));
+        }),
+    );
+    return { client: { rpc } as unknown as ReturnType<typeof createClient>, releases, calledCardIds, rpc };
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it("an answer queued while a replay is in the middle of sending is still queued when that replay ends", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "first", cardId: "card-1" }));
+    const { client, releases } = slowClient();
+    const running = replayPendingReviews(client, storage, "sess");
+    await tick();
+    await enqueuePendingReview(storage, pendingReview({ id: "later", cardId: "card-2" })); // added while the first is being sent
+    releases[0]!(); // the first send ends
+    await tick();
+    // the run goes on to the late answer (it must not be thrown away with the old copy of the queue) ...
+    expect(releases.length).toBe(2);
+    releases[1]!();
+    const result = await running;
+    expect(result.succeeded.sort()).toEqual(["first", "later"]);
+    expect(await loadPendingReviews(storage)).toEqual([]);
+  });
+
+  it("an answer queued during a run is kept even when that run fails every send", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "first", cardId: "card-1" }));
+    let first = true;
+    const rpc = vi.fn(async (_fn: string, _args: { p_card_id: string }) => {
+      if (first) {
+        first = false;
+        await enqueuePendingReview(storage, pendingReview({ id: "late", cardId: "card-9" }));
+      }
+      return { data: null, error: { message: "network down" } };
+    });
+    await replayPendingReviews({ rpc } as unknown as ReturnType<typeof createClient>, storage, "sess");
+    const left = (await loadPendingReviews(storage)).map((r) => r.id).sort();
+    expect(left).toEqual(["first", "late"]);
+  });
+
+  it("an answer that failed in the first pass is not sent AGAIN by the pass that picks up a late answer (one send per run, one retry count)", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "first", cardId: "card-1" }));
+    const sends: string[] = [];
+    const rpc = vi.fn(async (_fn: string, args: { p_card_id: string }) => {
+      sends.push(args.p_card_id);
+      if (args.p_card_id === "card-1" && sends.length === 1) await enqueuePendingReview(storage, pendingReview({ id: "late", cardId: "card-2" }));
+      return args.p_card_id === "card-1" ? { data: null, error: { message: "network down" } } : { data: null, error: null };
+    });
+    await replayPendingReviews({ rpc } as unknown as ReturnType<typeof createClient>, storage, "sess");
+    expect(sends).toEqual(["card-1", "card-2"]); // card-1 was not tried a second time in the same run
+    const left = await loadPendingReviews(storage);
+    expect(left.map((r) => [r.id, r.attempts])).toEqual([["first", 1]]);
+  });
+
+  it("two overlapping replays send each answer once (the second joins the first, it does not send it again)", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-1" }));
+    const { client, releases, calledCardIds } = slowClient();
+    const one = replayPendingReviews(client, storage, "sess");
+    await tick();
+    const two = replayPendingReviews(client, storage, "sess");
+    await tick();
+    expect(calledCardIds).toEqual(["card-1"]); // still one send
+    releases[0]!();
+    const [r1, r2] = await Promise.all([one, two]);
+    expect(calledCardIds).toEqual(["card-1"]);
+    expect(r1.succeeded).toEqual(["a"]);
+    expect(r2.succeeded).toEqual(["a"]);
+    expect(await loadPendingReviews(storage)).toEqual([]);
+  });
+
+  it("a replay that starts after the earlier one finished runs normally", async () => {
+    const storage = inMemoryStorage();
+    const { client } = rpcClient(() => ({ data: null, error: null }));
+    await enqueuePendingReview(storage, pendingReview({ id: "a" }));
+    await replayPendingReviews(client, storage, "s");
+    await enqueuePendingReview(storage, pendingReview({ id: "b", cardId: "card-2" }));
+    const r = await replayPendingReviews(client, storage, "s");
+    expect(r.succeeded).toEqual(["b"]);
+  });
+
+  it("only what a run handled is removed: an item it retried keeps its count, an item it did not see stays untouched", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "x", cardId: "card-1" }));
+    const { client } = rpcClient(() => ({ data: null, error: { message: "network down" } }));
+    await replayPendingReviews(client, storage, "s");
+    const left = await loadPendingReviews(storage);
+    expect(left.map((r) => [r.id, r.attempts])).toEqual([["x", 1]]);
+  });
+});

@@ -303,7 +303,7 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
       expect(removeMock).not.toHaveBeenCalled();
     });
 
-    it("when the ingestion job can't be queued, takes the book back out (object + row) instead of stranding it at 'processing' with no job", async () => {
+    it("when the ingestion job can't be queued and it cannot be told whether it was, NOTHING is deleted (the answer may have been lost; a retry makes the job, and the stuck-book sweep fails a job-less book after ten minutes) (15d point 3)", async () => {
       listMock.mockResolvedValue({ data: [{ name: "book-1.pdf", metadata: { size: 1024, mimetype: "application/pdf" } }], error: null });
       fromResults.ingestion_jobs = { data: null, error: { message: "insert failed" } };
       const { finalizeBookUpload } = await import("../self-mastery-actions");
@@ -311,12 +311,12 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
       const result = await finalizeBookUpload("book-1", "user-1/book-1.pdf");
 
       expect(result.ok).toBe(false);
-      expect(removeMock).toHaveBeenCalledWith(["user-1/book-1.pdf", "user-1/book-1.epub", "user-1/book-1.txt", "user-1/book-1.md"]);
+      expect(removeMock).not.toHaveBeenCalled();
       const deletedBooks = fromMock.mock.calls.some(([table], i) => {
         const chain = fromMock.mock.results[i]!.value as { delete: { mock: { calls: unknown[] } } };
         return table === "books" && chain.delete.mock.calls.length > 0;
       });
-      expect(deletedBooks).toBe(true);
+      expect(deletedBooks).toBe(false);
     });
 
     it("with NO usable key: the book is kept and readable but marked failed with the retryable no-key message, and NO job is queued", async () => {

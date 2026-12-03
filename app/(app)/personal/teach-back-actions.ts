@@ -5,6 +5,7 @@ import { localDateString } from "@/lib/date-utils";
 import { evaluateTeachBack, fetchTeachableLesson } from "@/lib/self-mastery/teach-back";
 import { routeAiRequest } from "@/lib/agent-jobs/route";
 import { enqueueAgentJobCore } from "@/lib/agent-jobs/core";
+import { hasLiveAgentJob } from "@/lib/agent-jobs/live-job";
 import { getFeedbackState, markFeedbackNotesSeen, type FeedbackState } from "@/lib/self-mastery/feedback-notes";
 import { recordTeachBackUsage } from "@/lib/self-mastery/session/build-session";
 import { EXPLANATION_MAX_CHARS, idInput, idListInput, textInput } from "@/lib/self-mastery/action-input";
@@ -60,7 +61,9 @@ export async function submitTeachBack(lessonId: string, explanation: string): Pr
     try {
       const found = await fetchTeachableLesson(supabase, userId, lesson);
       if (!found) return { outcome: "parse_failed" }; // no real lesson to grade against, same as the in-app path
-      await enqueueAgentJobCore(supabase, { kind: "self_mastery.teach_back_grade", subjectId: lesson, input: { lesson: found, explanation: trimmed } });
+      // Pressing Submit again after "may not have been saved" must not queue a second job for the same explanation: the queueing function does not dedupe.
+      const already = await hasLiveAgentJob(supabase, userId, { kind: "self_mastery.teach_back_grade", subjectId: lesson, inputField: "explanation", inputValue: trimmed });
+      if (!already) await enqueueAgentJobCore(supabase, { kind: "self_mastery.teach_back_grade", subjectId: lesson, input: { lesson: found, explanation: trimmed } });
       return { outcome: "queued" };
     } catch {
       return { outcome: "unavailable" };

@@ -54,6 +54,12 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
   const [signedOut, setSignedOut] = useState(false);
   /** One random id per attempt, kept for every retry of it: the server makes the book with it, so a retry after "no answer" cannot make a second book. */
   const attemptId = useRef<string | null>(null);
+  /** What the attempt was made with (tab, file, text, link). Anything different is a different import: a new attempt, and the old one is taken out. */
+  const attemptKey = useRef<string | null>(null);
+  /** Set once the file/text/link is stored and the book exists: a same-key retry then only asks to prepare it again (it never makes or uploads it twice). */
+  const importUploaded = useRef<string | null>(null);
+  /** Set the moment "add to my library" is SENT. From then on nothing here ever deletes that book: the server may have added it even if no answer came back. */
+  const confirmSent = useRef<string | null>(null);
   const [bookId, setBookId] = useState<string | null>(null);
   const [preview, setPreview] = useState<ReaderImportPreview | null>(null);
   const [title, setTitle] = useState("");
@@ -64,6 +70,9 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
 
   function reset() {
     attemptId.current = null;
+    attemptKey.current = null;
+    importUploaded.current = null;
+    confirmSent.current = null;
     setSignedOut(false);
     setFile(null);
     setText("");
@@ -75,9 +84,12 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
     setAuthor("");
   }
 
-  async function abandon(id: string | null) {
-    // Best effort and bounded: giving up on an import must never hang the dialog.
-    if (id) await runSave(() => cancelReaderImport(id), { timeoutMs: 10_000 });
+  /** Takes an unfinished import out. Best effort and bounded: giving up on an import must never hang the dialog. True once the server confirmed. */
+  async function abandon(id: string | null): Promise<boolean> {
+    if (!id) return true;
+    // Once "add to my library" was sent for this book, it is the person's book as far as anyone can tell: never take it out, whatever the screen does next.
+    if (id === confirmSent.current) return true;
+    return (await runSave(() => cancelReaderImport(id), { timeoutMs: 10_000 })).ok;
   }
 
   function handleOpenChange(next: boolean) {
@@ -124,39 +136,59 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
       setSignedOut(failure === "signed_out");
     };
     try {
+      // A retry is only a retry of the SAME import: if the tab, file, text or link changed since the attempt that got no answer, that attempt is
+      // taken out and this one starts from nothing (otherwise the old book would be finished under the old content).
+      const key = JSON.stringify([tab, file ? [file.name, file.size, file.lastModified] : null, tab === "paste" ? text : null, tab === "link" ? url.trim() : null]);
+      if (attemptId.current && attemptKey.current !== key) {
+        const old = attemptId.current;
+        attemptId.current = null;
+        importUploaded.current = null;
+        setBookId(null);
+        await abandon(old);
+      }
+      attemptKey.current = key;
       attemptId.current ??= crypto.randomUUID();
       const attempt = attemptId.current;
-      const created = await runSave(() =>
-        createReaderImport(
-          tab === "file" && file
-            ? { kind: "file", filename: file.name, fileSizeBytes: file.size, attemptId: attempt }
-            : tab === "paste"
-              ? { kind: "paste", attemptId: attempt }
-              : { kind: "url", url: url.trim(), attemptId: attempt },
-        ),
-        { failedMessage: UPLOAD_FAILED },
-      );
-      if (!created.ok) {
-        // No answer or a failed call: the book may or may not exist. Nothing is removed here; trying again carries the same attempt id and
-        // finds it, and closing the dialog takes it back out.
-        failWith(created.message, created.failure);
-        return;
-      }
-      if (!created.value.ok) {
-        attemptId.current = null; // refused: nothing exists
-        failWith(created.value.message);
-        return;
-      }
-      id = created.value.bookId;
-      setBookId(id);
-      if (created.value.upload) {
-        const upload = created.value.upload;
-        const body = tab === "file" && file ? file : new Blob([text], { type: "text/plain" });
-        // The upload itself is never cut off, however long a big file takes.
-        const { error: upErr } = await createClient()
-          .storage.from(BOOKS_BUCKET)
-          .uploadToSignedUrl(upload.path, upload.token, body, { contentType: upload.contentType });
-        if (upErr) throw upErr;
+      if (importUploaded.current) {
+        // The same import again, and the first try already got it stored: it may even be 'ready' by now (preparing finished after the time limit),
+        // where making it again would fail every time. Go on with the book that is there, which only needs preparing again.
+        id = importUploaded.current;
+        setBookId(id);
+      } else {
+        const created = await runSave(() =>
+          createReaderImport(
+            tab === "file" && file
+              ? { kind: "file", filename: file.name, fileSizeBytes: file.size, attemptId: attempt }
+              : tab === "paste"
+                ? { kind: "paste", attemptId: attempt }
+                : { kind: "url", url: url.trim(), attemptId: attempt },
+          ),
+          { failedMessage: UPLOAD_FAILED },
+        );
+        if (!created.ok) {
+          // No answer or a failed call: the book may or may not exist. Nothing is removed here; trying again carries the same attempt id and
+          // finds it, and closing the dialog takes it back out.
+          failWith(created.message, created.failure);
+          return;
+        }
+        if (!created.value.ok) {
+          // A refusal is not proof that nothing exists: the server gives up on its database after 20 s and answers "refused" while the book may
+          // have been made. The attempt id stays; the same retry finds that book, and closing or changing the form takes it out.
+          failWith(created.value.message);
+          return;
+        }
+        id = created.value.bookId;
+        setBookId(id);
+        if (created.value.upload) {
+          const upload = created.value.upload;
+          const body = tab === "file" && file ? file : new Blob([text], { type: "text/plain" });
+          // The upload itself is never cut off, however long a big file takes.
+          const { error: upErr } = await createClient()
+            .storage.from(BOOKS_BUCKET)
+            .uploadToSignedUrl(upload.path, upload.token, body, { contentType: upload.contentType });
+          if (upErr) throw upErr;
+        }
+        importUploaded.current = id; // stored and the book exists: a same-key retry only prepares it again
       }
       setBusy("Getting it ready to read…");
       // Building the readable document can take a while (the long limit); preparing again is safe (it rebuilds the same document).
@@ -166,9 +198,11 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
         return; // the book stays (it is unconfirmed, so closing or the next import's sweep removes it); retrying reuses it
       }
       if (!prepared.value.ok) {
-        await abandon(id);
+        // Taken out; the attempt id goes only once the server confirmed that (otherwise a retry finds the same book instead of making another).
+        const gone = await abandon(id);
         setBookId(null);
-        attemptId.current = null;
+        importUploaded.current = null; // refused for good: the retry goes through create again (same attempt id while the cancel is unconfirmed)
+        if (gone) attemptId.current = null;
         setError(prepared.value.message);
         return;
       }
@@ -178,9 +212,10 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
       setTitle(prepared.value.preview.title);
       setAuthor(prepared.value.preview.author ?? "");
     } catch (err) {
-      await abandon(id);
+      const gone = await abandon(id);
       setBookId(null);
-      attemptId.current = null;
+      importUploaded.current = null;
+      if (gone) attemptId.current = null;
       const message = err instanceof Error ? err.message : UPLOAD_FAILED;
       setError(/exceeded the maximum allowed size/i.test(message) ? BOOK_MAX_SIZE_MESSAGE : UPLOAD_FAILED);
     } finally {
@@ -192,6 +227,9 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
     if (!bookId || !title.trim()) return;
     setBusy("Adding to your library…");
     setSignedOut(false);
+    // From the moment this is sent, the book is never deleted by this screen (closing, Cancel, a changed form): the server may have added it even if
+    // no clear answer comes back, and a deleted book that was in the library is far worse than an unconfirmed one left for the sweep.
+    confirmSent.current = bookId;
     // The preview, title and author stay after any failure. Confirming the same book twice is the same row, so a second try is safe.
     const confirmed = await runSave(() => confirmReaderImport(bookId, { title: title.trim(), author: author.trim() || null }), {
       failedMessage: "We couldn't add that to your library. Check your connection and try again.",

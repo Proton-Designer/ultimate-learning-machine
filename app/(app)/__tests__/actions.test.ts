@@ -39,6 +39,20 @@ describe("signOut", () => {
   });
 });
 
+describe("signOut when the sign-in service cannot be reached (15d point 4)", () => {
+  it("drops this browser's session locally too, and still goes to /login", async () => {
+    authSignOut.mockResolvedValueOnce({ error: { message: "fetch failed", status: 0 } }).mockResolvedValueOnce({ error: null });
+    await expect(signOut()).rejects.toThrow("/login");
+    expect(authSignOut).toHaveBeenCalledTimes(2);
+    expect(authSignOut).toHaveBeenLastCalledWith({ scope: "local" });
+  });
+  it("does not go to /login without having tried to end the session even when the first call throws", async () => {
+    authSignOut.mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValueOnce({ error: null });
+    await expect(signOut()).rejects.toThrow("/login");
+    expect(authSignOut).toHaveBeenLastCalledWith({ scope: "local" });
+  });
+});
+
 describe("updatePassword", () => {
   const ok = { password: "a brand new pw", confirmPassword: "a brand new pw" };
 

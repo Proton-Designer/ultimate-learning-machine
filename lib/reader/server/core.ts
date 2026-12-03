@@ -130,9 +130,13 @@ export async function createReaderImportCore(db: Db, userId: string, raw: unknow
     // the retry finds that book (the caller's own, still unconfirmed) and goes on with it instead of making a second one.
     const attemptId = typeof o.attemptId === "string" && ATTEMPT_ID_PATTERN.test(o.attemptId) ? o.attemptId : null;
     let bookId: string | null = null;
+    let reused = false;
     if (attemptId) {
       const { data: earlier } = await db.from("books").select("id, ingestion_mode, reader_status").eq("id", attemptId).eq("user_id", userId).maybeSingle();
-      if (earlier && earlier.ingestion_mode === "reader" && earlier.reader_status === "preparing") bookId = earlier.id;
+      if (earlier && earlier.ingestion_mode === "reader" && earlier.reader_status === "preparing") {
+        bookId = earlier.id;
+        reused = true;
+      }
     }
     if (!bookId) {
       const { data: inserted, error } = await db
@@ -164,7 +168,7 @@ export async function createReaderImportCore(db: Db, userId: string, raw: unknow
     if (!ext) return { ok: true, bookId, upload: null };
 
     const path = readerSourcePath(userId, bookId, ext);
-    const { data: signed, error: signError } = await db.storage.from(BOOKS_BUCKET).createSignedUploadUrl(path);
+    const { data: signed, error: signError } = await db.storage.from(BOOKS_BUCKET).createSignedUploadUrl(path, ...(reused ? [{ upsert: true }] : []));
     if (signError || !signed) {
       await db.from("books").delete().eq("id", bookId).eq("user_id", userId);
       throw signError ?? new Error("no signed url");
