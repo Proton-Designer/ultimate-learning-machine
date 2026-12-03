@@ -7,7 +7,7 @@ import { addDaysToDateString, resolveLocalTime } from "@/lib/date-utils";
 import { getScheduler, toFsrsCard, toRpcNextState, computeNextState, type DbCardState } from "@/lib/self-mastery/fsrs-scheduler";
 import { getUserFsrsWeights } from "@/lib/self-mastery/fsrs-tuning";
 import { cardRetrievability, averageRetrievability, type CardStateForStrength } from "@/lib/self-mastery/memory-strength";
-import { computeMedianElapsedMs, estimateSessionCapacity, allocateQueueLimits, remainingNewAllowance, MAX_SESSION_MINUTES } from "./queue-limits";
+import { computeMedianElapsedMs, estimateSessionCapacity, allocateQueueLimits, remainingNewAllowance, MAX_SESSION_MINUTES, NEW_KEPT } from "./queue-limits";
 import { groupQueueIntoPlan } from "./plan";
 import { fetchHeldCardIds, PAGE_ROWS } from "./level-up";
 import type { StudyMethodId } from "@/lib/self-mastery/study-methods";
@@ -451,7 +451,10 @@ export async function buildTodaysSession(
   // 500 must not give a 500-minute session: never more than MAX_SESSION_MINUTES worth of cards, whatever is stored.
   const capacity = Math.min(baseCapacity, estimateSessionCapacity(MAX_SESSION_MINUTES, medianMs));
 
-  const limits = allocateQueueLimits(capacity, totalDueCount, remainingNewAllowance(settings.dailyNewLimit, newIntroducedToday));
+  const allowance = remainingNewAllowance(settings.dailyNewLimit, newIntroducedToday);
+  // how many new cards wait only matters when the due cards alone would take the places new ones are to keep: only then is it counted
+  const newWaiting = allowance > 0 && totalDueCount > capacity - Math.min(NEW_KEPT, allowance) ? await countIntroducibleNewCards(client, input.userId) : 0;
+  const limits = allocateQueueLimits(capacity, totalDueCount, allowance, newWaiting);
 
   const entries = await fetchSessionQueue(client, input.userId, limits);
   const hydrated = await hydrateQueueCards(client, entries);
