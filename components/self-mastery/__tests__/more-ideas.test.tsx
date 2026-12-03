@@ -41,6 +41,20 @@ describe("more ideas", () => {
     rerender(<MoreIdeasPanel more={{ total: 2, ideas: [{ id: "i2", title: "Two" }, { id: "i3", title: "Three" }] }} />);
     expect(screen.getByTestId("more-ideas").textContent).toContain("2 more ideas");
   });
+  it("the answer is brought into view, once more for the fresh page that follows, and not for later ones", async () => {
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    addMoreIdea.mockResolvedValue({ status: "added" });
+    const { rerender } = render(<MoreIdeasPanel more={MORE} />);
+    open();
+    expect(into).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Add: One" }));
+    await waitFor(() => expect(into).toHaveBeenCalledTimes(1));
+    rerender(<MoreIdeasPanel more={{ total: 2, ideas: [{ id: "i2", title: "Two" }] }} />);
+    expect(into).toHaveBeenCalledTimes(2);
+    rerender(<MoreIdeasPanel more={{ total: 2, ideas: [{ id: "i2", title: "Two" }] }} />);
+    expect(into).toHaveBeenCalledTimes(2);
+  });
   it("no key: said with a way to Settings; the idea stays", async () => {
     addMoreIdea.mockResolvedValue({ status: "no_key" });
     render(<MoreIdeasPanel more={MORE} />);

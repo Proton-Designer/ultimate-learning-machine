@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
 import { addMoreIdea } from "@/app/(app)/library/[bookId]/more-ideas-actions";
@@ -27,6 +27,17 @@ export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [said, setSaid] = useState<AddResult | null>(null);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
+  // An added idea makes the page above longer: bring the answer back into view, for the answer itself and for the one fresh page that follows it.
+  const answer = useRef<HTMLParagraphElement>(null);
+  const follow = useRef(false);
+  useEffect(() => {
+    if (said) answer.current?.scrollIntoView?.({ block: "center" });
+  }, [said]);
+  useEffect(() => {
+    if (!follow.current) return;
+    follow.current = false;
+    answer.current?.scrollIntoView?.({ block: "center" });
+  }, [more]);
   if (more === "failed")
     return (
       <p className="text-sm text-muted-foreground" role="status" data-testid="more-ideas-failed">
@@ -45,21 +56,22 @@ export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
     const out = await runSave(() => addMoreIdea(id), { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: NO_ANSWER, messages: { timeout: NO_ANSWER, unreachable: NO_ANSWER } });
     setBusy(null);
     if (!out.ok) return setProblem({ failure: out.failure, message: out.message });
+    follow.current = out.value.status === "added" || out.value.status === "rejected";
     setSaid(out.value);
     if (out.value.status === "added" || out.value.status === "rejected") setDone((d) => new Set(d).add(id));
   }
 
   return (
     <details className="rounded-2xl border border-border bg-card p-5" data-testid="more-ideas">
-      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-foreground">
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-foreground">
         {left} more {left === 1 ? "idea" : "ideas"} found in this book
       </summary>
       <p className="mt-2 text-sm text-muted-foreground">
-        The book started with its strongest ideas. Adding one uses your own AI key, up to 2 requests: one checks it against its quote, one writes its questions.
+        The book started with a selection of its ideas. Adding one uses your own AI key, up to 2 requests: one checks it against its quote, one writes its questions.
         {left > waiting.length ? ` The first ${waiting.length} are shown.` : ""}
       </p>
       {online ? null : <p className="mt-2 text-sm text-muted-foreground">You&apos;re offline. Connect to the internet to add one.</p>}
-      <p role="status" className={said ? "mt-3 text-sm text-foreground" : "sr-only"} data-testid="more-ideas-message">
+      <p ref={answer} role="status" className={said ? "mt-3 text-sm text-foreground" : "sr-only"} data-testid="more-ideas-message">
         {said ? wordsFor(said) : ""}
       </p>
       {said?.status === "no_key" ? (
