@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 const action = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(app)/library/scenario-actions", () => ({ writeScenarioQuestions: action }));
 
-import { describeRun, ScenarioWriter } from "../scenario-writer";
+import { ABOUT_SENT_WORDS, describeRun, ScenarioWriter } from "../scenario-writer";
 import { SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 
 const message = () => screen.getByTestId("scenario-writer-message");
@@ -23,6 +23,17 @@ describe("the offer on the book page", () => {
     expect(screen.getByTestId("scenario-writer")).toHaveTextContent("12 ideas in this book have no scenario question");
     expect(screen.getByTestId("scenario-writer")).toHaveTextContent("uses your own AI key: up to 5 AI requests now, counted against your monthly spending limit");
     expect(action).not.toHaveBeenCalled();
+  });
+
+  it.each(["sent", "unknown"] as const)("says that About you goes with the request (%s), next to the same cost words", (about) => {
+    render(<ScenarioWriter bookId="b1" missing={12} about={about} />);
+    expect(screen.getByTestId("scenario-writer")).toHaveTextContent(`counted against your monthly spending limit. ${ABOUT_SENT_WORDS[about]}`);
+    expect(ABOUT_SENT_WORDS[about]).toMatch(/About you.*is sent/);
+  });
+
+  it("nothing under About you: nothing is said about it", () => {
+    render(<ScenarioWriter bookId="b1" missing={12} />);
+    expect(screen.getByTestId("scenario-writer")).not.toHaveTextContent("About you");
   });
 
   it("one idea: one request, in the singular", () => {

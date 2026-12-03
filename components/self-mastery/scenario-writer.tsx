@@ -16,6 +16,13 @@ const questions = (n: number) => `${n} ${n === 1 ? "scenario question" : "scenar
 
 type Result = Awaited<ReturnType<typeof writeScenarioQuestions>>;
 
+/** Whether the person has written anything under About you: it then goes with each request (lib/self-mastery/scenarios.ts). */
+export type AboutSent = "sent" | "none" | "unknown";
+export const ABOUT_SENT_WORDS: Record<Exclude<AboutSent, "none">, string> = {
+  sent: "What you wrote under About you is sent with each request, so the situation can be set in your own work.",
+  unknown: "If you have written anything under About you, it is sent with each request too.",
+};
+
 export function describeRun(run: Result): string {
   if (run.status === "error") return "That didn't work. Nothing is lost; try again.";
   if (run.status === "nothing") return "Every idea in this book that can have a scenario question has one.";
@@ -30,7 +37,7 @@ export function describeRun(run: Result): string {
   return `${done}${bad}${rest}`.trim();
 }
 
-export function ScenarioWriter({ bookId, missing }: { bookId: string; missing: number }) {
+export function ScenarioWriter({ bookId, missing, about = "none" }: { bookId: string; missing: number; about?: AboutSent }) {
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const [noKey, setNoKey] = useState(false);
@@ -80,6 +87,7 @@ export function ScenarioWriter({ bookId, missing }: { bookId: string; missing: n
           <p className="mt-1 text-sm text-muted-foreground">
             {ideas(missing)} in this book {missing === 1 ? "has" : "have"} no scenario question (&quot;this happens at work: which idea applies?&quot;). Writing uses your own AI key: up to{" "}
             {requests} AI {requests === 1 ? "request" : "requests"} now, counted against your monthly spending limit.
+            {about === "none" ? "" : ` ${ABOUT_SENT_WORDS[about]}`}
           </p>
           <Button type="button" variant="outline" className="mt-3 min-h-11" onClick={write} disabled={pending} data-testid="scenario-writer-button">
             {pending ? "Writing..." : "Write scenario questions"}

@@ -16,7 +16,7 @@ function database(n: number): SupabaseClient {
   const lessons = Array.from({ length: n }, (_, i) => ({ id: `l${i}`, title: `Idea ${i}`, core_claim: "Spreading study over days beats cramming.", mechanism: null, action_template: null }));
   return {
     from: (table: string) => {
-      const data = table === "books" ? { id: "b1" } : table === "lessons" ? lessons : [];
+      const data = table === "books" ? { id: "b1" } : table === "lessons" ? lessons : table === "user_context" ? null : [];
       const chain: Record<string, unknown> = {};
       for (const m of ["select", "eq", "is", "order", "limit", "range"]) chain[m] = () => chain;
       chain.maybeSingle = async () => ({ data, error: null });

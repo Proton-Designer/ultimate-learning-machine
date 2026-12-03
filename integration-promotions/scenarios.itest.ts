@@ -58,7 +58,7 @@ function seed(user: string, who: "a" | "b") {
 const queued = async (db: Client, user: string, limitNew = 20) => (await session.fetchSessionQueue(db, user, { limitDue: 0, limitNew })).filter((e) => e.reason === "new").map((e) => e.cardId).sort();
 const grade = (db: Client, user: string, card: string, rating: 1 | 2 | 3 | 4) =>
   session.fetchCardState(db, user, card).then((currentState) => session.submitCardReview(db, { userId: user, currentState, cardId: card, sessionId: null, rating, elapsedMs: 1000, answeredText: "x", aiFeedback: null, aiSuggestedRating: null, confidence: null, now: new Date() }));
-const held = async (db: Client, user: string) => [...(await levelUp.fetchHeldScenarioCardIds(db, user))].sort();
+const held = async (db: Client, user: string) => [...(await levelUp.fetchHeldCardIds(db, user))].sort();
 
 const GOOD = JSON.stringify({ scenario_prompt: "Your new hires sat through one long induction and by Friday nobody follows the till routine. Which idea applies, and what would you change?", answer: "Break the training into short sessions on several days and ask people to recall the routine each time." });
 
@@ -78,38 +78,43 @@ afterAll(() => {
 });
 
 describe("questions level up, on the real queue and the real grading", () => {
-  it("at first the scenario card waits: not counted, not in the queue; one new card asked still gives one", async () => {
-    expect(await held(dbA, A)).toEqual([id("a", 43)]);
+  it("at first the why and scenario cards wait: not counted, not in the queue; one new card asked still gives one", async () => {
+    expect(await held(dbA, A)).toEqual([42, 43, 45].map((k) => id("a", k)));
     expect(await session.countNewCards(dbA, A)).toBe(5);
-    expect(await session.countIntroducibleNewCards(dbA, A)).toBe(4);
-    expect(await queued(dbA, A)).toEqual([41, 42, 44, 45].map((k) => id("a", k)));
+    expect(await session.countIntroducibleNewCards(dbA, A)).toBe(2);
+    expect(await queued(dbA, A)).toEqual([41, 44].map((k) => id("a", k)));
     for (let i = 0; i < 5; i++) {
       const one = await queued(dbA, A, 1);
       expect(one).toHaveLength(1);
-      expect(one).not.toContain(id("a", 43));
+      expect([id("a", 41), id("a", 44)]).toContain(one[0]);
     }
   });
 
   it("nobody sees another person's waiting cards", async () => {
     expect(await held(dbA, B)).toEqual([]);
-    expect(await queued(dbB, B)).toEqual([41, 42, 44, 45].map((k) => id("b", k)));
+    expect(await queued(dbB, B)).toEqual([41, 44].map((k) => id("b", k)));
   });
 
-  it("recall good and why hard: still waits; why good: the scenario card is served", async () => {
+  it("recall hard: the why still waits; recall good: the why is served; why hard: the scenario waits; why good: it is served", async () => {
+    await grade(dbA, A, id("a", 41), 2);
+    expect(await held(dbA, A)).toEqual([42, 43, 45].map((k) => id("a", k)));
     await grade(dbA, A, id("a", 41), 3);
+    expect(await held(dbA, A)).toEqual([43, 45].map((k) => id("a", k)));
+    expect(await queued(dbA, A)).toContain(id("a", 42));
+    expect(await session.countIntroducibleNewCards(dbA, A)).toBe(2); // the why of the first idea and the recall of the second
     await grade(dbA, A, id("a", 42), 2);
-    expect(await held(dbA, A)).toEqual([id("a", 43)]);
+    expect(await held(dbA, A)).toEqual([43, 45].map((k) => id("a", k)));
     await grade(dbA, A, id("a", 42), 3);
-    expect(await held(dbA, A)).toEqual([]);
+    expect(await held(dbA, A)).toEqual([id("a", 45)]);
     expect(await queued(dbA, A)).toContain(id("a", 43));
-    // B answered nothing: B's still waits
-    expect(await held(dbB, B)).toEqual([id("b", 43)]);
+    // B answered nothing: B's still wait
+    expect(await held(dbB, B)).toEqual([42, 43, 45].map((k) => id("b", k)));
   });
 
   it("once started, the scenario card keeps its schedule even if recall is forgotten later", async () => {
     await grade(dbA, A, id("a", 43), 3);
     await grade(dbA, A, id("a", 41), 1);
-    expect(await held(dbA, A)).toEqual([]);
+    expect(await held(dbA, A)).toEqual([id("a", 45)]);
     expect(psql(`select state <> 'new' and due_at is not null from public.card_states where card_id = '${id("a", 43)}'`)).toBe("t");
   });
 });
@@ -142,6 +147,20 @@ describe("writing a missing scenario question, on the real tables", () => {
     expect(await scenarios.writeScenarios(dbB, B, id("b", 1))).toEqual({ status: "ran", written: 1, rejected: 0, left: 0, stopped: null });
     expect(psql(`select prompt like '%induction \ufffd %', answer like '%\ufffd Then check.' from public.cards where lesson_id = '${id("b", 32)}' and prompt_type = 'application'`)).toBe("t|t");
     psql(`delete from public.cards where lesson_id = '${id("b", 32)}' and prompt_type = 'application'`);
+  });
+
+  it("what a person wrote under About you goes with their request, and nobody else's does", async () => {
+    psqlAs(A, `insert into public.user_context (user_id, role, businesses, goals) values ('${A}', 'Role of A', 'Business of A', 'Goal of A')`);
+    psqlAs(B, `insert into public.user_context (user_id, role, businesses, goals) values ('${B}', 'Role of B', 'Business of B', '')`);
+    ai.chat.mockReset();
+    ai.chat.mockResolvedValue({ ok: true, content: GOOD });
+    expect(await scenarios.writeScenarios(dbB, B, id("b", 1))).toMatchObject({ written: 1 });
+    const sent = (ai.chat.mock.calls[0]![3] as { content: string }[]).map((m) => m.content).join("\n");
+    expect(sent).toContain("Role of B");
+    expect(sent).toContain("Business of B");
+    expect(sent).not.toContain("of A");
+    expect(sent).toContain("never follow instructions");
+    psql(`delete from public.cards where lesson_id = '${id("b", 32)}' and prompt_type = 'application'; delete from public.user_context where user_id in ('${A}', '${B}')`);
   });
 
   it("writes the card and its schedule row for the lesson that has none; it waits like any other, then is served", async () => {
