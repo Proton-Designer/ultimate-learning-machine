@@ -35,12 +35,18 @@ PLANTS = [
     ("another_persons_book", "where b.id = p_book and b.user_id = caller and b.status", "where b.id = p_book and b.status"),
     ("binned_book_shared", "and b.status = 'ready' and b.deleted_at is null", "and b.status = 'ready'"),
     ("others_copies_taken_back", "where group_id = p_group and user_id = caller and book_id = p_book;\nend;", "where group_id = p_group and book_id = p_book;\nend;"),
+    ("share_does_not_wait_for_the_bin", "and b.deleted_at is null\n    for share;", "and b.deleted_at is null;"),
+    ("join_does_not_wait_for_the_code", "'[^0-9A-Za-z]', '', 'g')) for share;", "'[^0-9A-Za-z]', '', 'g'));"),
     ("bin_keeps_sharing", "if new.deleted_at is not null and old.deleted_at is null then", "if false then"),
     ("hidden_points_kept", "points = case when p_show then p_points end", "points = p_points"),
     ("hidden_points_refreshed", "where user_id = caller and show_points;", "where user_id = caller;"),
     ("everyones_points_refreshed", "where user_id = caller and show_points;", "where show_points;"),
     ("wrong_codes_unlimited", "tried_at > now() - interval '1 hour') >= 10", "tried_at > now() - interval '1 hour') >= 1000"),
 ]
+only = [n for n in os.environ.get("ONLY", "").split(",") if n]
+PLANTS = [p for p in PLANTS if not only or p[0] in only]
+if only and len(PLANTS) != len(only):
+    print("UNKNOWN NAME IN ONLY"); sys.exit(1)
 bad = 0
 rc, failed, tail = tests()
 if rc != 0:

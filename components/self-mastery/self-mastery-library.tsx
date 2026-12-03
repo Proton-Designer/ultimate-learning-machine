@@ -116,7 +116,7 @@ export async function SelfMasteryLibrary() {
         <Users className="size-5 shrink-0 text-muted-foreground" aria-hidden />
         <span className="flex min-w-0 flex-col">
           <span className="text-sm font-medium text-foreground">Shared library</span>
-          <span className="text-xs text-muted-foreground">Share books&apos; main ideas and points with people you choose.</span>
+          <span className="text-xs text-muted-foreground">Share books&apos; main ideas and points in a group you make or join.</span>
         </span>
       </Link>
 

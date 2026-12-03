@@ -6,9 +6,11 @@ import { SaveProblemNotice } from "@/components/ui/save-problem";
 import { changeGroupCode, joinGroup, leaveGroup, makeGroup, removeMember, shareBook, showMyPoints, stopSharingBook, type GroupResult } from "@/app/(app)/library/shared/actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { leaderboard, type Group, type GroupBook } from "@/lib/groups/rules";
-import { ABOUT, CODE_WORDS, COPY_WORDS, FAILURE_WORDS, LEAVE, LEAVE_OWNER, NAME_MAX, NO_SUCH_CODE, NOT_SAVED, POINTS_AS_OF, POINTS_FAILED, REMOVED_WORDS, SHOWN_MAX } from "@/lib/groups/words";
+import { ABOUT, CODE_WORDS, COPY_WORDS, CUT, FAILURE_WORDS, LEAVE, LEAVE_OWNER, NAME_MAX, NO_SUCH_CODE, NOT_SAVED, POINTS_AS_OF, POINTS_FAILED, REMOVED_WORDS, SHOWN_MAX } from "@/lib/groups/words";
 
 const field = "h-11 w-full min-w-0 rounded-md border border-input bg-transparent px-3 text-base";
+/** A button whose words hold a name or a title: it wraps on a small phone. */
+const wraps = "h-auto min-h-11 max-w-full whitespace-normal text-left [overflow-wrap:anywhere]";
 const card = "flex min-w-0 flex-col gap-3 rounded-2xl border border-border/40 bg-card p-4 [overflow-wrap:anywhere]";
 
 /** One press at a time on the whole screen; what went wrong is said where it was pressed. */
@@ -110,7 +112,7 @@ function SharedBook({ book, by, mine, saving, groupId }: { book: GroupBook; by: 
         </ol>
       </details>
       {mine ? (
-        <Button type="button" variant="outline" className="mt-2 min-h-11" disabled={saving.busy} onClick={() => void saving.run(`books-${groupId}`, () => stopSharingBook(groupId, book.bookId))}>
+        <Button type="button" variant="outline" className={`mt-2 ${wraps}`} disabled={saving.busy} onClick={() => void saving.run(`books-${groupId}`, () => stopSharingBook(groupId, book.bookId))}>
           Stop sharing {book.title}
         </Button>
       ) : null}
@@ -202,7 +204,7 @@ function OneGroup({ group, me, code, books, pointsFailed, saving }: { group: Gro
                   <Button
                     type="button"
                     variant="destructive"
-                    className="min-h-11"
+                    className={wraps}
                     disabled={saving.busy}
                     onClick={async () => {
                       await saving.run(`members-${group.id}`, () => removeMember(group.id, m.userId));
@@ -216,7 +218,7 @@ function OneGroup({ group, me, code, books, pointsFailed, saving }: { group: Gro
                   </Button>
                 </>
               ) : (
-                <Button type="button" variant="ghost" className="min-h-11" disabled={saving.busy} onClick={() => setRemoving(m.userId)}>
+                <Button type="button" variant="ghost" className={wraps} disabled={saving.busy} onClick={() => setRemoving(m.userId)}>
                   Remove {m.name}
                 </Button>
               )
@@ -263,11 +265,16 @@ function OneGroup({ group, me, code, books, pointsFailed, saving }: { group: Gro
 }
 
 /** Shared library and leaderboard (card F24, part 2). Everything shown comes from the server; after a press the page is read again. */
-export function SharedLibrary({ me, groups, codes, books, pointsFailed }: { me: string; groups: Group[]; codes: Record<string, string>; books: { id: string; title: string }[]; pointsFailed: boolean }) {
+export function SharedLibrary({ me, groups, codes, books, pointsFailed, cut = false }: { me: string; groups: Group[]; codes: Record<string, string>; books: { id: string; title: string }[]; pointsFailed: boolean; cut?: boolean }) {
   const saving = useSaving();
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <p className="text-sm text-muted-foreground">{ABOUT}</p>
+      {cut ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {CUT}
+        </p>
+      ) : null}
       {groups.map((g) => (
         <OneGroup key={g.id} group={g} me={me} code={codes[g.id]} books={books} pointsFailed={pointsFailed} saving={saving} />
       ))}

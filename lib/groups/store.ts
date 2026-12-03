@@ -10,7 +10,8 @@ type TypedClient = SupabaseClient<Database>;
  * through the database's functions, which take WHO from the session. A failed read throws: it is never "no groups".
  */
 
-export type Groups = { available: false } | { available: true; groups: Group[] };
+export type Groups = { available: false } | { available: true; groups: Group[]; cut: boolean };
+const COPIES = 1000;
 
 const ideasOf = (value: unknown): { title: string; claim: string }[] =>
   Array.isArray(value) ? value.flatMap((v) => (v && typeof v.title === "string" ? [{ title: v.title, claim: typeof v.claim === "string" ? v.claim : "" }] : [])) : [];
@@ -20,15 +21,16 @@ export async function listGroups(client: TypedClient, userId: string): Promise<G
   if (isTableMissing(groups.error)) return { available: false };
   if (groups.error) throw groups.error;
   const ids = (groups.data ?? []).map((g) => g.id);
-  if (ids.length === 0) return { available: true, groups: [] };
+  if (ids.length === 0) return { available: true, groups: [], cut: false };
   const [members, books] = await Promise.all([
     client.from("group_members").select("group_id, user_id, shown_name, show_points, points, points_week").in("group_id", ids).order("joined_at").order("user_id").limit(1000),
-    client.from("group_books").select("group_id, user_id, book_id, title, ideas, shared_at").in("group_id", ids).order("shared_at", { ascending: false }).order("book_id").limit(1000),
+    client.from("group_books").select("group_id, user_id, book_id, title, ideas, shared_at").in("group_id", ids).order("shared_at", { ascending: false }).order("book_id").order("user_id").limit(COPIES),
   ]);
   if (members.error) throw members.error;
   if (books.error) throw books.error;
   return {
     available: true,
+    cut: (books.data ?? []).length === COPIES,
     groups: (groups.data ?? []).map((g) => ({
       id: g.id,
       name: g.name,

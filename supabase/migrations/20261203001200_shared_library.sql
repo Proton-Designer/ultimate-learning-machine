@@ -7,7 +7,8 @@
 --
 -- WHO: a member reads the rows of their own groups, and nobody else's. Nothing is written to these tables except through the functions below, each of which
 -- takes WHO from the session. The join code is read only by the group's owner (column right plus group_code()). A connector session (claim
--- `ulm_connector: true`) and a signed-out visitor can neither read nor call anything here.
+-- `ulm_connector: true`) and a signed-out visitor can neither read nor change anything here
+-- (the helper in_group answers a connector about its own person's groups; it gives no data).
 --
 -- DELETION: leaving removes the person's row and copies; a copy goes with its book; everything of a person goes with their account
 -- (public.purge_user_data deletes the auth user; every foreign key here cascades). When the owner leaves or is deleted, the group goes with all its copies.
@@ -155,7 +156,8 @@ begin
   if (select count(*) from public.group_join_tries where user_id = caller and tried_at > now() - interval '1 hour') >= 10 then
     raise exception 'groups: too many tries' using errcode = 'P0001';
   end if;
-  select id into found from public.study_groups where code = upper(regexp_replace(coalesce(p_code, ''), '[^0-9A-Za-z]', '', 'g'));
+  -- for share: a code that is being changed at this moment no longer lets anyone in
+  select id into found from public.study_groups where code = upper(regexp_replace(coalesce(p_code, ''), '[^0-9A-Za-z]', '', 'g')) for share;
   if found is null then
     insert into public.group_join_tries (user_id) values (caller);
     delete from public.group_join_tries where user_id = caller and tried_at < now() - interval '1 day';
@@ -276,7 +278,8 @@ begin
     raise exception 'groups: not allowed' using errcode = '42501';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('groups:' || caller::text, 0));
-  select b.title into book_title from public.books b where b.id = p_book and b.user_id = caller and b.status = 'ready' and b.deleted_at is null;
+  select b.title into book_title from public.books b where b.id = p_book and b.user_id = caller and b.status = 'ready' and b.deleted_at is null
+    for share; -- a deletion under way is waited for, and one that comes later finds the copy and removes it
   if book_title is null then
     raise exception 'groups: book not available' using errcode = '42501';
   end if;

@@ -23,7 +23,7 @@ export default async function SharedPage() {
       ) : shared === null ? (
         <p className="text-sm text-muted-foreground">{NOT_SET_UP}</p>
       ) : (
-        <SharedLibrary me={user.id} groups={shared.groups} codes={shared.codes} books={shared.books} pointsFailed={shared.pointsFailed} />
+        <SharedLibrary me={user.id} groups={shared.groups} codes={shared.codes} books={shared.books} pointsFailed={shared.pointsFailed} cut={shared.cut} />
       )}
     </PageContainer>
   );

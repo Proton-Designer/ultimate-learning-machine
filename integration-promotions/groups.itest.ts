@@ -4,7 +4,7 @@
  */
 import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -24,6 +24,15 @@ type Db = SupabaseClient<Database>;
 
 function psql(sql: string): string {
   return execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-X", "-At", "-v", "ON_ERROR_STOP=1"], { input: sql, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
+}
+/** Runs `sql` in a transaction that stays open a while after it; resolves once the change is made (not yet committed), and `done` when it is. */
+async function slowly(sql: string): Promise<{ done: Promise<void> }> {
+  const p = spawn("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-X", "-At", "-v", "ON_ERROR_STOP=1"], { stdio: ["pipe", "pipe", "inherit"] });
+  const done = new Promise<void>((ok, no) => p.on("close", (code) => (code === 0 ? ok() : no(new Error(`psql ${code}`)))));
+  const made = new Promise<void>((ok) => p.stdout.on("data", (d: Buffer) => d.toString().includes("MADE") && ok()));
+  p.stdin.end(`begin; ${sql}; \\echo MADE\nselect pg_sleep(1.5); commit;\n`);
+  await Promise.race([made, done]);
+  return { done };
 }
 const client = (claims: Record<string, unknown>) =>
   new PostgrestClient<Database>(`http://127.0.0.1:${PORT}`, { headers: { Authorization: `Bearer ${signJwt(SECRET, claims as Record<string, string>)}` } }) as unknown as Db;
@@ -69,8 +78,8 @@ afterAll(() => {
 
 describe("groups", () => {
   it("off by default: nobody has a group and nothing is shared", async () => {
-    expect(await listGroups(a, A)).toEqual({ available: true, groups: [] });
-    expect(await loadShared(a, A, async () => ({ total: 9, week: 9 }))).toEqual({ groups: [], codes: {}, books: [], pointsFailed: false });
+    expect(await listGroups(a, A)).toEqual({ available: true, groups: [], cut: false });
+    expect(await loadShared(a, A, async () => ({ total: 9, week: 9 }))).toEqual({ groups: [], codes: {}, books: [], pointsFailed: false, cut: false });
   });
 
   it("members see the same group, its copies and only the points that are shown", async () => {
@@ -92,7 +101,7 @@ describe("groups", () => {
     const g = await group(a);
     await a.rpc("share_group_book", { p_group: g.id, p_book: book(A) });
     const mine = book(OUT);
-    expect(await listGroups(out, OUT)).toEqual({ available: true, groups: [] });
+    expect(await listGroups(out, OUT)).toEqual({ available: true, groups: [], cut: false });
     for (const t of ["study_groups", "group_members", "group_books"] as const) {
       const id = t === "study_groups" ? "id" : "group_id";
       expect((await out.from(t).select(id)).data).toEqual([]);
@@ -192,13 +201,32 @@ describe("groups", () => {
     expect(count("public.group_books")).toBe(0);
   });
 
+  it("a book shared while it is being put in the bin is not shared", async () => {
+    const g = await group(a);
+    const bk = book(A);
+    const bin = await slowly(`update public.books set deleted_at = now() where id = '${bk}'`);
+    const late = await a.rpc("share_group_book", { p_group: g.id, p_book: bk });
+    await bin.done;
+    expect(late.error?.code).toBe("42501");
+    expect(count("public.group_books")).toBe(0);
+  });
+
+  it("a code that is being changed lets nobody in any more", async () => {
+    const g = await group(a);
+    const change = await slowly(`update public.study_groups set code = '${"Z".repeat(20)}' where id = '${g.id}'`);
+    const late = await b.rpc("join_group", { p_code: g.code, p_shown_name: "Bea" });
+    await change.done;
+    expect(late).toMatchObject({ error: null, data: null });
+    expect(count("public.group_members")).toBe(1);
+  });
+
   it("leaving takes a person's copies and points along and ends their reading; others keep theirs", async () => {
     const g = await group(a);
     await join(b, g.code, "Bea");
     await join(c, g.code, "Cy");
     for (const [db, id] of [[a, A], [b, B], [c, C]] as const) await db.rpc("share_group_book", { p_group: g.id, p_book: book(id, `By ${id[0]}`) });
     await b.rpc("leave_group", { p_group: g.id });
-    expect(await listGroups(b, B)).toEqual({ available: true, groups: [] });
+    expect(await listGroups(b, B)).toEqual({ available: true, groups: [], cut: false });
     expect(psql("select string_agg(title, ',' order by title) from public.group_books")).toBe("By a,By c");
     expect(count("public.group_members")).toBe(2);
   });

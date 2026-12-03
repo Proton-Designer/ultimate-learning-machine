@@ -5,7 +5,7 @@ vi.mock("@/app/(app)/library/shared/actions", () => acts);
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { getSession: async () => ({ data: { session: {} } }) } }) }));
 import { SharedLibrary } from "../shared-library";
 import { leaderboard, type Group } from "@/lib/groups/rules";
-import { ABOUT, FAILURE_WORDS, LEAVE, LEAVE_OWNER, NO_SUCH_CODE, NOT_SAVED, POINTS_FAILED } from "@/lib/groups/words";
+import { ABOUT, CUT, FAILURE_WORDS, LEAVE, LEAVE_OWNER, NO_SUCH_CODE, NOT_SAVED, POINTS_FAILED } from "@/lib/groups/words";
 
 const member = (userId: string, name: string, points: number | null = null, week: number | null = null) => ({ userId, name, showPoints: points !== null, points, week });
 const group = (over: Partial<Group> = {}): Group => ({
@@ -95,6 +95,15 @@ describe("SharedLibrary", () => {
     expect(screen.queryByRole("button", { name: "Remove Bea" })).toBeNull();
     press("Leave this group");
     expect(screen.getByText(LEAVE)).toBeInTheDocument();
+  });
+  it("says when there may be more shared books than are shown", () => {
+    show([group()], { cut: true });
+    expect(screen.getByText(CUT)).toBeInTheDocument();
+  });
+  it("buttons that hold a title or a name wrap", () => {
+    show([group()]);
+    press("Remove Bea");
+    for (const name of ["Stop sharing Deep Work", /Yes, remove Bea/, "Remove Cy"]) expect(screen.getByRole("button", { name }).className).toContain("whitespace-normal");
   });
   it("a refusal and a missing answer are said, in plain words", async () => {
     acts.changeGroupCode.mockResolvedValue({ ok: false, why: "not_allowed" });
