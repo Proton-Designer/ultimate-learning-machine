@@ -168,6 +168,20 @@ describe("what the concept map says about a lesson's number", () => {
   });
 });
 
+describe("a quote from a transcript, on the real tables", () => {
+  it("the map says when it is said; the other person's map gets nothing of it", async () => {
+    const book = id("a", 1);
+    psqlAs(A, `insert into public.book_sections (id, book_id, title) values ('${id("a", 300)}', '${book}', 'Talk')`);
+    psqlAs(A, `insert into public.source_chunks (id, book_id, section_id, text) values ('${id("a", 301)}', '${book}', '${id("a", 300)}', '[0:05] Hello there. [2:05] Walk after lunch. [3:00] End.')`);
+    psqlAs(A, `insert into public.lessons (id, book_id, section_id, source_chunk_id, title, core_claim, provenance_quote) values ('${id("a", 302)}', '${book}', '${id("a", 300)}', '${id("a", 301)}', 'Walk after lunch', 'Walking helps.', 'Walk after lunch.')`);
+    psql(`update public.lessons set rank = 90 where id = '${id("a", 302)}'`);
+    const mine = (await concepts.fetchConceptMap(dbA, A)).concepts.flatMap((c) => c.sources).find((x) => x.lessonId === id("a", 302));
+    expect(mine).toMatchObject({ page: null, time: "2:05" });
+    expect(JSON.stringify(await concepts.fetchConceptMap(dbB, B))).not.toContain("Walk after lunch");
+    psql(`delete from public.lessons where id = '${id("a", 302)}'`);
+  });
+});
+
 describe("saved matches (database file 20261203000100), as two people", () => {
   let matches: typeof import("@/lib/self-mastery/concepts/matches");
   let cA: SupabaseClient<Database>; // a connector session of A

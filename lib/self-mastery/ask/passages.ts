@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { findPhraseHref } from "@/lib/reader/find-word";
 import { searchLibrary } from "@/lib/self-mastery/semantic-search";
+import { passageTime } from "@/lib/self-mastery/sources/timestamps";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import { canOpenInReader, type BookStatus } from "@/lib/self-mastery/types";
 import { PASSAGES_MAX, PASSAGE_CHARS, keywords, type Found, type Source } from "./rules";
@@ -51,8 +52,9 @@ export async function findPassages(client: TypedClient, userId: string, query: s
     const book = row ? (Array.isArray(row.books) ? row.books[0] : row.books) : undefined;
     if (!row || !book || !row.text.trim()) continue;
     const inReader = canOpenInReader({ readerStatus: book.reader_status, status: book.status as BookStatus, hasFile: book.file_path != null });
-    const place = row.page_start === null ? "no page number" : row.page_end !== null && row.page_end !== row.page_start ? `pages ${row.page_start} to ${row.page_end}` : `page ${row.page_start}`;
-    sources.push({ n: sources.length + 1, bookTitle: book.title, place, inReader, href: inReader ? findPhraseHref(`/read/${row.book_id}`, row.text.trim()) : `/library/${row.book_id}`, text: cutWhole(storable(row.text).trim(), PASSAGE_CHARS) });
+    const shown = cutWhole(storable(row.text).trim(), PASSAGE_CHARS);
+    const place = row.page_start === null ? (passageTime(row.text, shown) ?? "no page number") : row.page_end !== null && row.page_end !== row.page_start ? `pages ${row.page_start} to ${row.page_end}` : `page ${row.page_start}`;
+    sources.push({ n: sources.length + 1, bookTitle: book.title, place, inReader, href: inReader ? findPhraseHref(`/read/${row.book_id}`, row.text.trim()) : `/library/${row.book_id}`, text: shown });
   }
   if (sources.length === 0) return { status: "none" };
   const usedMeaning = ids.some((id) => meaning.includes(id));

@@ -211,6 +211,14 @@ function LessonCard({ lesson }: { lesson: FeedLesson }) {
           <p className="text-base leading-relaxed">{lesson.action}</p>
         </section>
       ) : null}
+      {lesson.shortened && lesson.bookId ? (
+        <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground" data-testid="feed-lesson-short">
+          Shortened for the feed.
+          <Link href={`/library/${lesson.bookId}#lesson-${lesson.id}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
+            Read the whole idea
+          </Link>
+        </p>
+      ) : null}
     </article>
   );
 }

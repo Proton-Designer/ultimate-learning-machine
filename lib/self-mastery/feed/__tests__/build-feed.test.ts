@@ -38,7 +38,7 @@ describe("interleaveFeed: every 4th card is a question while both kinds are left
 function fakeClient(result: { data: unknown; error: unknown }) {
   const calls: [string, unknown[]][] = [];
   const builder: Record<string, unknown> = {};
-  for (const name of ["select", "eq", "not", "is", "order", "limit"]) {
+  for (const name of ["select", "eq", "not", "is", "order", "limit", "range", "in"]) {
     builder[name] = (...args: unknown[]) => {
       calls.push([name, args]);
       return builder;

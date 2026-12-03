@@ -19,7 +19,7 @@ let next: { title: string; story: string } | null = null;
 vi.mock("@/lib/ai/gateway", () => ({
   gatewayChat: async (_c: unknown, user: string, _f: string, messages: { content: string }[]) => {
     sent.push(messages.map((m) => m.content).join("\n"));
-    return { ok: true, content: JSON.stringify(next ?? { title: `story for ${user.slice(0, 1)}`, story: `${"Once upon a time. ".repeat(15)}` }) };
+    return { ok: true, content: JSON.stringify(next ?? { title: `story for ${user.slice(0, 1)}`, story: `${"Once upon a time. ".repeat(40)}` }) };
   },
 }));
 
@@ -159,11 +159,11 @@ describe("stories, as two people", () => {
 
   it("an answer cut in the middle of an emoji, or carrying half of one, is really saved: the paid answer is not lost", async () => {
     await expect(store.saveStory(dbA, A, id("a", 10), { title: "t", story: "half \ud83d" })).rejects.toBeTruthy(); // why: the database refuses half a character
-    const start = "word ".repeat(60);
+    const start = "word ".repeat(200);
     const endless = `${start}${"x".repeat(3999 - start.length)}😀 tail`; // the 4000 limit falls inside the emoji
     for (const made of [
       { title: `${"t".repeat(119)}😀`, story: endless },
-      { title: "half \ud83d", story: `half \ude00 and a NUL\u0000 ${"word ".repeat(50)}` },
+      { title: "half \ud83d", story: `half \ude00 and a NUL\u0000 ${"word ".repeat(150)}` },
     ]) {
       next = made;
       const out = await stories.makeStory(dbA, A, id("a", 10));

@@ -1,0 +1,25 @@
+// A feed card is for reading in about a minute (card F27). A longer idea is shown cut at a sentence, and the card says so. Nothing is reworded. Pure.
+import { WORDS_PER_MINUTE, countWords } from "@/lib/self-mastery/reading-time";
+
+export const FEED_IDEA_WORDS = WORDS_PER_MINUTE;
+
+const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+
+/** The first whole sentences that fit in `allowance` words; always at least the first, however long. */
+export function firstSentences(text: string, allowance: number): string {
+  let out = "";
+  for (const { segment } of sentences.segment(text)) {
+    if (out && countWords([out + segment]) > allowance) break;
+    out += segment;
+  }
+  return out.trimEnd();
+}
+
+/** Why it works and what to do, cut so the whole card is about a minute's reading. Half the room is kept for what to do, when it needs that much. */
+export function shortIdea(idea: { title: string; why: string | null; action: string | null }): { why: string | null; action: string | null; shortened: boolean } {
+  if (countWords([idea.title, idea.why, idea.action]) <= FEED_IDEA_WORDS) return { why: idea.why, action: idea.action, shortened: false };
+  const room = FEED_IDEA_WORDS - countWords([idea.title]);
+  const why = idea.why === null ? null : firstSentences(idea.why, room - Math.min(countWords([idea.action]), Math.floor(room / 2)));
+  const action = idea.action === null ? null : firstSentences(idea.action, room - countWords([why]));
+  return { why, action, shortened: why !== (idea.why?.trimEnd() ?? null) || action !== (idea.action?.trimEnd() ?? null) };
+}
