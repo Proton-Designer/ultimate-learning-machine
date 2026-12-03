@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import path from "node:path";
+import { serialDatabaseTests } from "./vitest.serial-db";
 
 // Integration tests: need Docker, so they are NOT part of `npm run test`. Run them with scripts/test-ingestion-timer.sh.
 export default defineConfig({
@@ -11,7 +12,7 @@ export default defineConfig({
     exclude: ["integration/delete-account.itest.ts", "node_modules/**"],
     testTimeout: 180_000,
     hookTimeout: 120_000,
-    fileParallelism: false,
+    ...serialDatabaseTests(),
   },
   resolve: {
     alias: {
