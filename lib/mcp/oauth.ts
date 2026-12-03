@@ -436,7 +436,7 @@ export interface ConsumeCodeParams {
 }
 
 export type ConsumeCodeResult =
-  | { ok: true; userId: string; scopes: McpScope[]; resource: string | null }
+  | { ok: true; codeId: string; userId: string; scopes: McpScope[]; resource: string | null }
   | { ok: false; error: "invalid_grant" | "invalid_request"; message: string };
 
 /**
@@ -496,10 +496,25 @@ export async function consumeAuthorizationCode(
 
   return {
     ok: true,
+    codeId: row.id,
     userId: row.user_id,
     scopes: row.scopes.filter(isMcpScope),
     resource: row.resource,
   };
+}
+
+/** Is the exchanged code's row still there? Ending connections deletes it, so a gone (or unreadable) row means: hand nothing out. */
+export async function signInCodeStillThere(supabase: SupabaseClient, codeId: string): Promise<boolean> {
+  const { data, error } = await supabase.from("mcp_oauth_codes").select("id").eq("id", codeId).maybeSingle();
+  logDbError("signInCodeStillThere select on mcp_oauth_codes", error);
+  return !error && !!data;
+}
+
+/** Takes back a pair that was minted for an exchange that was ended meanwhile (it is never sent to the app). */
+export async function withdrawExchange(supabase: SupabaseClient, userId: string, accessTokenId: string): Promise<void> {
+  const revoked = await supabase.from("mcp_access_tokens").update({ revoked_at: new Date().toISOString() }).eq("id", accessTokenId).eq("user_id", userId);
+  const removed = await supabase.from("mcp_oauth_refresh_tokens").delete().eq("access_token_id", accessTokenId).eq("user_id", userId);
+  logDbError("withdrawExchange", revoked.error ?? removed.error);
 }
 
 /**

@@ -1,0 +1,138 @@
+/**
+ * The concept map (card F3) on a local throwaway database, as TWO different people (scripts/test-promotions.sh).
+ *
+ * REAL: the database (row rules, the vector column), PostgREST, the map's own fetch and grouping code called with each person's own database client, and the
+ * book pipeline's merging step writing the vectors. FAKE: only the embeddings provider (no AI call).
+ */
+import { PostgrestClient } from "@supabase/postgrest-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { execFileSync } from "node:child_process";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { signJwt } from "../integration/fake-services";
+import type { Database } from "@/lib/supabase/database.types";
+
+const SIZE = 384;
+const unit = (at: number) => Array.from({ length: SIZE }, (_, i) => (i === at ? 1 : 0));
+vi.mock("@/lib/ai/embeddings", () => ({
+  getUserEmbeddings: async (_s: unknown, _u: unknown, texts: string[]) => ({ status: "ok", provider: "openai", embeddings: texts.map((t) => unit(t.length % SIZE)) }),
+  embeddingModelTag: (provider: string) => `${provider}:text-embedding-3-small`,
+}));
+
+const CONTAINER = process.env.ULM_PR_DB_CONTAINER ?? "";
+const PORT = Number(process.env.ULM_PR_REST_PORT ?? 0);
+const SECRET = process.env.ULM_PR_JWT_SECRET ?? "";
+const A = "aaaaaaaa-3333-0000-0000-00000000000a";
+const B = "bbbbbbbb-3333-0000-0000-00000000000b";
+const id = (who: "a" | "b", k: number) => `${k.toString(16).padStart(8, "0")}-3333-4000-8000-0000000000${who}1`;
+
+function psql(sql: string): string {
+  return execFileSync("docker", ["exec", CONTAINER, "psql", "-U", "postgres", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql], { encoding: "utf8" }).trim();
+}
+function psqlAs(user: string, sql: string): string {
+  return psql(`begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${user}","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '${user}', true); ${sql}; commit;`);
+}
+const client = (claims: Record<string, string>) =>
+  new PostgrestClient<Database>(`http://127.0.0.1:${PORT}`, { headers: { Authorization: `Bearer ${signJwt(SECRET, claims)}` } }) as unknown as SupabaseClient<Database>;
+const asPerson = (user: string) => client({ sub: user, role: "authenticated" });
+
+let dbA: SupabaseClient<Database>;
+let dbB: SupabaseClient<Database>;
+let concepts: typeof import("@/lib/self-mastery/concepts/fetch-concepts");
+
+const SPACE = ["Space your practice", "Spreading study sessions over days beats cramming them into one."];
+const SPACED = ["Spaced practice beats cramming", "Study spread across several days is remembered better than one cramming session."];
+// few shared words: only vectors can join these
+const NAME = ["Name feelings", "Say the emotion you notice and the person calms."];
+const LABEL = ["Label it", "Putting words on a feeling you notice lowers its force."];
+
+/** One person's library: two ready books, a hidden one, one still processing. */
+function seed(user: string, who: "a" | "b") {
+  const books = { one: id(who, 1), two: id(who, 2), hidden: id(who, 3), processing: id(who, 4) };
+  psqlAs(user, `insert into public.books (id, title, status) values ('${books.one}', 'One ${who}', 'ready'), ('${books.two}', 'Two ${who}', 'ready'), ('${books.hidden}', 'Hidden ${who}', 'ready'), ('${books.processing}', 'Processing ${who}', 'processing')`);
+  const lessons: [k: number, book: string, title: string, claim: string][] = [
+    [10, books.one, `${SPACE[0]}`, `${SPACE[1]} ${who}mark`],
+    [11, books.two, `${SPACED[0]}`, `${SPACED[1]} ${who}mark`],
+    [12, books.one, `${NAME[0]}`, `${NAME[1]}`],
+    [13, books.two, `${LABEL[0]}`, `${LABEL[1]}`],
+    [14, books.one, `Cardless ${who}`, "zq1 zq2 zq3"],
+    [15, books.one, `Unselected ${who}`, "zr1 zr2 zr3"],
+    [16, books.hidden, `Hidden idea ${who}`, `${SPACE[1]}`],
+    [17, books.processing, `Processing idea ${who}`, `${SPACE[1]}`],
+  ];
+  for (const [k, book, title, claim] of lessons) {
+    const sec = id(who, 100 + k);
+    const chunk = id(who, 200 + k);
+    // as the person (a trigger takes the owner from the caller)
+    psqlAs(user, `insert into public.book_sections (id, book_id, title) values ('${sec}', '${book}', 'S');
+      insert into public.source_chunks (id, book_id, section_id, text) values ('${chunk}', '${book}', '${sec}', 't');
+      insert into public.lessons (id, book_id, section_id, source_chunk_id, title, core_claim, provenance_quote) values ('${id(who, k)}', '${book}', '${sec}', '${chunk}', '${title}', '${claim}', 'quote ${who} ${k}')`);
+  }
+  psql(`update public.lessons set rank = 0 where id in (${[10, 11, 16, 17].map((k) => `'${id(who, k)}'`).join(",")})`);
+  psql(`update public.lessons set rank = 1 where id in ('${id(who, 12)}', '${id(who, 13)}')`);
+  psql(`update public.lessons set rank = 2, status = 'archived' where id = '${id(who, 14)}'`);
+  psql(`update public.books set deleted_at = now() where id = '${books.hidden}'`);
+  return books;
+}
+const setVector = (lessonId: string, model: string) =>
+  psql(`update public.lessons set embedding = ('[' || array_to_string(array(select case when g = 1 then 1 else 0 end from generate_series(1, ${SIZE}) g), ',') || ']')::vector, embedding_model = '${model}' where id = '${lessonId}'`);
+
+beforeAll(async () => {
+  expect(CONTAINER, "run this through scripts/test-promotions.sh").not.toBe("");
+  concepts = await import("@/lib/self-mastery/concepts/fetch-concepts");
+  psql(`insert into auth.users (id, aud, role, email) values ('${A}', 'authenticated', 'authenticated', 'ka@test.invalid'), ('${B}', 'authenticated', 'authenticated', 'kb@test.invalid')`);
+  seed(A, "a");
+  seed(B, "b");
+  dbA = asPerson(A);
+  dbB = asPerson(B);
+});
+afterAll(() => {
+  if (CONTAINER) psql(`select public.purge_user_data('${A}'::uuid); select public.purge_user_data('${B}'::uuid)`);
+});
+
+const shape = (map: Awaited<ReturnType<typeof concepts.fetchConceptMap>>) => map.concepts.map((c) => c.sources.map((s) => s.title).sort().join(" + ")).sort();
+
+describe("the concept map of one person, as two people", () => {
+  it("A: only A's active, selected lessons of ready, visible books; the shared idea once, the differently worded one twice (no vectors yet)", async () => {
+    const map = await concepts.fetchConceptMap(dbA, A);
+    expect(shape(map)).toEqual([LABEL[0], NAME[0], `${SPACE[0]} + ${SPACED[0]}`].sort());
+    expect(map).toMatchObject({ bookCount: 2, lessonCount: 4, withVector: 0, truncated: false });
+    expect(JSON.stringify(map)).not.toMatch(/bmark|quote b|Cardless|Unselected|Hidden|Processing/);
+  });
+  it("B sees only B's", async () => {
+    const map = await concepts.fetchConceptMap(dbB, B);
+    expect(map.lessonCount).toBe(4);
+    expect(JSON.stringify(map)).not.toMatch(/amark|quote a/);
+  });
+  it("asking for B's id with A's own client gives nothing of B's (the row rules decide, not the id)", async () => {
+    const map = await concepts.fetchConceptMap(dbA, B);
+    expect(map).toMatchObject({ lessonCount: 0, concepts: [] });
+  });
+  it("stored vectors of one model join the differently worded idea; of two models they do not", async () => {
+    setVector(id("a", 12), "openai:text-embedding-3-small");
+    setVector(id("a", 13), "google:gemini-embedding-001");
+    expect((await concepts.fetchConceptMap(dbA, A)).concepts).toHaveLength(3);
+    setVector(id("a", 13), "openai:text-embedding-3-small");
+    const map = await concepts.fetchConceptMap(dbA, A);
+    expect(shape(map)).toEqual([`${LABEL[0]} + ${NAME[0]}`, `${SPACE[0]} + ${SPACED[0]}`].sort());
+    expect(map.withVector).toBe(2);
+    expect(map.concepts.find((c) => c.sources.some((s) => s.title === NAME[0]))!.joinedBy).toBe("meaning");
+    // B has the same wording and no vectors: unchanged by A's
+    expect((await concepts.fetchConceptMap(dbB, B)).concepts).toHaveLength(3);
+  });
+  it("a hidden book leaves the map at once", async () => {
+    psql(`update public.books set deleted_at = now() where id = '${id("b", 2)}'`);
+    const map = await concepts.fetchConceptMap(dbB, B);
+    expect(map).toMatchObject({ bookCount: 1, lessonCount: 2 });
+    psql(`update public.books set deleted_at = null where id = '${id("b", 2)}'`);
+  });
+  it("the merging step of book processing stores each ranked lesson's claim vector on the real column, and the map reads it back", async () => {
+    psql(`update public.lessons set status = 'archived', rank = null, embedding = null, embedding_model = null where book_id = '${id("b", 4)}'`);
+    const { STAGE_HANDLERS } = await import("@/lib/self-mastery/ingestion/worker-stages");
+    await STAGE_HANDLERS.merging!({ job: { id: id("b", 900), book_id: id("b", 4), user_id: B, cursor_chunk_index: 0 } as never, supabase: client({ role: "service_role" }) as never });
+    expect(psql(`select embedding_model || ' ' || vector_dims(embedding) || ' ' || rank from public.lessons where book_id = '${id("b", 4)}'`)).toBe("openai:text-embedding-3-small 384 0");
+    psql(`update public.books set status = 'ready' where id = '${id("b", 4)}'; update public.lessons set status = 'active' where book_id = '${id("b", 4)}'`);
+    const map = await concepts.fetchConceptMap(dbB, B);
+    expect(map.withVector).toBe(1);
+    expect(JSON.stringify(map)).toMatch(/Processing idea b/);
+  });
+});

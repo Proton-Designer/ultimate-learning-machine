@@ -122,7 +122,7 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
           <ScenarioWriter bookId={bookId} missing={withoutScenario} />
           <div className="flex flex-col gap-4">
             {book.lessons.map((lesson) => (
-              <div key={lesson.id}>
+              <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">
                 <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions[lesson.id] ?? null} />
               </div>
             ))}

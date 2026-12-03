@@ -12,6 +12,8 @@ const mintRefreshToken = vi.fn();
 const findAccessTokenForRefreshToken = vi.fn();
 const getOAuthClient = vi.fn();
 const runRefreshGrant = vi.fn();
+const signInCodeStillThere = vi.fn();
+const withdrawExchange = vi.fn();
 vi.mock("@/lib/mcp/oauth", async (importActual) => {
   // formatOAuthTokenLabel is kept REAL (importActual), not mocked — it's a
   // pure function, and mocking it would make these tests assert against a
@@ -24,6 +26,8 @@ vi.mock("@/lib/mcp/oauth", async (importActual) => {
     findAccessTokenForRefreshToken: (...args: unknown[]) => findAccessTokenForRefreshToken(...args),
     getOAuthClient: (...args: unknown[]) => getOAuthClient(...args),
     runRefreshGrant: (...args: unknown[]) => runRefreshGrant(...args),
+    signInCodeStillThere: (...args: unknown[]) => signInCodeStillThere(...args),
+    withdrawExchange: (...args: unknown[]) => withdrawExchange(...args),
   };
 });
 
@@ -54,6 +58,9 @@ beforeEach(() => {
   getOAuthClient.mockResolvedValue(null); // default: unnamed client, unless a test overrides it
   createAccessToken.mockReset();
   runRefreshGrant.mockReset();
+  signInCodeStillThere.mockReset();
+  signInCodeStillThere.mockResolvedValue(true);
+  withdrawExchange.mockReset();
 });
 
 connectorOnForTests();
@@ -122,6 +129,34 @@ describe("POST /api/mcp/oauth/token", () => {
       const msFromNow = Date.parse(expiresAt) - Date.now();
       expect(msFromNow).toBeGreaterThan(30 * 86_400_000 - 60_000);
       expect(msFromNow).toBeLessThanOrEqual(30 * 86_400_000);
+    });
+
+    it("if the code row is gone after minting (the person ended their connections meanwhile), nothing is handed out and the minted pair is taken back", async () => {
+      consumeAuthorizationCode.mockResolvedValueOnce({ ok: true, codeId: "code-1", userId: "user-1", scopes: ["read"], resource: null });
+      createAccessToken.mockResolvedValueOnce({ ok: true, token: "ulm_pat_new", status: { id: "tok-1", scopes: ["read"] } });
+      mintRefreshToken.mockResolvedValueOnce({ ok: true, refreshToken: "ulm_oauthrefresh_new" });
+      signInCodeStillThere.mockResolvedValueOnce(false);
+
+      const response = await POST(formRequest({ grant_type: "authorization_code", code: "c", redirect_uri: "https://a.example.com/cb", client_id: "cid", code_verifier: "v" }));
+
+      expect(response.status).toBe(400);
+      const text = await response.text();
+      expect(JSON.parse(text).error).toBe("invalid_grant");
+      expect(text).not.toContain("ulm_pat_new");
+      expect(text).not.toContain("ulm_oauthrefresh_new");
+      expect(signInCodeStillThere).toHaveBeenCalledWith("service-client-marker", "code-1");
+      expect(withdrawExchange).toHaveBeenCalledWith("service-client-marker", "user-1", "tok-1");
+      // the look is AFTER both are minted: looking earlier would leave the same window open
+      expect(signInCodeStillThere.mock.invocationCallOrder[0]!).toBeGreaterThan(mintRefreshToken.mock.invocationCallOrder[0]!);
+    });
+
+    it("an undisturbed exchange takes nothing back", async () => {
+      consumeAuthorizationCode.mockResolvedValueOnce({ ok: true, codeId: "code-1", userId: "user-1", scopes: ["read"], resource: null });
+      createAccessToken.mockResolvedValueOnce({ ok: true, token: "ulm_pat_new", status: { id: "tok-1", scopes: ["read"] } });
+      mintRefreshToken.mockResolvedValueOnce({ ok: true, refreshToken: "ulm_oauthrefresh_new" });
+      const response = await POST(formRequest({ grant_type: "authorization_code", code: "c", redirect_uri: "https://a.example.com/cb", client_id: "cid", code_verifier: "v" }));
+      expect(response.status).toBe(200);
+      expect(withdrawExchange).not.toHaveBeenCalled();
     });
 
     it("labels the minted token with the client's registered name, never the raw client_id — the actual /settings overflow + unreadable-label bug", async () => {

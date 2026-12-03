@@ -42,6 +42,7 @@ import { GatewayLlmProvider, BATCH_SIZE_EXTRACT, BATCH_SIZE_CARDS } from "./llm/
 import { HeuristicProvider, type Embedder } from "./llm/heuristic-provider";
 import type { CandidateLesson, GeneratedCard, EvidenceStrength } from "./llm/types";
 import { getUserEmbeddings, embeddingModelTag } from "@/lib/ai/embeddings";
+import { storableVector } from "@/lib/self-mastery/concepts/idea-vector";
 import { loadPdf, extractPages, extractOutline, EncryptedPdfError, UnreadablePdfError, TooManyPagesError } from "./pdf";
 import { detectScannedPdf, MAX_PAGE_COUNT } from "./guards";
 import { SCANNED_PDF_MESSAGE, ENCRYPTED_PDF_MESSAGE, UNREADABLE_PDF_MESSAGE, tooManyPagesMessage, EMPTY_DOCUMENT_MESSAGE, NOT_TEXT_MESSAGE, UNREADABLE_DOCUMENT_MESSAGE } from "./failure-messages";
@@ -771,9 +772,16 @@ async function mergingStage(ctx: StageContext): Promise<StageWorkResult> {
   // merely because embeddings hit a transient problem, the same
   // "degradation behaving as designed" posture this stage already commits
   // to for the earlier no-embedder case.
+  // the vectors made here are kept (card F3: the concept map compares the ideas of different books with them): no further call, no further cost
+  const ideaVectors = new Map<string, { embedding: string; embedding_model: string }>();
   const embed: Embedder = async (texts) => {
     const result = await getUserEmbeddings(ctx.supabase, ctx.job.user_id, texts);
-    return result.status === "ok" ? result.embeddings : texts.map(() => []);
+    if (result.status !== "ok") return texts.map(() => []);
+    texts.forEach((text, i) => {
+      const embedding = storableVector(result.embeddings[i]);
+      if (text.trim() && embedding) ideaVectors.set(text, { embedding, embedding_model: embeddingModelTag(result.provider) });
+    });
+    return result.embeddings;
   };
   const heuristic = new HeuristicProvider(embed);
   const survivors = await heuristic.mergeLessons({
@@ -788,7 +796,7 @@ async function mergingStage(ctx: StageContext): Promise<StageWorkResult> {
   });
 
   for (let i = 0; i < survivorIds.length; i++) {
-    const { error: rankError } = await ctx.supabase.from("lessons").update({ rank: i }).eq("id", survivorIds[i]!);
+    const { error: rankError } = await ctx.supabase.from("lessons").update({ rank: i, ...ideaVectors.get(survivors[i]!.coreClaim) }).eq("id", survivorIds[i]!);
     if (rankError) throw rankError;
   }
 

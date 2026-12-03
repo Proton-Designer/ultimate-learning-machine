@@ -166,6 +166,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/settings/review-settings-actions.ts": () => import("@/app/(app)/settings/review-settings-actions"),
       "app/(app)/settings/account-actions.ts": () => import("@/app/(app)/settings/account-actions"),
       "app/(app)/settings/notification-actions.ts": () => import("@/app/(app)/settings/notification-actions"),
+      "app/(app)/settings/connection-actions.ts": () => import("@/app/(app)/settings/connection-actions"),
       "app/(app)/feed/actions.ts": () => import("@/app/(app)/feed/actions"),
     };
 
