@@ -4,6 +4,8 @@ import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { runSave, SLOW_SAVE_TIMEOUT_MS, type SaveProblem } from "@/lib/client/run-save";
 import { SignInLink } from "@/components/ui/save-problem";
+import { SpeakAnswer } from "@/components/shared/speak-answer";
+import { EXPLANATION_MAX_CHARS } from "@/lib/self-mastery/action-input";
 import { getTeachableLessons, submitTeachBack, getLessonFeedbackState, markLessonFeedbackSeen, type TeachableLesson, type SubmitTeachBackResult } from "@/app/(app)/personal/teach-back-actions";
 import type { FeedbackState } from "@/lib/self-mastery/feedback-notes";
 import { GRADE_WORDS } from "@/lib/self-mastery/teach-back-grade";
@@ -43,6 +45,8 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
   const pickedLesson = useRef<string | null>(null);
 
   if (books.length === 0) return null;
+  // the server takes at most this many; a longer text is not sent, so that nothing is cut off unsaid
+  const over = explanation.trim().length - EXPLANATION_MAX_CHARS;
 
   function pickBook(id: string) {
     pickedBook.current = id;
@@ -145,9 +149,15 @@ export function TeachBackPanel({ books }: { books: { id: string; title: string }
             rows={4}
             className="w-full rounded-md border border-input bg-transparent p-2 text-sm"
           />
+          {over > 0 ? (
+            <p className="text-xs text-destructive" data-testid="explanation-over">
+              {over} characters more than can be sent ({EXPLANATION_MAX_CHARS}). Shorten it; nothing is cut off by itself.
+            </p>
+          ) : null}
+          <SpeakAnswer key={lessonId} value={explanation} onChange={setExplanation} max={EXPLANATION_MAX_CHARS} stop={isPending} />
           <button
             type="button"
-            disabled={isPending || explanation.trim().length === 0}
+            disabled={isPending || explanation.trim().length === 0 || over > 0}
             onClick={handleSubmit}
             className="self-start rounded-md border border-border px-3 py-1.5 text-xs hover:border-border disabled:opacity-50 max-sm:min-h-11"
           >

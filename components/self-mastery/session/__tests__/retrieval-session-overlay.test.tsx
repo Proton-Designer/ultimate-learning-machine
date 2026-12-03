@@ -1,7 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RetrievalSessionOverlay } from "../retrieval-session-overlay";
+import { FakeRecognizer, heard } from "@/components/shared/__tests__/fake-recognizer";
 import type { BuiltSession, SessionCard } from "@/lib/self-mastery/session/types";
 
 const loadTodaysSessionMock = vi.fn();
@@ -122,37 +123,85 @@ describe("RetrievalSessionOverlay", () => {
     await waitFor(() => expect(screen.getByText("What is the generation effect?")).toBeInTheDocument());
     expect(revealCardAnswerMock).not.toHaveBeenCalled();
   });
-  it("P2-16: offers no Dictate control when the browser has no SpeechRecognition, and shows/wires one that appends to the typed answer when it does", async () => {
+  it("P2-16: offers no Speak control when the browser has no speech recognition, and shows/wires one that appends to the typed answer when it does", async () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Dictation prompt")]));
     const user = userEvent.setup();
     const { unmount } = render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
     await waitFor(() => expect(screen.getByText("Dictation prompt")).toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Dictate" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Speak" })).not.toBeInTheDocument();
     unmount();
 
-    class FakeSpeechRecognition {
-      lang = "";
-      interimResults = false;
-      onresult: ((event: { results: { [i: number]: { [j: number]: { transcript: string } } } }) => void) | null = null;
-      onend: (() => void) | null = null;
-      start() {
-        this.onresult?.({ results: { 0: { 0: { transcript: "hippocampus" } } } });
-        this.onend?.();
-      }
-    }
-    vi.stubGlobal("webkitSpeechRecognition", FakeSpeechRecognition);
+    FakeRecognizer.made = [];
+    vi.stubGlobal("webkitSpeechRecognition", FakeRecognizer);
     try {
       loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Dictation prompt")]));
       render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
       await waitFor(() => expect(screen.getByText("Dictation prompt")).toBeInTheDocument());
+      expect(FakeRecognizer.made).toHaveLength(0);
 
       await user.type(screen.getByPlaceholderText(/Type what you remember/), "the");
-      await user.click(screen.getByRole("button", { name: "Dictate" }));
+      await user.click(screen.getByRole("button", { name: "Speak" }));
+      act(() => heard().hear("hippocampus"));
 
       expect(screen.getByPlaceholderText(/Type what you remember/)).toHaveValue("the hippocampus");
+      expect(revealCardAnswerMock).not.toHaveBeenCalled();
+      expect(getAnswerFeedbackMock).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("asking for the answer cuts the microphone at once; nothing heard later gets into the given answer, and no Speak stays beside it", async () => {
+    FakeRecognizer.made = [];
+    vi.stubGlobal("webkitSpeechRecognition", FakeRecognizer);
+    try {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Speak then reveal")]));
+      let answer: (v: string) => void = () => {};
+      revealCardAnswerMock.mockReturnValue(new Promise<string>((r) => (answer = r)));
+      const user = userEvent.setup();
+      const view = render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+      await screen.findByText("Speak then reveal");
+      await user.click(screen.getByRole("button", { name: "Speak" }));
+      act(() => heard().hear("my answer"));
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+      expect(heard().log).toEqual(["start", "abort"]);
+      expect(screen.getByRole("button", { name: "Speak" })).toBeDisabled();
+      act(() => heard().hear("too late"));
+      await act(async () => answer("The real answer"));
+      await screen.findByText("The real answer");
+      expect(screen.getByPlaceholderText(/Type what you remember/)).toHaveValue("my answer");
+      expect(screen.queryByRole("button", { name: "Speak" })).not.toBeInTheDocument();
+      view.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("closing the review cuts the microphone", async () => {
+    FakeRecognizer.made = [];
+    vi.stubGlobal("webkitSpeechRecognition", FakeRecognizer);
+    try {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Speak then close")]));
+      const user = userEvent.setup();
+      const view = render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+      await screen.findByText("Speak then close");
+      await user.click(screen.getByRole("button", { name: "Speak" }));
+      view.rerender(<RetrievalSessionOverlay open={false} onClose={vi.fn()} />);
+      expect(heard().log).toEqual(["start", "abort"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("the answer box says when it is full", async () => {
+    loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Full box")]));
+    render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+    await screen.findByText("Full box");
+    const box = screen.getByPlaceholderText(/Type what you remember/);
+    fireEvent.change(box, { target: { value: "a".repeat(19_999) } });
+    expect(screen.queryByText("The box is full (20000 characters).")).toBeNull();
+    fireEvent.change(box, { target: { value: "a".repeat(20_000) } });
+    expect(screen.getByText("The box is full (20000 characters).")).toBeInTheDocument();
   });
   it("only fetches the answer after Reveal is tapped -- the non-negotiable invariant, at the component boundary", async () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Prompt one")]));

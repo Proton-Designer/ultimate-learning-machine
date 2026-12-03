@@ -123,7 +123,7 @@ plant frame_sameorigin "$HD" 'value: "DENY"' 'value: "SAMEORIGIN"'
 plant no_nosniff "$HD" '{ key: "X-Content-Type-Options", value: "nosniff" },' ''
 plant no_referrer_policy "$HD" '{ key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },' ''
 plant weak_referrer_policy "$HD" 'value: "strict-origin-when-cross-origin"' 'value: "unsafe-url"'
-plant no_permissions_policy "$HD" '{ key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },' ''
+plant no_permissions_policy "$HD" '{ key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },' ''
 plant no_csp "$HD" '{ key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },' ''
 plant csp_no_frame_ancestors "$HD" "frame-ancestors 'none'; base-uri" "base-uri"
 plant csp_script_src_added "$HD" "object-src 'none'\";" "object-src 'none'; script-src 'self'\";"

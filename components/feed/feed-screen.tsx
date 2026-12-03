@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { runSave } from "@/lib/client/run-save";
 import { SignInLink } from "@/components/ui/save-problem";
+import { SpeakAnswer } from "@/components/shared/speak-answer";
+import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
 import { revealCardAnswer, gradeCard } from "@/app/(app)/personal/self-mastery-session-actions";
 import { startFeedSession } from "@/app/(app)/feed/actions";
 import type { FeedItem, FeedLesson, FeedQuiz } from "@/lib/self-mastery/feed/build-feed";
@@ -137,13 +139,14 @@ export function FeedScreen({ items: loaded }: { items: FeedItem[] }) {
               key={item.kind === "lesson" ? `l-${item.id}` : `q-${item.cardId}`}
               aria-label={`${item.kind === "quiz" ? "Question" : "Idea"} ${i + 1} of ${items.length}`}
               // "relative": the screen-reader-only message inside a card is positioned absolutely; without it the page itself grows as tall as the whole feed
-              className="relative flex h-[calc(100dvh-9rem)] snap-start items-center justify-center overflow-hidden px-4 sm:h-[calc(100dvh-6rem)]"
+              // "pb-[4.5rem]": the room of the floating previous/next buttons. A card that fills the screen ends above them, so its last button can be pressed
+              className="relative flex h-[calc(100dvh-9rem)] snap-start items-center justify-center overflow-hidden px-4 pb-[4.5rem] sm:h-[calc(100dvh-6rem)]"
               data-testid="feed-item"
             >
               {item.kind === "lesson" ? (
                 <LessonCard lesson={item} />
               ) : (
-                <QuizCard quiz={item} online={online} getSessionId={getSessionId} onNext={() => goTo(i + 1)} isLast={i === items.length - 1} />
+                <QuizCard quiz={item} active={i === index} online={online} getSessionId={getSessionId} onNext={() => goTo(i + 1)} isLast={i === items.length - 1} />
               )}
             </li>
           ))}
@@ -189,9 +192,11 @@ function LessonCard({ lesson }: { lesson: FeedLesson }) {
 
 type QuizPhase = "asking" | "revealing" | "revealed" | "saving" | "saved" | "unsure";
 
-function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQuiz; online: boolean; getSessionId: () => Promise<string>; onNext: () => void; isLast: boolean }) {
+function QuizCard({ quiz, active, online, getSessionId, onNext, isLast }: { quiz: FeedQuiz; active: boolean; online: boolean; getSessionId: () => Promise<string>; onNext: () => void; isLast: boolean }) {
   const [phase, setPhase] = useState<QuizPhase>("asking");
   const [answer, setAnswer] = useState("");
+  /** What the person typed or spoke before seeing the answer (optional); saved with their rating. */
+  const [mine, setMine] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [scheduledDays, setScheduledDays] = useState<number | null>(null);
   const [signedOut, setSignedOut] = useState(false);
@@ -238,7 +243,7 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
         // the screen already gave up on this try (the session came late): the grade must not be sent behind the person's back
         if (abandoned) throw new Error("this try was given up before the grade was sent");
         sent = true;
-        return gradeCard({ cardId: quiz.cardId, sessionId, rating, elapsedMs: elapsedSince(shownAt.current), answeredText: "", confidence: null });
+        return gradeCard({ cardId: quiz.cardId, sessionId, rating, elapsedMs: elapsedSince(shownAt.current), answeredText: mine, confidence: null });
       },
       {
         // an answer that arrives after all: the card is done
@@ -287,6 +292,19 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
       {phase === "asking" || phase === "revealing" ? (
         <div className="flex flex-col gap-2">
           <p className="text-sm text-muted-foreground">Think of your answer first, then check it.</p>
+          <textarea
+            value={mine}
+            onChange={(e) => setMine(e.target.value)}
+            disabled={phase !== "asking"}
+            aria-label="Your answer (optional)"
+            placeholder="Your answer, if you like. It is saved with your rating."
+            rows={3}
+            maxLength={ANSWER_BOX_MAX}
+            className="w-full shrink-0 rounded-md border border-input bg-transparent px-3 py-2 text-base"
+          />
+          {mine.length >= ANSWER_BOX_MAX ? <p className="text-xs text-muted-foreground">{boxFullWords(ANSWER_BOX_MAX)}</p> : null}
+          {/* heard only on the card in view and only before its answer is asked for */}
+          <SpeakAnswer value={mine} onChange={setMine} max={ANSWER_BOX_MAX} stop={!active || phase !== "asking"} />
           <Button type="button" onClick={reveal} disabled={!online || phase === "revealing"}>
             {phase === "revealing" ? "Loading…" : "Show answer"}
           </Button>
@@ -296,6 +314,12 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
 
       {phase === "revealed" || phase === "saving" ? (
         <div className="flex flex-col gap-3">
+          {mine.trim() ? (
+            <section>
+              <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">You wrote</h3>
+              <p className="whitespace-pre-wrap text-base leading-relaxed" data-testid="feed-mine">{mine}</p>
+            </section>
+          ) : null}
           <section>
             <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Answer</h3>
             <p className="text-base leading-relaxed" data-testid="feed-answer">{answer}</p>

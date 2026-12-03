@@ -15,6 +15,7 @@ vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { getSess
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 import { FeedScreen } from "../feed-screen";
+import { FakeRecognizer, heard } from "@/components/shared/__tests__/fake-recognizer";
 
 const items: FeedItem[] = [
   { kind: "lesson", id: "l1", title: "Space your practice", why: "Memory fades without a revisit.", action: "Review tomorrow, then in three days.", bookTitle: "Make It Stick" },
@@ -61,6 +62,11 @@ describe("what the feed shows", () => {
     expect(screen.getByRole("heading", { name: "Test yourself" })).toBeTruthy();
     expect(screen.queryByText("Why it works")).toBeNull();
     expect(screen.queryByText("What to do")).toBeNull();
+  });
+  it("every card ends above the floating previous/next buttons, so its last button can be pressed on a small phone", () => {
+    // the browser check proves it as drawn; this keeps the room from being taken away again
+    render(<FeedScreen items={items} />);
+    for (const li of screen.getAllByTestId("feed-item")) expect(li.className).toContain("pb-[4.5rem]");
   });
   it("nothing to show: a plain message and a way on, not a blank screen", () => {
     render(<FeedScreen items={[]} />);
@@ -391,5 +397,95 @@ describe("offline", () => {
     setOnline(true);
     expect(screen.queryByTestId("feed-offline")).toBeNull();
     expect((within(quizCard(0)).getByRole("button", { name: "Show answer" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("a question: an answer of one's own, typed or spoken", () => {
+  const mine = (n: number) => within(quizCard(n)).getByRole("textbox", { name: "Your answer (optional)" }) as HTMLTextAreaElement;
+  const speak = (n: number) => within(quizCard(n)).getByRole("button", { name: "Speak" }) as HTMLButtonElement;
+  beforeEach(() => {
+    FakeRecognizer.made = [];
+    vi.stubGlobal("webkitSpeechRecognition", FakeRecognizer);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("typed or spoken into one box before the answer shows; saved only with the rating; the answer is not fetched by any of it", async () => {
+    render(<FeedScreen items={[items[2]]} />);
+    expect(FakeRecognizer.made).toHaveLength(0);
+    fireEvent.change(mine(0), { target: { value: "It" } });
+    fireEvent.click(speak(0));
+    act(() => heard().hear("makes recall harder"));
+    expect(mine(0).value).toBe("It makes recall harder");
+    expect(revealCardAnswer).not.toHaveBeenCalled();
+    expect(gradeCard).not.toHaveBeenCalled();
+    expect(startFeedSession).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+    expect(heard().log).toEqual(["start", "abort"]);
+    await waitFor(() => screen.getByTestId("feed-answer"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Speak" })).toBeNull();
+    expect(screen.getByTestId("feed-mine").textContent).toBe("It makes recall harder");
+    fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => expect(gradeCard).toHaveBeenCalledTimes(1));
+    expect(gradeCard.mock.calls[0][0]).toMatchObject({ answeredText: "It makes recall harder", rating: 3 });
+  });
+
+  it("while the answer is being fetched nothing is heard and the box cannot change; a failed fetch gives both back", async () => {
+    let fail: (e: Error) => void = () => {};
+    revealCardAnswer.mockReturnValueOnce(new Promise((_r, j) => (fail = j)));
+    render(<FeedScreen items={[items[2]]} />);
+    fireEvent.change(mine(0), { target: { value: "kept" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+    expect(mine(0).disabled).toBe(true);
+    expect(speak(0).disabled).toBe(true);
+    await act(async () => fail(new Error("x")));
+    await waitFor(() => expect(mine(0).disabled).toBe(false));
+    expect(speak(0).disabled).toBe(false);
+    expect(mine(0).value).toBe("kept");
+  });
+
+  it("listens only on the card in view: moving on cuts the microphone, and nothing lands on either card after", () => {
+    render(<FeedScreen items={items} />);
+    const scroller = screen.getByTestId("feed-scroller");
+    const show = (i: number) => {
+      scroller.scrollTop = i * 600;
+      fireEvent.scroll(scroller);
+    };
+    show(2);
+    expect(speak(0).disabled).toBe(false);
+    expect(speak(1).disabled).toBe(true);
+    fireEvent.click(speak(0));
+    act(() => heard().hear("first"));
+    show(3);
+    expect(heard().log).toEqual(["start", "abort"]);
+    act(() => heard().hear("late"));
+    expect(mine(0).value).toBe("first");
+    expect(mine(1).value).toBe("");
+    expect(speak(0).disabled).toBe(true);
+    expect(speak(1).disabled).toBe(false);
+  });
+
+  it("without speech recognition: the box alone, no button", () => {
+    vi.unstubAllGlobals();
+    render(<FeedScreen items={[items[2]]} />);
+    expect(mine(0)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Speak" })).toBeNull();
+  });
+
+  it("the time spent thinking is still counted from when the card was shown, not from the first word", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<FeedScreen items={[items[2]]} />);
+      vi.setSystemTime(Date.now() + 60_000);
+      fireEvent.click(speak(0));
+      act(() => heard().hear("slow"));
+      fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+      await waitFor(() => screen.getByTestId("feed-answer"));
+      fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+      await waitFor(() => expect(gradeCard).toHaveBeenCalledTimes(1));
+      expect(gradeCard.mock.calls[0][0].elapsedMs).toBeGreaterThanOrEqual(60_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

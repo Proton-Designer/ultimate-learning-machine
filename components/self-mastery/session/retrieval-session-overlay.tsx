@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { Mic, Sparkles, Target, X } from "lucide-react";
+import { Sparkles, Target, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { useDictation } from "@/components/shared/use-dictation";
+import { SpeakAnswer } from "@/components/shared/speak-answer";
+import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
 import { formatClock } from "@/lib/business/format-elapsed";
 import { startTimer, pauseTimer, resumeTimer, elapsedMs, type TimerState } from "@/lib/self-mastery/session/timer";
 import { getScheduler, toFsrsCard, computeNextState, toRpcNextState } from "@/lib/self-mastery/fsrs-scheduler";
@@ -113,9 +114,6 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
   const [sequence, setSequence] = useState<SessionCard[]>([]);
   const [cardIndex, setCardIndex] = useState(0);
   const [answeredText, setAnsweredText] = useState("");
-  // In-browser dictation (components/shared/use-dictation.ts):
-  // append-with-a-space onto whatever's already typed.
-  const dictation = useDictation((transcript) => setAnsweredText((prev) => (prev ? `${prev} ${transcript}` : transcript)));
   const [confidence, setConfidence] = useState<Confidence | null>(null);
   const [revealedAnswer, setRevealedAnswer] = useState<string | null>(null);
   // The lesson's "why it works" / "try this" — read-only, same content
@@ -235,7 +233,6 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
   function resetCardInputs() {
     setElapsedLabel(formatClock(0));
     setAnsweredText("");
-    dictation.reset();
     setConfidence(null);
     setRevealedAnswer(null);
     setLessonContext(null);
@@ -587,30 +584,19 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
                 </p>
                 <p className="text-center text-xl font-medium">{currentCard.prompt}</p>
 
-                <div className="flex items-start gap-2">
+                <div className="flex min-w-0 flex-col gap-2">
                   <textarea
                     value={answeredText}
                     onChange={(e) => setAnsweredText(e.target.value)}
                     disabled={phase === "revealed"}
                     placeholder="Type what you remember -- an honest 'I don't know' is fine, leave it blank."
                     rows={4}
-                    maxLength={20_000}
-                    className="flex-1 rounded-md border border-input bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-70"
+                    maxLength={ANSWER_BOX_MAX}
+                    className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-70"
                   />
-                  {dictation.supported && phase !== "revealed" && (
-                    <button
-                      type="button"
-                      onClick={dictation.toggle}
-                      aria-label={dictation.dictating ? "Listening" : "Dictate"}
-                      aria-pressed={dictation.dictating}
-                      className={cn(
-                        "flex size-9 max-sm:size-11 shrink-0 items-center justify-center rounded-full border border-input",
-                        dictation.dictating ? "bg-destructive/10 text-destructive" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <Mic className="size-4" aria-hidden />
-                    </button>
-                  )}
+                  {phase === "card" && answeredText.length >= ANSWER_BOX_MAX ? <p className="text-xs text-muted-foreground">{boxFullWords(ANSWER_BOX_MAX)}</p> : null}
+                  {/* gone with the card, and cut the moment its answer is asked for: nothing is heard into an answer already given */}
+                  {phase === "card" && <SpeakAnswer key={`${cardIndex}:${currentCard.id}`} value={answeredText} onChange={setAnsweredText} max={ANSWER_BOX_MAX} stop={isSubmitting} />}
                 </div>
 
                 {phase === "card" && (

@@ -37,7 +37,8 @@ describe("P10: 44 px touch targets on a phone", () => {
     expect(read("app/(app)/layout.tsx")).toMatch(/href="\/library" className="[^"]*max-sm:min-h-11 max-sm:min-w-11/); // the ULM link
     expect(read("components/self-mastery/book-detail-view.tsx")).toContain("max-sm:min-h-11"); // the Library back link
     expect(read("components/settings/notification-settings.tsx")).toContain("max-sm:min-h-11"); // the row of the switch
-    expect(read("components/self-mastery/session/retrieval-session-overlay.tsx")).toContain("max-sm:size-11"); // dictate
+    expect(read("components/shared/speak-answer.tsx")).toContain("inline-flex min-h-11"); // the Speak button (card F12; it was the review screen's own dictate button)
+    expect(read("components/self-mastery/session/retrieval-session-overlay.tsx")).toContain("<SpeakAnswer"); // and the review screen uses it
     expect(read("components/reader/reader-app.tsx")).toContain("min-h-11 rounded-full px-3"); // Fast / Page
     expect(read("components/reader/reader-controls.tsx")).toContain('className="h-11 w-full cursor-pointer'); // the position slider
     for (const p of ["app/page.tsx", "app/(auth)/login/page.tsx", "app/(auth)/forgot-password/page.tsx"]) expect(read(p)).toContain("max-sm:min-h-11");
