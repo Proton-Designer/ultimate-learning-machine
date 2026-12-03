@@ -24,6 +24,14 @@ import type { Database } from "@/lib/supabase/database.types";
  */
 export const SESSION_TTL_SECONDS = 5 * 60;
 
+/**
+ * The claim that marks a session as the CONNECTOR's (an outside AI app acting as the person), as opposed to the person's own browser
+ * session. The database reads it (supabase/migrations/20261202000300_connector_session_guard.sql): sessions with it can never create,
+ * change or delete access tokens or authorization codes, which would let a read-only connector make itself a stronger one. The name
+ * and the value `true` are written in that file too; change both together.
+ */
+export const CONNECTOR_SESSION_CLAIM = "ulm_connector";
+
 export type SessionSigner = (userId: string) => Promise<string>;
 
 let override: SessionSigner | null = null;
@@ -39,7 +47,7 @@ const defaultSigner: SessionSigner = async (userId) => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   if (!url) throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL environment variable.");
   const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({ role: "authenticated", aud: "authenticated" })
+  return new SignJWT({ role: "authenticated", aud: "authenticated", [CONNECTOR_SESSION_CLAIM]: true })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setIssuer(`${url.replace(/\/+$/, "")}/auth/v1`)
     .setSubject(userId)
