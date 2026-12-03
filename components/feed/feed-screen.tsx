@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { runSave } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { revealCardAnswer, gradeCard } from "@/app/(app)/personal/self-mastery-session-actions";
 import { startFeedSession } from "@/app/(app)/feed/actions";
 import type { FeedItem, FeedLesson, FeedQuiz } from "@/lib/self-mastery/feed/build-feed";
@@ -193,6 +194,7 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
   const [answer, setAnswer] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [scheduledDays, setScheduledDays] = useState<number | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   const shownAt = useRef<number | null>(null);
   useEffect(() => {
     shownAt.current = Date.now();
@@ -200,15 +202,21 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
 
   const reveal = async () => {
     setMessage(null);
+    setSignedOut(false);
     setPhase("revealing");
     // every call of a server action from a screen goes through runSave (a call that gets no answer ends, and a failure is told in plain words)
     const out = await runSave(() => revealCardAnswer(quiz.cardId), {
       failedMessage: "The answer could not be loaded. Nothing was saved. Try again.",
-      messages: { timeout: "The answer did not load in time. Nothing was saved. Try again.", unreachable: "ULM can't be reached right now. Nothing was saved. Try again in a moment." },
+      messages: {
+        timeout: "The answer did not load in time. Nothing was saved. Try again.",
+        unreachable: "ULM can't be reached right now. Nothing was saved. Try again in a moment.",
+        signedOut: "You were signed out. Nothing was saved.",
+      },
     });
     if (!out.ok) {
       setPhase("asking");
       setMessage(out.message);
+      setSignedOut(out.failure === "signed_out");
       return;
     }
     setAnswer(out.value);
@@ -217,21 +225,28 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
 
   const rate = async (rating: Rating) => {
     setMessage(null);
+    setSignedOut(false);
     setPhase("saving");
+    // Two steps: open today's session, then send the grade. Until the grade is SENT nothing can have been saved, so trying again is safe.
+    // Once it is sent, any failure may have come after the server saved it (a dropped line looks the same as a refusal), and the database would take
+    // a second grade as a second review: so no second try is offered.
+    let sent = false;
+    let abandoned = false;
     const out = await runSave(
       async () => {
         const sessionId = await getSessionId();
+        // the screen already gave up on this try (the session came late): the grade must not be sent behind the person's back
+        if (abandoned) throw new Error("this try was given up before the grade was sent");
+        sent = true;
         return gradeCard({ cardId: quiz.cardId, sessionId, rating, elapsedMs: elapsedSince(shownAt.current), answeredText: "", confidence: null });
       },
       {
-        // never the raw error text (it can carry database words); the card stays as it was, so the person can try again
-        failedMessage: "Your answer could not be saved. The card is unchanged. Try again.",
-        messages: { timeout: "ULM didn't answer in time. Your answer may or may not have been saved. Check your Review screen before answering this card again." },
         // an answer that arrives after all: the card is done
         onLate: (late) => {
           if (late.ok) {
             setScheduledDays(late.value.scheduledDays);
             setMessage(null);
+            setSignedOut(false);
             setPhase("saved");
           }
         },
@@ -240,13 +255,27 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
     if (out.ok) {
       setScheduledDays(out.value.scheduledDays);
       setPhase("saved");
-    } else if (out.failure === "timeout") {
-      // the answer MAY have been saved: a second try could count it twice, so the card offers no second try
+      return;
+    }
+    abandoned = true;
+    setSignedOut(out.failure === "signed_out");
+    // never the raw error text (it can carry database words): the words are chosen here, by what the app actually knows
+    if (sent) {
       setPhase("unsure");
-      setMessage(out.message);
+      setMessage(
+        out.failure === "signed_out"
+          ? "You were signed out. Your answer may or may not have been saved. Check your Review screen before answering this card again."
+          : "Your answer may or may not have been saved. Check your Review screen before answering this card again.",
+      );
     } else {
       setPhase("revealed");
-      setMessage(out.message);
+      setMessage(
+        out.failure === "signed_out"
+          ? "You were signed out, so your answer wasn't saved."
+          : out.failure === "unreachable"
+            ? "ULM can't be reached right now. Nothing was sent. Try again in a moment."
+            : "Your answer could not be saved. Nothing was sent. Try again.",
+      );
     }
   };
 
@@ -306,6 +335,11 @@ function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQu
       <p role="status" aria-live="polite" className={cn("text-sm", message ? "text-destructive" : "sr-only")} data-testid="feed-message">
         {message ?? ""}
       </p>
+      {signedOut ? (
+        <p className="text-sm">
+          <SignInLink />
+        </p>
+      ) : null}
     </article>
   );
 }

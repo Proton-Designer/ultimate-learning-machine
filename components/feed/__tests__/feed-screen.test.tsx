@@ -10,6 +10,8 @@ vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({
   gradeCard: (...a: unknown[]) => gradeCard(...a),
 }));
 vi.mock("@/app/(app)/feed/actions", () => ({ startFeedSession: (...a: unknown[]) => startFeedSession(...a) }));
+let signedInBrowser = true;
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { getSession: async () => ({ data: { session: signedInBrowser ? {} : null } }) } }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 import { FeedScreen } from "../feed-screen";
@@ -29,6 +31,7 @@ function setOnline(value: boolean) {
 }
 
 beforeEach(() => {
+  signedInBrowser = true;
   revealCardAnswer.mockReset().mockResolvedValue("Because forgetting makes the next recall stronger.");
   gradeCard.mockReset().mockResolvedValue({ scheduledDays: 3 });
   startFeedSession.mockReset().mockResolvedValue({ sessionId: "session-1" });
@@ -191,34 +194,98 @@ describe("a question: think, show the answer, say how it went", () => {
   });
 });
 
+async function revealFirst() {
+  const q = within(quizCard(0));
+  fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+  await waitFor(() => q.getByTestId("feed-answer"));
+  return q;
+}
+const UNSURE = "Your answer may or may not have been saved. Check your Review screen before answering this card again.";
+
 describe("when something goes wrong, the person is told in plain words and loses nothing", () => {
-  it("a failed save keeps the card as it was, with the buttons back, never the raw error text", async () => {
-    gradeCard.mockRejectedValueOnce(new Error('duplicate key value violates unique constraint "reviews_pkey"'));
+  it.each([
+    ["a refusal (failed)", new Error('duplicate key value violates unique constraint "reviews_pkey"')],
+    ["a dropped line (unreachable: Failed to fetch, which can come after the server saved it)", new TypeError("Failed to fetch")],
+    ["a dropped line (Safari: Load failed)", new TypeError("Load failed")],
+  ])("once the grade was sent, %s offers NO second try: it may have been saved, and the card points to Review", async (_name, error) => {
+    gradeCard.mockRejectedValueOnce(error);
     render(<FeedScreen items={items} />);
-    const q = within(quizCard(0));
-    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
-    await waitFor(() => q.getByTestId("feed-answer"));
+    const q = await revealFirst();
     fireEvent.click(q.getByRole("button", { name: /Got it/ }));
-    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe("Your answer could not be saved. The card is unchanged. Try again."));
-    expect(document.body.textContent).not.toMatch(/duplicate key|reviews_pkey/);
-    expect((q.getByRole("button", { name: /Got it/ }) as HTMLButtonElement).disabled).toBe(false);
-    // trying again works
-    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
-    await waitFor(() => q.getByText(/Saved/));
-    expect(gradeCard).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe(UNSURE));
+    expect(q.queryByRole("button", { name: /Got it|Missed it|Hard|Easy/ })).toBeNull();
+    expect(q.getByRole("link", { name: "Open Review" }).getAttribute("href")).toBe("/review");
+    expect(q.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/duplicate key|reviews_pkey|Failed to fetch|Load failed|unchanged/);
+    expect(gradeCard).toHaveBeenCalledTimes(1);
   });
-  it("a session that cannot be opened is a failed save too, and it is tried again next time", async () => {
-    startFeedSession.mockRejectedValueOnce(new Error("rls"));
+  it.each([
+    ["refused", new Error("rls"), "Your answer could not be saved. Nothing was sent. Try again."],
+    ["unreachable", new TypeError("Failed to fetch"), "ULM can't be reached right now. Nothing was sent. Try again in a moment."],
+  ])("a session that cannot be opened (%s): nothing was sent, so the buttons come back and a second try works", async (_name, error, words) => {
+    startFeedSession.mockRejectedValueOnce(error);
     render(<FeedScreen items={items} />);
-    const q = within(quizCard(0));
-    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
-    await waitFor(() => q.getByTestId("feed-answer"));
+    const q = await revealFirst();
     fireEvent.click(q.getByRole("button", { name: /Got it/ }));
-    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toMatch(/could not be saved/));
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe(words));
     expect(gradeCard).not.toHaveBeenCalled();
     fireEvent.click(q.getByRole("button", { name: /Got it/ }));
     await waitFor(() => q.getByText(/Saved/));
     expect(startFeedSession).toHaveBeenCalledTimes(2);
+    expect(gradeCard).toHaveBeenCalledTimes(1);
+  });
+  it("signed out while opening the session: nothing was saved, a sign-in link is offered", async () => {
+    startFeedSession.mockRejectedValueOnce(new Error("Not authenticated"));
+    render(<FeedScreen items={items} />);
+    const q = await revealFirst();
+    signedInBrowser = false;
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe("You were signed out, so your answer wasn't saved."));
+    expect(q.getByRole("link", { name: "Sign in" }).getAttribute("href")).toMatch(/^\/login/);
+    expect(gradeCard).not.toHaveBeenCalled();
+  });
+  it("signed out after the grade was sent: it may have been saved, no second try, a sign-in link", async () => {
+    gradeCard.mockRejectedValueOnce(new Error("Not authenticated"));
+    render(<FeedScreen items={items} />);
+    const q = await revealFirst();
+    signedInBrowser = false;
+    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toMatch(/^You were signed out\. Your answer may or may not have been saved\./));
+    expect(q.getByRole("link", { name: "Sign in" }).getAttribute("href")).toMatch(/^\/login/);
+    expect(q.queryByRole("button", { name: /Got it/ })).toBeNull();
+  });
+  it("signed out at Show answer: nothing was saved, a sign-in link", async () => {
+    revealCardAnswer.mockRejectedValueOnce(new Error("Not authenticated"));
+    signedInBrowser = false;
+    render(<FeedScreen items={items} />);
+    const q = within(quizCard(0));
+    fireEvent.click(q.getByRole("button", { name: "Show answer" }));
+    await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe("You were signed out. Nothing was saved."));
+    expect(q.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  });
+  it("a session that answers only after the screen gave up: the grade is NOT sent behind the person's back, and a second try is safe", async () => {
+    let openSession: (v: { sessionId: string }) => void = () => undefined;
+    startFeedSession.mockReturnValueOnce(new Promise((r) => (openSession = r)));
+    render(<FeedScreen items={items} />);
+    const q = await revealFirst();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_001);
+      });
+      expect(q.getByTestId("feed-message").textContent).toBe("Your answer could not be saved. Nothing was sent. Try again.");
+      await act(async () => {
+        openSession({ sessionId: "late-session" });
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(gradeCard).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+    fireEvent.click(q.getByRole("button", { name: /Easy/ }));
+    await waitFor(() => q.getByText(/Saved/));
+    expect(gradeCard).toHaveBeenCalledTimes(1);
   });
   it("an answer that cannot be loaded says so and leaves Show answer to try again", async () => {
     revealCardAnswer.mockRejectedValueOnce(new Error("server"));

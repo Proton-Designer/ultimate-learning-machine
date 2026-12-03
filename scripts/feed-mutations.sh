@@ -91,20 +91,33 @@ plant moving_opens_session "$FS" '      el.scrollTo({ top: clamped' '      void 
       el.scrollTo({ top: clamped'
 plant session_not_reused "$FS" '    if (!sessionPromise.current) {' '    if (true) {'
 plant rating_missed_is_two "$FS" '{ value: 1, label: "Missed it"' '{ value: 2, label: "Missed it"'
-plant timeout_offers_second_try "$FS" '    } else if (out.failure === "timeout") {' '    } else if (false) {'
 plant late_answer_ignored "$FS" '          if (late.ok) {' '          if (false) {'
-plant timeout_message_says_not_saved "$FS" "Your answer may or may not have been saved." "Your answer was not saved."
 plant quiz_card_spread_into_feed "$BF" 'return cards.map((c) => ({ kind: "quiz", cardId: c.id,' 'return cards.map((c) => ({ ...c, kind: "quiz", cardId: c.id,'
-plant failed_save_says_saved "$FS" '    } else {
-      setPhase("revealed");
-      setMessage(out.message);' '    } else {
-      setPhase("saved");'
-plant failed_save_default_words "$FS" '        failedMessage: "Your answer could not be saved. The card is unchanged. Try again.",
-' ''
 plant failed_reveal_silent "$FS" '      setPhase("asking");
       setMessage(out.message);' '      setPhase("asking");'
 plant list_follows_refreshed_data "$FS" '  const [items] = useState(loaded);' '  const items = loaded;'
 plant card_not_containing_block "$FS" 'className="relative flex h-[calc(100dvh-9rem)]' 'className="flex h-[calc(100dvh-9rem)]'
+# a second try is offered only when the grade was never sent (lead's review of F1)
+plant sent_failure_offers_retry "$FS" '    if (sent) {' '    if (sent && out.failure === "timeout") {'
+plant sent_never_marked "$FS" '        sent = true;
+' ''
+plant sent_marked_before_session "$FS" '        const sessionId = await getSessionId();' '        sent = true;
+        const sessionId = await getSessionId();'
+plant given_up_try_still_sends "$FS" '        if (abandoned) throw new Error("this try was given up before the grade was sent");
+' ''
+plant given_up_never_marked "$FS" '    abandoned = true;
+' ''
+plant unsure_words_claim_not_saved "$FS" '          : "Your answer may or may not have been saved. Check' '          : "Your answer was not saved. Check'
+plant not_sent_failure_says_saved "$FS" '      setPhase("revealed");
+      setMessage(
+' '      setPhase("saved");
+      setMessage(
+'
+plant sign_in_link_missing "$FS" '      {signedOut ? (' '      {false ? ('
+plant reveal_signed_out_no_link "$FS" '      setSignedOut(out.failure === "signed_out");
+      return;' '      return;'
+plant rating_signed_out_no_link "$FS" '    abandoned = true;
+    setSignedOut(out.failure === "signed_out");' '    abandoned = true;'
 plant offline_show_answer_enabled "$FS" 'disabled={!online || phase === "revealing"}' 'disabled={phase === "revealing"}'
 plant offline_rating_enabled "$FS" 'disabled={!online || phase === "saving"}' 'disabled={phase === "saving"}'
 plant key_on_button_moves_feed "$FS" '    if (e.target !== e.currentTarget) return;
