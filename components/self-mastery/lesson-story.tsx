@@ -76,7 +76,7 @@ export function LessonStory({ lessonId, lessonTitle, initial }: { lessonId: stri
       {story ? (
         <>
           <details className="w-full min-w-0">
-            <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium [overflow-wrap:anywhere]">{story.title}</summary>
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium [overflow-wrap:anywhere]">{story.title}</summary>
             <StoryText text={story.story} />
           </details>
           <p className="text-xs text-muted-foreground">Made by your AI. The story is invented and can be wrong.</p>

@@ -119,7 +119,7 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
               </Button>
             ) : null}
             <details className="w-full min-w-0" open={!supported}>
-              <summary className="flex min-h-11 cursor-pointer items-center text-sm">Read the text</summary>
+              <summary className="min-h-11 cursor-pointer py-3 text-sm">Read the text</summary>
               <StoryText text={s.story} />
             </details>
           </li>
