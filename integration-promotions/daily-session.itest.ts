@@ -14,7 +14,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }
 const CONTAINER = process.env.ULM_PR_DB_CONTAINER ?? "";
 const PORT = Number(process.env.ULM_PR_REST_PORT ?? 0);
 const SECRET = process.env.ULM_PR_JWT_SECRET ?? "";
-const WHO = { new: "aaaaaaaa-1300-0000-0000-00000000000a", behind: "bbbbbbbb-1300-0000-0000-00000000000b", kept: "cccccccc-1300-0000-0000-00000000000c" };
+const WHO = { new: "aaaaaaaa-1300-0000-0000-00000000000a", behind: "bbbbbbbb-1300-0000-0000-00000000000b", kept: "cccccccc-1300-0000-0000-00000000000c", dueOnly: "dddddddd-1300-0000-0000-00000000000d" };
 
 function psql(sql: string): string {
   return execFileSync("docker", ["exec", CONTAINER, "psql", "-U", "postgres", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql], { encoding: "utf8" }).trim();
@@ -61,10 +61,11 @@ const saved = (user: string) => psql(`select session_target_minutes from public.
 beforeAll(async () => {
   expect(CONTAINER, "run this through scripts/test-promotions.sh").not.toBe("");
   session = await import("@/lib/self-mastery/session/build-session");
-  psql(`insert into auth.users (id, aud, role, email) values ('${WHO.new}', 'authenticated', 'authenticated', 'd1@test.invalid'), ('${WHO.behind}', 'authenticated', 'authenticated', 'd2@test.invalid'), ('${WHO.kept}', 'authenticated', 'authenticated', 'd3@test.invalid')`);
+  psql(`insert into auth.users (id, aud, role, email) values ('${WHO.new}', 'authenticated', 'authenticated', 'd1@test.invalid'), ('${WHO.behind}', 'authenticated', 'authenticated', 'd2@test.invalid'), ('${WHO.kept}', 'authenticated', 'authenticated', 'd3@test.invalid'), ('${WHO.dueOnly}', 'authenticated', 'authenticated', 'd4@test.invalid')`);
   seed(WHO.new, 10, 40);
   seed(WHO.behind, 50, 10);
   seed(WHO.kept, 50, 10);
+  seed(WHO.dueOnly, 50, 0);
 });
 afterAll(() => {
   if (CONTAINER) psql(Object.values(WHO).map((u) => `select public.purge_user_data('${u}'::uuid)`).join("; "));
@@ -77,14 +78,18 @@ describe("a 12-minute daily session, on the real queue", () => {
     expect(saved(WHO.new)).toBe("12");
   });
 
-  it("with more due than 12 minutes hold (36 cards at 20 s each), due cards come first and no new card is added", async () => {
-    expect(await build(WHO.behind)).toEqual({ minutes: 12, due: 36, fresh: 0, waiting: 14 });
+  it("with more due than 12 minutes hold (36 cards at 20 s each), 3 places are kept for new cards and the due cards that don't fit wait", async () => {
+    expect(await build(WHO.behind)).toEqual({ minutes: 12, due: 33, fresh: 3, waiting: 17 });
+  });
+
+  it("with no new card waiting, due cards take every one of the 36 places", async () => {
+    expect(await build(WHO.dueOnly)).toEqual({ minutes: 12, due: 36, fresh: 0, waiting: 14 });
   });
 
   it("a saved 8 stays 8, also after the file is applied again", async () => {
     psqlAs(WHO.kept, `insert into public.user_settings (user_id, session_target_minutes) values ('${WHO.kept}', 8)`);
     psql(readFileSync("supabase/migrations/20261203001300_session_default_12.sql", "utf8"));
     expect(saved(WHO.kept)).toBe("8");
-    expect(await build(WHO.kept)).toEqual({ minutes: 8, due: 24, fresh: 0, waiting: 26 });
+    expect(await build(WHO.kept)).toEqual({ minutes: 8, due: 21, fresh: 3, waiting: 29 });
   });
 });

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { saveReviewSettings } from "@/app/(app)/settings/review-settings-actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
+import { NEW_KEPT } from "@/lib/self-mastery/session/queue-limits";
 import {
   MAX_DAILY_NEW_LIMIT,
   MAX_SESSION_MINUTES,
@@ -53,7 +54,7 @@ export function ReviewSettings({ initial }: { initial: SelfMasterySessionSetting
   return (
     <div className="flex flex-col gap-3" data-testid="review-settings">
       <p className="text-xs text-muted-foreground">
-        A session takes the cards that are due first, then up to your new-card allowance for the day, within the session length at your own pace.
+        A session fits your session length at your own pace. Cards that are due come first, but when new ones are waiting room is kept for up to {NEW_KEPT} of them: due cards that don&apos;t fit stay due. New cards never go over your allowance for the day.
       </p>
       <label className="flex flex-col gap-1">
         <span className="text-sm">New cards per day</span>

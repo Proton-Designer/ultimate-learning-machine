@@ -32,22 +32,22 @@ describe("estimateSessionCapacity", () => {
 
 describe("allocateQueueLimits", () => {
   it("gives due cards priority, capped at what's actually due", () => {
-    const limits = allocateQueueLimits(10, 3, 5);
+    const limits = allocateQueueLimits(10, 3, 5, 100);
     expect(limits).toEqual({ limitDue: 3, limitNew: 5 });
   });
 
   it("never asks for more due cards than exist — excess capacity goes to new, not wasted", () => {
-    const limits = allocateQueueLimits(10, 20, 5);
+    const limits = allocateQueueLimits(10, 20, 5, 0);
     expect(limits).toEqual({ limitDue: 10, limitNew: 0 });
   });
 
   it("caps new cards at dailyNewLimit even when capacity allows more", () => {
-    const limits = allocateQueueLimits(50, 0, 5);
+    const limits = allocateQueueLimits(50, 0, 5, 100);
     expect(limits).toEqual({ limitDue: 0, limitNew: 5 });
   });
 
   it("never allocates a negative limitNew when due alone exceeds capacity", () => {
-    const limits = allocateQueueLimits(5, 10, 5);
+    const limits = allocateQueueLimits(5, 10, 5, 0);
     expect(limits).toEqual({ limitDue: 5, limitNew: 0 });
   });
 });
@@ -72,11 +72,33 @@ describe("previewSession (what Home's card promises = what the session will take
     expect(p.minutes).toBe(6); // 17 x 20s = 340s
   });
 
-  it("a due backlog bigger than the session leaves the rest waiting and takes no new cards", () => {
+  it("a due backlog bigger than the session keeps 3 places for new cards and leaves the due cards that don't fit waiting", () => {
     const cap = estimateSessionCapacity(8, SEED_MS_PER_CARD); // 24
     const p = previewSession({ newIntroducedToday: 0, dueCount: 100, newCount: 10, targetMinutes: 8, dailyNewLimit: 5, medianMs: SEED_MS_PER_CARD });
-    expect(p).toMatchObject({ sessionDue: cap, sessionNew: 0, dueWaiting: 100 - cap, newWaiting: 10 });
+    expect(p).toMatchObject({ sessionDue: cap - 3, sessionNew: 3, dueWaiting: 100 - (cap - 3), newWaiting: 7 });
     expect(p.minutes).toBe(8);
+  });
+
+  it.each([
+    ["only as many as are waiting", { newCount: 2 }, 2],
+    ["never more than the daily limit", { dailyNewLimit: 1 }, 1],
+    ["never more than is left of today's allowance", { dailyNewLimit: 5, newIntroducedToday: 4 }, 1],
+    ["none when today's allowance is spent", { newIntroducedToday: 5 }, 0],
+    ["none when the limit is 0", { dailyNewLimit: 0 }, 0],
+    ["none when no new card is waiting", { newCount: 0 }, 0],
+  ])("on a heavy day: %s", (_, over, fresh) => {
+    const p = previewSession({ dueCount: 100, newCount: 10, targetMinutes: 8, dailyNewLimit: 5, newIntroducedToday: 0, medianMs: SEED_MS_PER_CARD, ...over });
+    expect([p.sessionNew, p.sessionDue]).toEqual([fresh, 24 - fresh]);
+  });
+
+  it("a backlog that only just crowds out the new cards gives up only what is needed", () => {
+    // 22 due and room for 24: 2 places are left over, a third is kept
+    expect(previewSession({ newIntroducedToday: 0, dueCount: 22, newCount: 10, targetMinutes: 8, dailyNewLimit: 5, medianMs: SEED_MS_PER_CARD })).toMatchObject({ sessionDue: 21, sessionNew: 3, dueWaiting: 1 });
+  });
+
+  it("a session of one card stays a due card", () => {
+    expect(allocateQueueLimits(1, 10, 5, 10)).toEqual({ limitDue: 1, limitNew: 0 });
+    expect(allocateQueueLimits(2, 10, 5, 10)).toEqual({ limitDue: 1, limitNew: 1 });
   });
 
   it("never promises more new cards than exist, and a limit of 0 takes none", () => {
