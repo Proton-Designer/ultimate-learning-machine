@@ -124,6 +124,31 @@ M = {
  'dt_dev_no_lock': [("  perform pg_advisory_xact_lock(hashtextextended('push_devices:' || new.user_id::text, 0));\n", ""),
                     ("    raise exception 'at most % notification devices per person', v_max using errcode = '53400';\n  end if;\n  return new;", "    raise exception 'at most % notification devices per person', v_max using errcode = '53400';\n  end if;\n  perform pg_sleep(0.3);\n  return new;")],
  'dt_no_bearer': ("'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')),", "'X-Other', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')),"),
+ # --- names starting rk_ are planted in the importance ranking file (20261203000700)
+ # (leaving the "enable" line out changes nothing: the first file's event trigger turns row security on for every new table; so it is turned off outright)
+ 'rk_rls_off':          ("alter table public.lesson_importance enable row level security;", "alter table public.lesson_importance disable row level security;"),
+ # (leaving anon out of the revoke changes nothing: the first file closes the default rights of anon on new tables; so a right is handed to it outright)
+ 'rk_anon_reads':       ("revoke all on public.book_rankings from anon, authenticated;", "revoke all on public.book_rankings from anon, authenticated;\ngrant select on public.book_rankings to anon;"),
+ 'rk_rankings_open':    ("create policy book_rankings_own_row on public.book_rankings to authenticated\n  using (user_id = auth.uid())", "create policy book_rankings_own_row on public.book_rankings to authenticated\n  using (true)"),
+ 'rk_ideas_open':       ("create policy lesson_importance_own_row on public.lesson_importance to authenticated\n  using (user_id = auth.uid())", "create policy lesson_importance_own_row on public.lesson_importance to authenticated\n  using (true)"),
+ 'rk_connector_claims': ("create policy book_rankings_no_connector on public.book_rankings as restrictive", "create policy book_rankings_no_connector on public.book_rankings as permissive"),
+ 'rk_connector_reads':  ("create policy lesson_importance_no_connector on public.lesson_importance as restrictive", "create policy lesson_importance_no_connector on public.lesson_importance as permissive"),
+ 'rk_ranking_movable':  ("grant update (ranked_at, ideas, lowered, claim, claimed_at) on public.book_rankings to authenticated;", "grant update on public.book_rankings to authenticated;"),
+ 'rk_group_rewritable': ("grant select, insert, delete on public.lesson_importance to authenticated;", "grant select, insert, update, delete on public.lesson_importance to authenticated;"),
+ 'rk_any_group':        ("check (tier in ('core', 'useful', 'nice'))", "check (tier <> '')"),
+ 'rk_blank_reason':     ("check (length(btrim(reason, E' \\t\\r\\n')) > 0 and length(reason) <= 200)", "check (length(reason) <= 200)"),
+ 'rk_book_not_tied':    ("  constraint book_rankings_book_fkey foreign key (user_id, book_id) references public.books (user_id, id) on delete cascade\n", "  constraint book_rankings_book_fkey check (true)\n"),
+ 'rk_idea_not_tied':    ("  constraint lesson_importance_lesson_fkey foreign key (user_id, lesson_id) references public.lessons (user_id, id) on delete cascade\n", "  constraint lesson_importance_lesson_fkey check (true)\n"),
+ 'rk_idea_blocks_delete': ("references public.lessons (user_id, id) on delete cascade", "references public.lessons (user_id, id)"),
+ 'rk_two_claims':       ("    return 'busy';\n", "    null;\n"),
+ 'rk_claim_forever':    ("claimed_at > now() - interval '2 minutes'", "claimed_at > now() - interval '2 years'"),
+ 'rk_binned_claimed':   ("and status = 'ready' and deleted_at is null) then\n    raise exception 'claim_ranking", "and status = 'ready') then\n    raise exception 'claim_ranking"),
+ 'rk_save_any_claim':   ("    return 'lost';\n", "    null;\n"),
+ 'rk_other_idea_saved': ("    return 'changed';\n", "    null;\n"),
+ 'rk_core_unlimited':   ("raise exception 'save_ranking: too many core ideas';", "null;"),
+ 'rk_claim_kept':       ("lowered = p_lowered, claim = null, claimed_at = null", "lowered = p_lowered"),
+ 'rk_release_any':      ("where user_id = auth.uid() and book_id = p_book_id and claim = p_claim;", "where user_id = auth.uid() and book_id = p_book_id;"),
+ 'rk_anon_calls':       ("revoke all on function public.claim_ranking(uuid, uuid) from public, anon;", "grant execute on function public.claim_ranking(uuid, uuid) to anon;"),
 }
 # The ONLY mutations allowed to be refused while the file is being applied (setup), with the exact error each must give.
 # Any other setup error is a problem with the test run, not a caught mistake.

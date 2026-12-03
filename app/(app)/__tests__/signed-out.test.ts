@@ -69,6 +69,7 @@ function argsFor(name: string): unknown[] {
     case "getReaderBootstrap":
     case "deleteHighlight":
     case "listHighlights":
+    case "rankBookIdeas":
       return [ID];
     case "confirmReaderImport":
       return [ID, { title: "x" }];
@@ -177,10 +178,12 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/library/concepts/two-authors/actions.ts": () => import("@/app/(app)/library/concepts/two-authors/actions"),
       "app/(app)/library/[bookId]/example-actions.ts": () => import("@/app/(app)/library/[bookId]/example-actions"),
       "app/(app)/library/[bookId]/story-actions.ts": () => import("@/app/(app)/library/[bookId]/story-actions"),
+      "app/(app)/library/[bookId]/angle-actions.ts": () => import("@/app/(app)/library/[bookId]/angle-actions"),
       "app/(app)/library/ask/actions.ts": () => import("@/app/(app)/library/ask/actions"),
       "app/(app)/library/[bookId]/podcast/actions.ts": () => import("@/app/(app)/library/[bookId]/podcast/actions"),
       "app/(app)/library/[bookId]/test-actions.ts": () => import("@/app/(app)/library/[bookId]/test-actions"),
       "app/(app)/library/[bookId]/recall/actions.ts": () => import("@/app/(app)/library/[bookId]/recall/actions"),
+      "app/(app)/library/[bookId]/ranking-actions.ts": () => import("@/app/(app)/library/[bookId]/ranking-actions"),
       "app/(app)/settings/about-actions.ts": () => import("@/app/(app)/settings/about-actions"),
       "app/(app)/library/[bookId]/goal-actions.ts": () => import("@/app/(app)/library/[bookId]/goal-actions"),
       "app/(app)/settings/offline-actions.ts": () => import("@/app/(app)/settings/offline-actions"),

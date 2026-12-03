@@ -149,3 +149,34 @@ describe("the concept map", () => {
     expect(buildConcepts([])).toEqual([]);
   });
 });
+
+describe("an AI ranking of a book decides instead of the list place", () => {
+  const ten = (bookId: string, tiers: (("core" | "useful" | "nice") | undefined)[]) => tiers.map((tier, i) => lesson(bookId, i, `t${bookId}${i}q`, `u${bookId}${i}q v${bookId}${i}q`, { tier, rankedBook: true }));
+
+  it("core wherever it stands, useful and nice to know even at the top, each said so", () => {
+    const [top, second, last] = ten("R", ["nice", "useful", "core"]);
+    const out = buildConcepts([top!, second!, last!]);
+    expect(out.map((c) => [c.id, c.core, c.why])).toEqual([
+      [last!.lessonId, true, "Core: your AI ranked it core in Book R."],
+      [top!.lessonId, false, "One book: your AI ranked it nice to know in Book R."],
+      [second!.lessonId, false, "One book: your AI ranked it useful in Book R."],
+    ]);
+  });
+
+  it("an idea two books share stays core, whatever either ranking says", () => {
+    const [first] = buildConcepts([lesson("A", 0, ...SPACE, { tier: "nice", rankedBook: true }), lesson("B", 0, ...SPACED, { tier: "nice", rankedBook: true })]);
+    expect(first).toMatchObject({ core: true, bookCount: 2, why: "Core: 2 of your books say it." });
+  });
+
+  it("a lesson added after the ranking is placed by the list and says it was added", () => {
+    const out = buildConcepts([...ten("L", [undefined]), ...ten("M", ["core"])]);
+    expect(out.find((c) => c.sources[0]!.bookTitle === "Book L")!.why).toBe("Core: near the top of the lesson list of Book L (number 1 of 1). It was added after that book was ranked.");
+  });
+
+  it("every core entry comes before every other one", () => {
+    const out = buildConcepts([...ten("P", ["nice", "nice", "nice", "nice", "core"]), ...filler("Q", 0, 5)]);
+    const flags = out.map((c) => c.core);
+    expect(flags.lastIndexOf(true)).toBeLessThan(flags.indexOf(false));
+    expect(flags.filter(Boolean)).toHaveLength(2);
+  });
+});

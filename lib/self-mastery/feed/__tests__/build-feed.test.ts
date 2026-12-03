@@ -8,7 +8,7 @@ vi.mock("@/lib/self-mastery/session/build-session", () => ({
   hydrateQueueCards: (...args: unknown[]) => hydrateQueueCards(...args),
 }));
 
-import { buildFeed, fetchFeedLessons, fetchFeedQuizzes, interleaveFeed, FEED_MAX_LESSONS, FEED_MAX_QUIZZES, type FeedLesson, type FeedQuiz } from "../build-feed";
+import { buildFeed, CORE_ASKED, fetchFeedLessons, fetchFeedQuizzes, interleaveFeed, FEED_MAX_LESSONS, FEED_MAX_QUIZZES, type FeedLesson, type FeedQuiz } from "../build-feed";
 
 const lesson = (n: number): FeedLesson => ({ kind: "lesson", id: `l${n}`, title: `Lesson ${n}`, why: "why", action: "do", bookTitle: "Book" });
 const quiz = (n: number): FeedQuiz => ({ kind: "quiz", cardId: `c${n}`, lessonId: `l${n}`, prompt: `Q${n}?` });
@@ -117,5 +117,45 @@ describe("buildFeed", () => {
     hydrateQueueCards.mockResolvedValueOnce([{ id: "c1", lessonId: "l1", bookId: "b", promptType: "free_recall", prompt: "Q?", reason: "due", queuePosition: 1 }]);
     const items = await buildFeed(client, "user-1");
     expect(items.map((i) => i.kind)).toEqual(["lesson", "lesson", "lesson", "quiz", "lesson"]);
+  });
+});
+
+describe("core ideas first in the feed", () => {
+  /** Answers the query by name ("in") with `named`, the plain one with `plain`. */
+  function two(named: unknown[], plain: unknown[]) {
+    const ins: unknown[][] = [];
+    const client = {
+      from() {
+        let byName = false;
+        const b: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "not", "is", "order", "limit"]) b[m] = () => b;
+        b.in = (...a: unknown[]) => ((byName = true), ins.push(a), b);
+        b.then = (ok: (r: unknown) => unknown) => Promise.resolve({ data: byName ? named : plain, error: null }).then(ok);
+        return b;
+      },
+    };
+    return { client: client as never, ins };
+  }
+  const row = (id: string) => ({ id, title: id, mechanism: null, action_template: null, books: { title: "B" } });
+  const rankings = (tiers: [string, "core" | "useful" | "nice"][]) => ({ books: new Set(["b"]), tiers: new Map(tiers) });
+
+  it("asks for the core ones by name, puts them first, nice to know last, none twice", async () => {
+    const f = two([row("far-down")], [row("n"), row("plain"), row("far-down"), row("u")]);
+    const out = await fetchFeedLessons(f.client, "u1", rankings([["far-down", "core"], ["n", "nice"], ["u", "useful"]]));
+    expect(out.map((l) => l.id)).toEqual(["far-down", "plain", "u", "n"]);
+    expect(f.ins).toEqual([["id", ["far-down"]]]);
+  });
+  it("without a ranking it is the usual order, in one read", async () => {
+    const f = two([], [row("a"), row("b")]);
+    expect((await fetchFeedLessons(f.client, "u1")).map((l) => l.id)).toEqual(["a", "b"]);
+    expect(f.ins).toEqual([]);
+  });
+  it("still holds no more than the feed takes, and names at most so many", async () => {
+    const many = Array.from({ length: FEED_MAX_LESSONS }, (_, i) => row(`p${i}`));
+    const f = two([row("c0")], many);
+    const out = await fetchFeedLessons(f.client, "u1", rankings(Array.from({ length: CORE_ASKED + 20 }, (_, i) => [`c${i}`, "core"] as [string, "core"])));
+    expect(out).toHaveLength(FEED_MAX_LESSONS);
+    expect(out[0]!.id).toBe("c0");
+    expect((f.ins[0]![1] as string[]).length).toBe(CORE_ASKED);
   });
 });
