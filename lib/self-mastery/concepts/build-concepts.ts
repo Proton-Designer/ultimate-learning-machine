@@ -1,0 +1,185 @@
+import { VECTOR_WORD_FLOOR, overlap, prepare, sameIdea, type Prepared } from "./similarity";
+
+/**
+ * The concept map (card F3): the person's lessons from all their books, with the same idea from DIFFERENT books put into one entry. Pure; no AI call.
+ * Lessons of one book are never merged with each other (the book pipeline already removed its own repeats). A lesson joins an entry only if it matches EVERY
+ * lesson already in it, so a chain of "nearly the same" cannot pull two different ideas together. Nothing is thrown away: every entry lists each book's own
+ * wording, quote and lesson.
+ */
+
+export interface LessonIdea {
+  lessonId: string;
+  bookId: string;
+  bookTitle: string;
+  title: string;
+  /** One plain sentence: the lesson's core claim, or failing that why it works. May be empty. */
+  claim: string;
+  quote: string;
+  page: number | null;
+  /** The pipeline's order inside its book (lower comes first). */
+  rank: number;
+  vector: number[] | null;
+  vectorModel: string | null;
+}
+
+export interface ConceptSource {
+  lessonId: string;
+  bookId: string;
+  bookTitle: string;
+  title: string;
+  claim: string;
+  quote: string;
+  page: number | null;
+  /** 1-based place of this lesson among its book's shown lessons, and how many there are. */
+  position: number;
+  of: number;
+}
+
+export interface Concept {
+  /** Stable key: the lesson that gives the entry its name. */
+  id: string;
+  name: string;
+  sentence: string;
+  sources: ConceptSource[];
+  bookCount: number;
+  core: boolean;
+  /** One line saying why it is ranked where it is. */
+  why: string;
+  /** How the books were joined; null for an idea found in one book. */
+  joinedBy: "words" | "meaning" | null;
+}
+
+/** The share of a book's lessons, from the front, that count as core even when no other book has the idea. */
+export const CORE_SHARE = 0.2;
+
+interface Member {
+  prepared: Prepared;
+  lesson: LessonIdea;
+  position: number;
+  of: number;
+}
+
+interface Group {
+  members: Member[];
+  books: Set<string>;
+  meaning: boolean;
+}
+
+const place = (m: Member) => (m.position - 1) / m.of;
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+function placed(lessons: readonly LessonIdea[]): Member[] {
+  const perBook = new Map<string, LessonIdea[]>();
+  for (const l of lessons) {
+    const list = perBook.get(l.bookId);
+    if (list) list.push(l);
+    else perBook.set(l.bookId, [l]);
+  }
+  const out: Member[] = [];
+  for (const list of perBook.values()) {
+    list.sort((a, b) => a.rank - b.rank || byText(a.lessonId, b.lessonId));
+    list.forEach((lesson, i) => out.push({ prepared: prepare({ title: lesson.title, claim: lesson.claim, vector: lesson.vector, vectorModel: lesson.vectorModel }), lesson, position: i + 1, of: list.length }));
+  }
+  // earliest in its own book first, so the best placed lesson starts an entry; ties by id so the map is the same on every load
+  return out.sort((a, b) => place(a) - place(b) || byText(a.lesson.bookId, b.lesson.bookId) || byText(a.lesson.lessonId, b.lesson.lessonId));
+}
+
+/**
+ * Which entries are worth comparing with a lesson. Both ways of matching need a minimum share of common words (and identical wording has them all), and a
+ * lesson must match an entry's first lesson, so an entry whose first lesson shares too few words can be skipped without changing any result. This keeps a large
+ * library (thousands of lessons) quick.
+ */
+function candidates(m: Member, byWord: Map<string, number[]>, wordless: Map<string, number[]>): number[] {
+  const content = m.prepared.content;
+  if (content.size === 0) return wordless.get(m.prepared.exact) ?? [];
+  const shared = new Map<number, number>();
+  for (const word of content) for (const i of byWord.get(word) ?? []) shared.set(i, (shared.get(i) ?? 0) + 1);
+  const need = Math.ceil(VECTOR_WORD_FLOOR * content.size);
+  return [...shared].filter(([, count]) => count >= need).map(([i]) => i).sort((a, b) => a - b);
+}
+
+function addTo(index: Map<string, number[]>, key: string, i: number) {
+  const list = index.get(key);
+  if (list) list.push(i);
+  else index.set(key, [i]);
+}
+
+function group(members: Member[]): Group[] {
+  const groups: Group[] = [];
+  const byWord = new Map<string, number[]>();
+  const wordless = new Map<string, number[]>();
+  for (const m of members) {
+    let best: { group: Group; score: number; meaning: boolean } | null = null;
+    for (const i of candidates(m, byWord, wordless)) {
+      const g = groups[i]!;
+      if (g.books.has(m.lesson.bookId)) continue;
+      let score = 0;
+      let meaning = false;
+      let all = true;
+      for (const other of g.members) {
+        const how = sameIdea(other.prepared, m.prepared);
+        if (how === null) {
+          all = false;
+          break;
+        }
+        meaning ||= how === "meaning";
+        score += overlap(other.prepared.content, m.prepared.content);
+      }
+      if (!all) continue;
+      score /= g.members.length;
+      if (!best || score > best.score) best = { group: g, score, meaning };
+    }
+    if (best) {
+      best.group.members.push(m);
+      best.group.books.add(m.lesson.bookId);
+      best.group.meaning ||= best.meaning;
+    } else {
+      for (const word of m.prepared.content) addTo(byWord, word, groups.length);
+      if (m.prepared.content.size === 0) addTo(wordless, m.prepared.exact, groups.length);
+      groups.push({ members: [m], books: new Set([m.lesson.bookId]), meaning: false });
+    }
+  }
+  return groups;
+}
+
+function toConcept(g: Group): Concept & { bestPlace: number } {
+  const members = [...g.members].sort((a, b) => place(a) - place(b) || byText(a.lesson.bookId, b.lesson.bookId));
+  const lead = members[0]!;
+  const bookCount = g.books.size;
+  const nearTop = lead.position <= Math.ceil(lead.of * CORE_SHARE);
+  const core = bookCount > 1 || nearTop;
+  const spot = `idea ${lead.position} of ${lead.of} in ${lead.lesson.bookTitle}`;
+  const why = bookCount > 1 ? `Core: ${bookCount} of your books say it.` : nearTop ? `Core: near the front of its book (${spot}).` : `One book: ${spot}.`;
+  return {
+    id: lead.lesson.lessonId,
+    name: lead.lesson.title,
+    sentence: lead.lesson.claim,
+    sources: members.map((m) => ({
+      lessonId: m.lesson.lessonId,
+      bookId: m.lesson.bookId,
+      bookTitle: m.lesson.bookTitle,
+      title: m.lesson.title,
+      claim: m.lesson.claim,
+      quote: m.lesson.quote,
+      page: m.lesson.page,
+      position: m.position,
+      of: m.of,
+    })),
+    bookCount,
+    core,
+    why,
+    joinedBy: bookCount > 1 ? (g.meaning ? "meaning" : "words") : null,
+    bestPlace: place(lead),
+  };
+}
+
+/**
+ * Core ideas first: ideas in more books, then the ones nearest the front of their book. That one order puts every core entry before every other one (an idea
+ * of two books is core; among one-book ideas the core ones are exactly those nearest the front), so core needs no sort rule of its own.
+ */
+export function buildConcepts(lessons: readonly LessonIdea[]): Concept[] {
+  return group(placed(lessons))
+    .map(toConcept)
+    .sort((a, b) => b.bookCount - a.bookCount || a.bestPlace - b.bestPlace || byText(a.name, b.name) || byText(a.id, b.id))
+    .map(({ bestPlace: _bestPlace, ...concept }) => concept);
+}

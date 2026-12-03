@@ -1,0 +1,111 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
+import { buildConcepts, type Concept, type LessonIdea } from "./build-concepts";
+
+type TypedClient = SupabaseClient<Database>;
+
+/** Rows asked for at a time (a database answers with at most 1000), and the most lessons one map reads. */
+export const PAGE_SIZE = 500;
+export const MAX_LESSONS = 3000;
+
+export interface ConceptMap {
+  concepts: Concept[];
+  /** Ready, visible books that have at least one lesson in the map. */
+  bookCount: number;
+  lessonCount: number;
+  /** How many lessons have a stored vector (books processed since card F3, with an embeddings key). */
+  withVector: number;
+  /** True when the person has more lessons than one map reads. */
+  truncated: boolean;
+}
+
+interface LessonRow {
+  id: string;
+  book_id: string;
+  title: string;
+  core_claim: string | null;
+  mechanism: string | null;
+  provenance_quote: string;
+  page_ref: number | null;
+  rank: number;
+  embedding: unknown;
+  embedding_model: string | null;
+}
+
+/** A stored vector arrives as text ("[0.1,0.2]") or as a list; anything else counts as none. */
+export function parseVector(raw: unknown): number[] | null {
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  return Array.isArray(value) && value.length > 0 && value.every((n) => typeof n === "number" && Number.isFinite(n)) ? (value as number[]) : null;
+}
+
+/**
+ * The person's concept map: their active, selected lessons of ready, visible books. The row rules already limit every row to the signed-in person;
+ * `user_id` is asked for as well so a mistake in a row rule could never show someone else's idea here. Reading only; no AI call.
+ */
+export async function fetchConceptMap(client: TypedClient, userId: string): Promise<ConceptMap> {
+  const books = await client.from("books").select("id, title").eq("user_id", userId).eq("status", "ready").is("deleted_at", null);
+  if (books.error) throw books.error;
+  const titles = new Map((books.data ?? []).map((b) => [b.id, b.title]));
+  if (titles.size === 0) return { concepts: [], bookCount: 0, lessonCount: 0, withVector: 0, truncated: false };
+
+  // vectors are big, and with one book there is nothing to compare
+  const columns = `id, book_id, title, core_claim, mechanism, provenance_quote, page_ref, rank${titles.size > 1 ? ", embedding, embedding_model" : ""}`;
+  const rows: LessonRow[] = [];
+  let truncated = false;
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const page = await client
+      .from("lessons")
+      .select(columns)
+      .eq("user_id", userId)
+      .eq("status", "active")
+      .not("rank", "is", null)
+      .in("book_id", [...titles.keys()])
+      .order("rank", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (page.error) throw page.error;
+    const got = (page.data ?? []) as unknown as LessonRow[];
+    rows.push(...got);
+    if (got.length < PAGE_SIZE) break;
+    if (rows.length >= MAX_LESSONS) {
+      truncated = true;
+      break;
+    }
+  }
+
+  const lessons: LessonIdea[] = rows.flatMap((r) => {
+    const bookTitle = titles.get(r.book_id);
+    if (bookTitle === undefined) return [];
+    const vector = parseVector(r.embedding);
+    return [
+      {
+        lessonId: r.id,
+        bookId: r.book_id,
+        bookTitle,
+        title: r.title,
+        claim: (r.core_claim ?? "").trim() || (r.mechanism ?? "").trim(),
+        quote: r.provenance_quote,
+        page: r.page_ref,
+        rank: r.rank,
+        vector,
+        vectorModel: vector ? (r.embedding_model ?? null) : null,
+      },
+    ];
+  });
+
+  return {
+    concepts: buildConcepts(lessons),
+    bookCount: new Set(lessons.map((l) => l.bookId)).size,
+    lessonCount: lessons.length,
+    withVector: lessons.filter((l) => l.vector).length,
+    truncated,
+  };
+}
