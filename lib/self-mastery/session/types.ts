@@ -27,6 +27,8 @@ export interface SessionCard {
   prompt: string;
   reason: QueueReason;
   queuePosition: number;
+  /** Set in a drill: how often the card had been answered when the drill was made. If that has changed, the screen saves nothing for it. */
+  repsAtLoad?: number;
 }
 
 export interface SessionPlan {

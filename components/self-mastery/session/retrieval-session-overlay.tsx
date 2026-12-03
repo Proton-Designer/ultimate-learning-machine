@@ -21,6 +21,7 @@ import { SignInLink } from "@/components/ui/save-problem";
 import { buildCardSequence, rollNextInterstitialGap } from "./build-card-sequence";
 import {
   loadTodaysSession,
+  loadDrillSession,
   revealCardAnswer,
   revealLessonContext,
   fetchCurrentCardState,
@@ -59,10 +60,15 @@ type Phase = "loading" | "error" | "empty" | "card" | "revealed" | "self_explain
  * that could show an answer before that tap, because there is no answer
  * to show until that fetch runs.
  */
-export function RetrievalSessionOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
-  // Mounted only while open, so every opening starts from a fresh state and loads today's session once.
-  return open ? <SessionOverlayBody onClose={onClose} /> : null;
+export function RetrievalSessionOverlay({ open, onClose, drill = false }: { open: boolean; onClose: () => void; /** A drill of the weak spots, not today's queue. */ drill?: boolean }) {
+  // Mounted only while open, so every opening starts from a fresh state and loads its session once.
+  return open ? <SessionOverlayBody onClose={onClose} drill={drill} /> : null;
 }
+
+const LOAD_FAILED = "Couldn't load today's session. Check your connection and try again.";
+const DRILL_LOAD_FAILED = "Couldn't load your weak spots. Check your connection and try again.";
+/** A drill's card that has a newer answer than the drill knows of (another tab or device): nothing is saved for it. */
+export const ANSWERED_ELSEWHERE = "This card was answered somewhere else since this drill started, so this rating wasn't saved.";
 
 /** Milliseconds of thinking time on the current card. Module-level so event handlers read the clock outside render. */
 /** A rating the queue gave up on for good: refused for ever (permanent) or dropped after too many tries that were not an outage (transient-exhausted). */
@@ -97,7 +103,7 @@ function thinkingMs(timer: TimerState): number {
   return elapsedMs(timer, Date.now());
 }
 
-function SessionOverlayBody({ onClose }: { onClose: () => void }) {
+function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: boolean }) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
   // Not a failure: the last answer is kept on this device and goes to ULM as soon as it answers (see handleGrade).
@@ -161,10 +167,10 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
     void (async () => {
       try {
         // The long limit (it builds the whole queue), but the screen never waits for ever. Opening it again is safe (it resumes today's session).
-        const loaded = await runSave(() => loadTodaysSession(), { timeoutMs: SLOW_SAVE_TIMEOUT_MS });
+        const loaded = await runSave(() => (drill ? loadDrillSession() : loadTodaysSession()), { timeoutMs: SLOW_SAVE_TIMEOUT_MS });
         if (cancelled) return;
         if (!loaded.ok) {
-          setError(loaded.failure === "failed" ? "Couldn't load today's session. Check your connection and try again." : loaded.message);
+          setError(loaded.failure === "failed" ? (drill ? DRILL_LOAD_FAILED : LOAD_FAILED) : loaded.message);
           setPhase("error");
           return;
         }
@@ -176,7 +182,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
         timerRef.current = startTimer(Date.now());
       } catch {
         if (!cancelled) {
-          setError("Couldn't load today's session. Check your connection and try again.");
+          setError(drill ? DRILL_LOAD_FAILED : LOAD_FAILED);
           setPhase("error");
         }
       }
@@ -184,7 +190,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [drill]);
 
   // Pause the recall timer while the tab is backgrounded — "thinking time,"
   // not wall-clock time (session-screen-spec.md §0's mechanism argument
@@ -351,6 +357,13 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
           return; // not advancing: answeredText and confidence stay, and the same Grade buttons are still live
         }
         const currentState = fetched.value;
+        // Counted once: a drill's card answered elsewhere since the drill was made gets no second rating from here. (Two sends at the very same moment
+        // are held by the database: only one next answer of a card is accepted.)
+        if (currentCard.repsAtLoad !== undefined && (currentState?.reps ?? 0) !== currentCard.repsAtLoad) {
+          setNotice({ text: ANSWERED_ELSEWHERE, signedOut: false });
+          advanceToNextCardOrInterstitial(false);
+          return;
+        }
         // built.settings.desiredRetention, not the default -- read fresh at
         // grade time from the already-resolved session (see
         // fsrs-scheduler.ts's header comment for why this call site is
@@ -546,7 +559,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
           )}
 
           <div className="flex flex-1 flex-col items-center justify-center gap-6 py-8">
-            {phase === "loading" && <p className="text-muted-foreground">Loading today&apos;s session...</p>}
+            {phase === "loading" && <p className="text-muted-foreground">{drill ? "Loading your weak spots..." : "Loading today's session..."}</p>}
 
             {phase === "error" && (
               <div className="flex flex-col items-center gap-4 text-center">
@@ -559,7 +572,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
 
             {phase === "empty" && (
               <div className="flex flex-col items-center gap-2 text-center">
-                <p className="text-lg font-medium">Nothing due today.</p>
+                <p className="text-lg font-medium">{drill ? "No weak spots to drill right now." : "Nothing due today."}</p>
                 <p className="text-sm text-muted-foreground">You&apos;re caught up.</p>
                 <Button type="button" variant="outline" className="mt-4" onClick={onClose}>
                   Close
@@ -570,7 +583,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
             {(phase === "card" || phase === "revealed") && currentCard && (
               <div className="flex w-full max-w-xl flex-col gap-4 [overflow-wrap:anywhere]">
                 <p className="text-center text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                  {currentCard.reason === "warm_up" ? "Warm-up" : currentCard.reason === "new" ? "New" : "Due"}
+                  {drill ? "Weak spot" : currentCard.reason === "warm_up" ? "Warm-up" : currentCard.reason === "new" ? "New" : "Due"}
                 </p>
                 <p className="text-center text-xl font-medium">{currentCard.prompt}</p>
 

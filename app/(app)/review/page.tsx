@@ -19,7 +19,13 @@ export default async function ReviewPage() {
     <PageContainer className="max-w-2xl">
       <PageHeader title="Review" description="Answer from memory, then check yourself. Cards come back when you are about to forget them." />
       {dueSummary && dueSummary.hasBooks ? (
-        <SessionEntryCard dueSummary={dueSummary} />
+        <>
+          <SessionEntryCard dueSummary={dueSummary} />
+          <Link href="/review/weak-spots" className="flex min-h-11 flex-col justify-center rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="weak-spots-link">
+            <span className="text-sm font-medium">Weak spots</span>
+            <span className="text-xs text-muted-foreground">The ideas you keep missing, and a short drill on them.</span>
+          </Link>
+        </>
       ) : (
         <div className="flex flex-col items-start gap-2 rounded-2xl border border-border/40 bg-card p-4" data-testid="review-empty">
           <p className="text-sm font-medium">Nothing to review yet</p>
