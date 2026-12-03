@@ -10,6 +10,8 @@ import { loadLessonStories } from "@/lib/self-mastery/stories/for-book";
 import { OpenOriginalLink } from "./open-original-link";
 import { RetryBookButton } from "./retry-book-button";
 import { getBookDetail } from "@/lib/self-mastery/get-book-detail";
+import { getBookGoal } from "@/lib/self-mastery/goals/get-book-goal";
+import { BookGoal } from "./book-goal";
 import { getActivePromotionsForLessons, getTriesForLessons } from "@/lib/promotions/read";
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
 import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
@@ -39,6 +41,7 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
   const own = book.status === "ready" && book.lessons.length > 0 ? await loadOwnExamples(book.lessons.map((l) => l.id)) : null;
   const stories = book.status === "ready" && book.lessons.length > 0 ? await loadLessonStories(book.lessons.map((l) => l.id)) : null;
   const finalTest = book.status === "ready" && book.lessons.length > 0 ? await loadBookTest(bookId) : null;
+  const bookGoal = book.status === "ready" && book.lessons.length > 0 ? await getBookGoal(bookId).catch(() => "failed" as const) : null;
   // lessons that have no scenario question yet; when this cannot be read the offer is simply not shown
   const withoutScenario = book.status === "ready" && book.lessons.length > 0 ? await countLessonsWithoutScenario(bookId).catch(() => 0) : 0;
 
@@ -142,6 +145,7 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
               <span className="text-xs text-muted-foreground">Two invented hosts talk through this book&apos;s lessons, for walking or driving.</span>
             </span>
           </Link>
+          {bookGoal ? <BookGoal bookId={bookId} goal={bookGoal === "failed" ? "failed" : bookGoal.goal} known={bookGoal === "failed" ? [] : bookGoal.known} /> : null}
           <ScenarioWriter bookId={bookId} missing={withoutScenario} />
           {promotions === null ? (
             <p className="text-sm text-muted-foreground" role="status" data-testid="trying-failed">

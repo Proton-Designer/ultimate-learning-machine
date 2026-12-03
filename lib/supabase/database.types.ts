@@ -111,6 +111,26 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"book_goals": {
+                  Row: {
+                    "book_id": string,"goal": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "book_id": string,"goal": string,"user_id": string
+                  }
+                  Update: {
+                    "book_id"?: string,"goal"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "book_goals_book_fkey"
+      columns: ["user_id","book_id"]
+isOneToOne: true
+      referencedRelation: "books"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"book_recall_ideas": {
                   Row: {
                     "lesson_id": string,"mark": string | null,"recall_id": string,"user_id": string
