@@ -232,3 +232,16 @@ describe("coming from \"Listen in Stories\" on a lesson (the address names the s
     expect(said.at(-1)!.text).toBe("First story.");
   });
 });
+
+describe("watch", () => {
+  it("the picture shows the words being read and moves on with the next story; it can be hidden", () => {
+    render(<StoryPlayer stories={stories} />);
+    expect(screen.queryByTestId("watch")).not.toBeInTheDocument();
+    press("Watch");
+    expect(screen.getByTestId("caption")).toHaveTextContent("First story.");
+    press(/^Next/);
+    expect(screen.getByTestId("caption")).toHaveTextContent("Second story.");
+    press("Hide the picture");
+    expect(screen.queryByTestId("watch")).not.toBeInTheDocument();
+  });
+});
