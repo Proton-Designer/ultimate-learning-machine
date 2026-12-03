@@ -17,7 +17,7 @@ export interface LessonIdea {
   claim: string;
   quote: string;
   page: number | null;
-  /** The pipeline's order inside its book (lower comes first). */
+  /** The place on its book's lesson list (lower comes first), the order the book page lists them in. NOT the order of the book: see merge.ts. */
   rank: number;
   vector: number[] | null;
   vectorModel: string | null;
@@ -31,7 +31,7 @@ export interface ConceptSource {
   claim: string;
   quote: string;
   page: number | null;
-  /** 1-based place of this lesson among its book's shown lessons, and how many there are. */
+  /** 1-based place of this lesson on its book's lesson list, and how many lessons the list shows. Not a place in the book. */
   position: number;
   of: number;
 }
@@ -50,7 +50,7 @@ export interface Concept {
   joinedBy: "words" | "meaning" | "ai" | null;
 }
 
-/** The share of a book's lessons, from the front, that count as core even when no other book has the idea. */
+/** The share of a book's lesson list, from the top, that counts as core even when no other book has the idea. */
 export const CORE_SHARE = 0.2;
 
 interface Member {
@@ -91,7 +91,7 @@ function placed(lessons: readonly LessonIdea[]): Member[] {
     list.sort((a, b) => a.rank - b.rank || byText(a.lessonId, b.lessonId));
     list.forEach((lesson, i) => out.push({ prepared: prepare({ title: lesson.title, claim: lesson.claim, vector: lesson.vector, vectorModel: lesson.vectorModel }), lesson, position: i + 1, of: list.length }));
   }
-  // earliest in its own book first, so the best placed lesson starts an entry; ties by id so the map is the same on every load
+  // highest on its own book's lesson list first, so the best placed lesson starts an entry; ties by id so the map is the same on every load
   return out.sort((a, b) => place(a) - place(b) || byText(a.lesson.bookId, b.lesson.bookId) || byText(a.lesson.lessonId, b.lesson.lessonId));
 }
 
@@ -183,8 +183,10 @@ function toConcept(g: Group): Concept & { bestPlace: number } {
   const bookCount = g.books.size;
   const nearTop = lead.position <= Math.ceil(lead.of * CORE_SHARE);
   const core = bookCount > 1 || nearTop;
-  const spot = `idea ${lead.position} of ${lead.of} in ${lead.lesson.bookTitle}`;
-  const why = bookCount > 1 ? `Core: ${bookCount} of your books say it.` : nearTop ? `Core: near the front of its book (${spot}).` : `One book: ${spot}.`;
+  // The words speak of the LIST, never of the book: the order behind it (lessons.rank) is not where an idea stands in the book, and in a book whose ideas
+  // were all kept it was not a choice of what comes first either (merge.ts, clusterAndRank).
+  const list = `the lesson list of ${lead.lesson.bookTitle}`;
+  const why = bookCount > 1 ? `Core: ${bookCount} of your books say it.` : nearTop ? `Core: near the top of ${list} (number ${lead.position} of ${lead.of}).` : `One book: number ${lead.position} of ${lead.of} on ${list}.`;
   return {
     id: lead.lesson.lessonId,
     name: lead.lesson.title,
@@ -209,8 +211,8 @@ function toConcept(g: Group): Concept & { bestPlace: number } {
 }
 
 /**
- * Core ideas first: ideas in more books, then the ones nearest the front of their book. That one order puts every core entry before every other one (an idea
- * of two books is core; among one-book ideas the core ones are exactly those nearest the front), so core needs no sort rule of its own.
+ * Core ideas first: ideas in more books, then the ones nearest the top of their book's lesson list. That one order puts every core entry before every other one (an idea
+ * of two books is core; among one-book ideas the core ones are exactly those nearest the top), so core needs no sort rule of its own.
  */
 export function buildConcepts(lessons: readonly LessonIdea[], verdicts: Verdicts = NO_VERDICTS): Concept[] {
   return group(placed(lessons), verdicts)

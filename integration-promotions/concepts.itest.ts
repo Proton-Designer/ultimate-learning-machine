@@ -13,6 +13,9 @@ import type { Database } from "@/lib/supabase/database.types";
 
 const SIZE = 384;
 const unit = (at: number) => Array.from({ length: SIZE }, (_, i) => (i === at ? 1 : 0));
+// who is signed in, for the book page's own reading code
+const signedIn = vi.hoisted(() => ({ client: null as unknown, id: "" }));
+vi.mock("@/lib/supabase/auth", () => ({ requireUser: async () => ({ supabase: signedIn.client, userId: signedIn.id }) }));
 vi.mock("@/lib/ai/embeddings", () => ({
   getUserEmbeddings: async (_s: unknown, _u: unknown, texts: string[]) => ({ status: "ok", provider: "openai", embeddings: texts.map((t) => unit(t.length % SIZE)) }),
   embeddingModelTag: (provider: string) => `${provider}:text-embedding-3-small`,
@@ -134,6 +137,34 @@ describe("the concept map of one person, as two people", () => {
     const map = await concepts.fetchConceptMap(dbB, B);
     expect(map.withVector).toBe(1);
     expect(JSON.stringify(map)).toMatch(/Processing idea b/);
+  });
+});
+
+describe("what the concept map says about a lesson's number", () => {
+  it("the number is the lesson's place on its book's own page, and no line claims a place in the book", async () => {
+    const book = id("a", 5);
+    psqlAs(A, `insert into public.books (id, title, status) values ('${book}', 'Backwards', 'ready')`);
+    // the stored order runs against the pages: the lesson from page 30 is first on the list
+    for (const [k, rank, page, words] of [[50, 2, 1, "qa1 qb1 qc1"], [51, 0, 30, "qa2 qb2 qc2"], [52, 1, 12, "qa3 qb3 qc3"]] as const) {
+      psqlAs(A, `insert into public.book_sections (id, book_id, title) values ('${id("a", 100 + k)}', '${book}', 'S');
+        insert into public.source_chunks (id, book_id, section_id, text) values ('${id("a", 200 + k)}', '${book}', '${id("a", 100 + k)}', 't');
+        insert into public.lessons (id, book_id, section_id, source_chunk_id, title, core_claim, provenance_quote) values ('${id("a", k)}', '${book}', '${id("a", 100 + k)}', '${id("a", 200 + k)}', '${words}', '${words} claim${k}', 'quote')`);
+      psql(`update public.lessons set rank = ${rank}, page_ref = ${page} where id = '${id("a", k)}'`);
+    }
+    signedIn.client = dbA;
+    signedIn.id = A;
+    const { getBookDetail } = await import("@/lib/self-mastery/get-book-detail");
+    const onPage = (await getBookDetail(book))!.lessons.map((l) => l.id);
+    expect(onPage).toEqual([51, 52, 50].map((k) => id("a", k)));
+    const mine = (await concepts.fetchConceptMap(dbA, A)).concepts.filter((c) => c.sources.some((x) => x.bookId === book));
+    expect(mine).toHaveLength(3);
+    for (const concept of mine) {
+      const said = /\(?number (\d+) of (\d+)\b/.exec(concept.why);
+      expect(concept.why).toContain("the lesson list of Backwards");
+      expect(concept.why).not.toMatch(/front|of its book|in the book|picked/i);
+      expect([onPage[Number(said![1]) - 1], Number(said![2])]).toEqual([concept.sources[0]!.lessonId, onPage.length]);
+    }
+    psql(`delete from public.books where id = '${book}'`);
   });
 });
 
