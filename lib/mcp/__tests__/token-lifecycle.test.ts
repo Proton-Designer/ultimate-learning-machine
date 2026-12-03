@@ -10,7 +10,7 @@ import {
 } from "../tokens";
 
 /**
- * P4-12 (migration 215): token expiry, client kind, per-user live-token cap.
+ * token expiry, client kind, per-user live-token cap.
  *
  * Runs the REAL tokens.ts functions against an in-memory table, so what is
  * asserted is the row that ends up stored / the verdict on a stored row, not
@@ -39,8 +39,8 @@ function tokenRow(raw: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("P4-12 expiry: verifyAccessToken (live MCP/REST calls)", () => {
-  // THE POSITIVE CONTROL the task names: before P4-12 this token was accepted.
+describe("expiry: verifyAccessToken (live MCP/REST calls)", () => {
+  // THE POSITIVE CONTROL the task names: before that change this token was accepted.
   it("REJECTS a token whose expires_at is in the past", async () => {
     const db = makeFakeMcpDb({ mcp_access_tokens: [tokenRow("expired", { expires_at: iso(-60_000) })] });
     expect(await verifyAccessToken(db.client, "expired")).toBeNull();
@@ -62,7 +62,7 @@ describe("P4-12 expiry: verifyAccessToken (live MCP/REST calls)", () => {
   });
 });
 
-describe("P4-12 expiry: getLiveTokenById (scheduled fires)", () => {
+describe("expiry: getLiveTokenById (scheduled fires)", () => {
   it("REJECTS an expired token, so the scheduler denies the fire", async () => {
     const db = makeFakeMcpDb({ mcp_access_tokens: [tokenRow("expired", { expires_at: iso(-60_000) })] });
     expect(await getLiveTokenById(db.client, "tok-expired")).toBeNull();
@@ -74,7 +74,7 @@ describe("P4-12 expiry: getLiveTokenById (scheduled fires)", () => {
   });
 });
 
-describe("P4-12 createAccessToken: expiry + client kind are stored", () => {
+describe("createAccessToken: expiry + client kind are stored", () => {
   it("defaults to a never-expiring 'pat'", async () => {
     const db = makeFakeMcpDb({ mcp_access_tokens: [] });
     const res = await createAccessToken(db.client, U, "laptop", ["read"]);
@@ -105,7 +105,7 @@ describe("P4-12 createAccessToken: expiry + client kind are stored", () => {
   });
 });
 
-describe("P4-12 per-user live-token cap", () => {
+describe("per-user live-token cap", () => {
   it(`the cap is ${20}`, () => {
     expect(MAX_LIVE_TOKENS_PER_USER).toBe(20);
   });

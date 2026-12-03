@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { requestIpHash } from "./oauth";
 
 /**
- * P4-14: a cheap per-IP limit on FAILED authentication -- a bearer token that
+ * a cheap per-IP limit on FAILED authentication -- a bearer token that
  * was presented and rejected at /api/mcp or /api/v1, or an invalid_grant /
  * unknown client at /api/mcp/oauth/*. Over the limit, the route answers 429 +
  * Retry-After instead of 401/400, so a client (or script) guessing or looping
@@ -16,7 +16,7 @@ import { requestIpHash } from "./oauth";
  * touched only on the failure path, and the happy path pays nothing.
  *
  * "CHEAP": the source of truth is the DB bucket (public.mcp_rate_limit_note_failure,
- * migration 220) so it holds across serverless instances; a warm instance that
+ * the database file) so it holds across serverless instances; a warm instance that
  * already saw an IP go over the limit answers from a small in-memory map until
  * that window ends, skipping the RPC.
  *
@@ -26,7 +26,7 @@ import { requestIpHash } from "./oauth";
  * rate-limit.ts fails closed, because over-spend there has real cost.)
  *
  * The IP is never stored: the key is authfail:<HMAC-SHA256(the app secret, ip)>,
- * the same keyed hash P4-13's registration limit uses.
+ * the same keyed hash registration limit uses.
  */
 export const AUTH_FAILURE_LIMIT = 30;
 export const AUTH_FAILURE_WINDOW_SECONDS = 60;

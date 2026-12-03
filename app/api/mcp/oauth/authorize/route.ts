@@ -17,21 +17,21 @@ import { noteAuthFailure, tooManyAuthFailuresResponse } from "@/lib/mcp/auth-fai
  * optional, even though this app has exactly one user forever.
  *
  * "No login screen, no consent screen for a second user who doesn't exist"
- * (PROGRAM-PLAN.md's original framing) survives HALF true after the R2
- * red-team: no *login* screen beyond ULM's own existing one (this route
+ * survives HALF true after the
+ * red-team review: no *login* screen beyond ULM's own existing one (this route
  * checks the session ULM already has — a plain cookie, nothing new), but
  * a confirmation step DOES exist, because "which user" was never the
  * question a consent screen answers here — "does this look like the app you
  * meant to connect" is, and DCR's public /register endpoint means that
  * question can be asked by a stranger, not just by Claude.
  *
- * SIGN-IN RETURNS HERE (P4-13). An unauthenticated visitor gets a "sign in
+ * SIGN-IN RETURNS HERE. An unauthenticated visitor gets a "sign in
  * first" page linking to /login?next=<this authorize URL>; app/login honours
  * a same-origin `next` (lib/auth/safe-next.ts), so the connector flow resumes
  * instead of dumping the user on Home. (This app is multi-tenant: the
  * signed-out branch is a normal first-connect case, not a rare one.)
  *
- * ALSO P4-13:
+ * ALSO that change:
  *   - an omitted `scope` means READ only (was read+write); a client that wants
  *     to write must ask, and the consent page lists exactly what is requested.
  *   - `resource` (RFC 8707), if present, must be this server's /api/mcp.
@@ -103,7 +103,7 @@ async function resolveAuthorizeRequest(params: URLSearchParams, origins: string[
   if (parsedScopes === null) {
     return { stage: "client_error", message: "The app asked for a permission ULM does not have." };
   }
-  // P4-13: omitted scope = read only. Write access has to be asked for explicitly.
+  // omitted scope = read only. Write access has to be asked for explicitly.
   const scopes: McpScope[] = parsedScopes.length > 0 ? parsedScopes : ["read"];
   if (!isAllowedResource(resource, origins)) {
     return { stage: "client_error", message: "The requested resource is not this server's connector address." };
@@ -153,7 +153,7 @@ function html(body: string, status = 200): Response {
 }
 
 /**
- * P4-14: a "client_error" page (bad/missing client_id, unknown client,
+ * a "client_error" page (bad/missing client_id, unknown client,
  * redirect_uri mismatch) is exactly the shape a client guessing at
  * credentials produces, so it consumes a per-IP auth-failure bucket like
  * every other credential-failure path; over the limit it becomes 429.
@@ -207,7 +207,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   if (!connectorEnabled()) return connectorOffResponse();
-  // P4-13: refuse a consent decision that didn't come from our own page,
+  // refuse a consent decision that didn't come from our own page,
   // before reading the form or touching the session.
   const origins = ownOrigins();
   if (!isSameOriginRequest(request.headers, origins)) {

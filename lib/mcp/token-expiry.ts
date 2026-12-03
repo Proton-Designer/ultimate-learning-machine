@@ -1,5 +1,5 @@
 /**
- * P4-12: the expiry choices Settings offers when creating a personal access
+ * the expiry choices Settings offers when creating a personal access
  * token. Deliberately NOT server-only and dependency-free: the Settings form
  * (a Client Component) renders the same list the Server Action validates, so
  * the two can never drift.

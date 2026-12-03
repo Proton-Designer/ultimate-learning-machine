@@ -9,11 +9,11 @@ import {
 } from "../rate-limit";
 
 /**
- * P4-14: the limiter is one atomic RPC (public.mcp_rate_limit_consume,
- * migration 220). These tests pin what the app sends and how it reads the
+ * the limiter is one atomic RPC (public.mcp_rate_limit_consume,
+ * the database file). These tests pin what the app sends and how it reads the
  * answer. The atomicity itself (40 parallel calls -> exactly 30, denials
  * don't consume, per-user ceiling across tokens) was proven against a real
- * Postgres with a lock-less control -- see the P4-14 task Log.
+ * Postgres with a lock-less control -- see the notes of that change.
  */
 
 function rpcClient(result: { data: unknown; error: unknown }) {

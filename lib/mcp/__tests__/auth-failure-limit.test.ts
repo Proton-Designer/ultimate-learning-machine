@@ -11,7 +11,7 @@ import {
 import { hashRegistrationIp } from "../oauth";
 
 /**
- * P4-14: failed authentications (a presented-but-rejected bearer token, an
+ * failed authentications (a presented-but-rejected bearer token, an
  * invalid_grant) are counted per HMAC'd client IP; over the limit the route
  * answers 429 + Retry-After instead of the 401/400. Counting happens ONLY on
  * the failure path -- a good request never pays for it, and is never blocked

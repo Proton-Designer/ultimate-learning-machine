@@ -613,6 +613,42 @@ describe("RetrievalSessionOverlay", () => {
       await waitFor(() => expect(screen.getByText("Second")).toBeInTheDocument());
     });
 
+    describe("15g: 'You reviewed N cards' counts only ratings that were saved or are safely queued", () => {
+      async function twoCardSession(firstPass: { succeeded: string[]; failures: { id: string; cardId: string; error: string; classification: string }[] }) {
+        loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt"), card("c2", "Second")]));
+        revealCardAnswerMock.mockResolvedValue("Answer text");
+        finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 0, studyMethods: [] });
+        // call 1: the mount flush; call 2: the first grade; call 3: the second grade (fine)
+        replayPendingReviewsMock.mockReset().mockResolvedValueOnce({ succeeded: [], failures: [] }).mockResolvedValueOnce(firstPass).mockResolvedValue({ succeeded: ["x"], failures: [] });
+        const user = userEvent.setup();
+        render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+        for (const prompt of ["Only prompt", "Second"]) {
+          await waitFor(() => expect(screen.getByText(prompt)).toBeInTheDocument());
+          await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+          await waitFor(() => expect(screen.getByRole("button", { name: "Good" })).toBeInTheDocument());
+          await user.click(screen.getByRole("button", { name: "Good" }));
+        }
+        await waitFor(() => expect(screen.getByTestId("cards-reviewed")).toBeInTheDocument());
+      }
+
+      it("a rating that failed for good (permanent) is not counted: 1 of 2", async () => {
+        await twoCardSession({ succeeded: [], failures: [{ id: "q1", cardId: "c1", error: "rating must be 1..4", classification: "permanent" }] });
+        expect(screen.getByTestId("cards-reviewed")).toHaveTextContent("You reviewed 1 card.");
+      });
+      it("a rating given up on after too many tries (transient-exhausted) is not counted either", async () => {
+        await twoCardSession({ succeeded: [], failures: [{ id: "q1", cardId: "c1", error: "network", classification: "transient-exhausted" }] });
+        expect(screen.getByTestId("cards-reviewed")).toHaveTextContent("You reviewed 1 card.");
+      });
+      it("a rating still queued on this device (transient-retrying: it will be sent) IS counted: 2 of 2", async () => {
+        await twoCardSession({ succeeded: [], failures: [{ id: "q1", cardId: "c1", error: "network", classification: "transient-retrying" }] });
+        expect(screen.getByTestId("cards-reviewed")).toHaveTextContent("You reviewed 2 cards.");
+      });
+      it("a failure of ANOTHER card's earlier queued rating does not un-count this card", async () => {
+        await twoCardSession({ succeeded: [], failures: [{ id: "q0", cardId: "other-card", error: "rating must be 1..4", classification: "permanent" }] });
+        expect(screen.getByTestId("cards-reviewed")).toHaveTextContent("You reviewed 2 cards.");
+      });
+    });
+
     it("flushes any leftover queued reviews from an earlier interrupted session as soon as the session id is known", async () => {
       loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
       render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
