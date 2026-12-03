@@ -42,6 +42,7 @@ let dbA: SupabaseClient<Database>;
 let dbB: SupabaseClient<Database>;
 let connectorA: SupabaseClient<Database>;
 let anon: SupabaseClient<Database>;
+let server: SupabaseClient<Database>;
 let store: typeof import("@/lib/self-mastery/angles/store");
 let angles: typeof import("@/lib/self-mastery/angles/make");
 
@@ -76,6 +77,7 @@ beforeAll(async () => {
   dbB = client({ sub: B, role: "authenticated" });
   connectorA = client({ sub: A, role: "authenticated", ulm_connector: "true" });
   anon = client({ role: "anon" });
+  server = client({ role: "service_role" });
   store = await import("@/lib/self-mastery/angles/store");
   angles = await import("@/lib/self-mastery/angles/make");
 });
@@ -113,6 +115,11 @@ describe("more on an idea, as two people", () => {
     await expect(store.saveAngle(dbB, A, id("a", 11), text("taken"))).rejects.toMatchObject({ code: "42501" });
     expect((await dbB.from("lesson_angles").update({ user_id: A }).eq("user_id", B)).error?.code).toBe("42501");
     expect(count()).toBe("3");
+  });
+
+  it("the app's own reading asks for the person's rows, also where no row rule would hold it back (the server key)", async () => {
+    expect((await store.loadAngles(server, B, [id("a", 10), id("b", 10)])).angles.has(id("a", 10))).toBe(false);
+    expect((await store.loadAngles(server, A, [id("a", 10)])).angles.has(id("a", 10))).toBe(true);
   });
 
   it("a row cannot hang on another person's lesson, not even with the server key", async () => {
