@@ -45,7 +45,8 @@ insert into public.book_sections (id, book_id, title) values ('${sec}', '${book}
 insert into public.source_chunks (id, book_id, section_id, text) values ('${chunk}', '${book}', '${sec}', 'text');
 insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote, mechanism, action_template) values
   ('${id(who, 10)}', '${book}', '${sec}', '${chunk}', 'Visible lesson ${who}', 'q', 'Why ${who}', 'Do ${who}'),
-  ('${id(who, 11)}', '${book}', '${sec}', '${chunk}', 'Unselected lesson ${who}', 'q', 'm', 'a');
+  ('${id(who, 11)}', '${book}', '${sec}', '${chunk}', 'Unselected lesson ${who}', 'q', 'm', 'a'),
+  ('${id(who, 12)}', '${book}', '${sec}', '${chunk}', 'Cardless lesson ${who}', 'q', 'm', 'a');
 insert into public.cards (id, lesson_id, book_id, prompt_type, prompt, answer) values
   ('${id(who, 20)}', '${id(who, 10)}', '${book}', 'free_recall', 'Due question ${who}?', 'SECRET ANSWER ${who}'),
   ('${id(who, 21)}', '${id(who, 10)}', '${book}', 'free_recall', 'Future question ${who}?', 'a'),
@@ -61,6 +62,7 @@ insert into public.card_states (card_id) values ('${id(who, 20)}'), ('${id(who, 
         insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote, mechanism, action_template) values ('${id(who, 34)}', '${processing}', '${sec}', '${chunk}', 'Processing lesson ${who}', 'q', 'm', 'a')`.replace(/\$\{who\}/g, who));
   // lessons are selected when they have a rank; states: due now, due later, never reviewed (new), paused, hidden book
   psql(`update public.lessons set rank = 1 where id in ('${id(who, 10)}', '${id(who, 32)}', '${id(who, 34)}')`);
+  psql(`update public.lessons set rank = 2, status = 'archived' where id = '${id(who, 12)}'`); // selected, but it ended with no card: never shown
   psql(`update public.card_states set state = 'review', stability = 3, difficulty = 5, reps = 2, last_review_at = now() - interval '3 days', due_at = now() - interval '1 day' where card_id in ('${id(who, 20)}', '${id(who, 23)}', '${id(who, 33)}')`);
   psql(`update public.card_states set state = 'review', stability = 3, difficulty = 5, reps = 2, last_review_at = now() - interval '1 day', due_at = now() + interval '5 days' where card_id = '${id(who, 21)}'`);
   psql(`update public.cards set suspended_at = now(), suspended_reason = 'promotion_adopted' where id = '${id(who, 23)}'`);
@@ -85,7 +87,7 @@ const titles = (items: Awaited<ReturnType<typeof feed.buildFeed>>) => items.filt
 const prompts = (items: Awaited<ReturnType<typeof feed.buildFeed>>) => items.filter((i) => i.kind === "quiz").map((i) => (i as { prompt: string }).prompt);
 
 describe("the feed of one person, as two people", () => {
-  it("A sees only A's selected lessons of ready, visible books (not the unselected, hidden, still-processing or B's)", async () => {
+  it("A sees only A's selected, active lessons of ready, visible books (not the unselected, cardless, hidden, still-processing or B's)", async () => {
     const items = await feed.buildFeed(dbA as never, A);
     expect(titles(items)).toEqual(["Visible lesson a"]);
     const lesson = items.find((i) => i.kind === "lesson") as { why: string | null; action: string | null; bookTitle: string };

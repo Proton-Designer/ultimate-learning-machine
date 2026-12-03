@@ -59,6 +59,8 @@ if [ "$MODE" = stack ]; then
   # NOT planted here on purpose (equivalent on a real database): the `.is("books.deleted_at", null)` filter of the lessons (the embedded books rows are already cut by the
   # books row rule, so the filter is a second layer; the unit plant lessons_hidden_filter_removed covers its text), and `limitNew: 0` alone / the reason filter alone (each is
   # a second layer for the other; the combined plant below removes both).
+  plant st_lessons_not_active_shown "$BF" '    .eq("status", "active")
+' ''
   plant st_lessons_unfinished_book_shown "$BF" '    .eq("books.status", "ready")
 ' ''
   plant st_quiz_warm_up_dropped "$BF" 'e.reason === "due" || e.reason === "warm_up"' 'e.reason === "due"'
@@ -78,6 +80,8 @@ plant lessons_rest_dropped "$BF" '    else if (l < lessons.length) out.push(less
 plant lessons_user_filter_removed "$BF" '    .eq("user_id", userId)
 ' ''
 plant lessons_rank_filter_removed "$BF" '    .not("rank", "is", null)
+' ''
+plant lessons_status_filter_removed "$BF" '    .eq("status", "active")
 ' ''
 plant lessons_hidden_filter_removed "$BF" '    .is("books.deleted_at", null)
 ' ''

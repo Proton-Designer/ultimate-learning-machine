@@ -55,7 +55,8 @@ interface LessonRow {
 }
 
 /**
- * The person's own lessons that are selected (rank is set) in books that are ready and not hidden. The database's row rules already limit every row to the
+ * The person's own lessons that are selected (rank is set) and active, in books that are ready and not hidden. A ranked lesson that is not active (one that ended
+ * with no card stays "archived") is not shown by the book's page either. The database's row rules already limit every row to the
  * signed-in person; `user_id` is asked for as well so a mistake in a row rule could never show someone else's lesson here.
  */
 export async function fetchFeedLessons(client: TypedClient, userId: string): Promise<FeedLesson[]> {
@@ -63,6 +64,7 @@ export async function fetchFeedLessons(client: TypedClient, userId: string): Pro
     .from("lessons")
     .select("id, title, mechanism, action_template, books!inner(title, deleted_at, status)")
     .eq("user_id", userId)
+    .eq("status", "active")
     .not("rank", "is", null)
     .is("books.deleted_at", null)
     .eq("books.status", "ready")

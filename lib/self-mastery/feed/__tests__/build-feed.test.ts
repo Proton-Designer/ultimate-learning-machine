@@ -63,6 +63,7 @@ describe("fetchFeedLessons: only the person's own selected lessons of ready, vis
     expect(calls).toContainEqual(["from", ["lessons"]]);
     expect(calls).toContainEqual(["eq", ["user_id", "user-1"]]);
     expect(calls).toContainEqual(["not", ["rank", "is", null]]);
+    expect(calls).toContainEqual(["eq", ["status", "active"]]);
     expect(calls).toContainEqual(["is", ["books.deleted_at", null]]);
     expect(calls).toContainEqual(["eq", ["books.status", "ready"]]);
     expect(calls).toContainEqual(["order", ["rank", { ascending: true }]]);
