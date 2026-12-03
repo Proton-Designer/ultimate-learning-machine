@@ -18,6 +18,7 @@ vi.mock("../matches", () => ({ loadVerdicts: (...a: unknown[]) => loadVerdicts(.
 
 import { FEATURE, MAX_VECTORS_PER_RUN, TIME_BUDGET_MS, VECTORS_PER_REQUEST, planMatching, runMatching } from "../run-matching";
 import { MAX_PAIRS_PER_RUN, PAIRS_PER_REQUEST } from "../ask";
+import { COULD_NOT_READ } from "@/lib/ai/not-sent";
 
 const SIZE = 384;
 const same = Array.from({ length: SIZE }, (_, i) => (i === 0 ? 1 : 0));
@@ -133,7 +134,7 @@ describe("a run", () => {
     ["a vector of the wrong size", () => getUserEmbeddings.mockResolvedValue({ status: "ok", provider: "openai", embeddings: [[1], [1]] }), "failed"],
     ["a refused vector write", () => (updateError = { message: "no" }), "failed"],
     ["the monthly cap on the question", () => gatewayChat.mockResolvedValue({ ok: false, monthlyCapBlocked: true, message: "cap" }), "limit"],
-    ["no answer from the AI", () => gatewayChat.mockResolvedValue({ ok: false, message: "raw provider text" }), "failed"],
+    ["no answer from the AI", () => gatewayChat.mockResolvedValue({ ok: false, message: "raw provider text", attempts: 1 }), "failed"],
     ["an unreadable answer", () => gatewayChat.mockResolvedValue({ ok: true, content: "sure!" }), "failed"],
     ["an empty answer", () => gatewayChat.mockResolvedValue({ ok: true }), "failed"],
     ["a save that fails", () => saveAiVerdicts.mockRejectedValue(new Error("db words")), "failed"],
@@ -145,8 +146,13 @@ describe("a run", () => {
   });
   it("what was saved before a later failure is counted as kept", async () => {
     fetchConceptLibrary.mockResolvedValue({ lessons: Array.from({ length: 8 }, (_, i) => idea(`${i}`, i % 2 ? "a" : "b")), truncated: false });
-    gatewayChat.mockResolvedValueOnce(yes(PAIRS_PER_REQUEST)).mockResolvedValue({ ok: false, message: "x" });
-    expect(await runMatching(client, "u")).toMatchObject({ status: "failed", asked: PAIRS_PER_REQUEST, matched: PAIRS_PER_REQUEST, more: true });
+    gatewayChat.mockResolvedValueOnce(yes(PAIRS_PER_REQUEST)).mockResolvedValue({ ok: false, message: "x", attempts: 1 });
+    expect(await runMatching(client, "u")).toMatchObject({ status: "failed", message: "Your AI provider didn't answer.", asked: PAIRS_PER_REQUEST, matched: PAIRS_PER_REQUEST, more: true });
+  });
+  it("a request that was never sent is said as that, and earlier answers stay counted", async () => {
+    fetchConceptLibrary.mockResolvedValue({ lessons: Array.from({ length: 8 }, (_, i) => idea(`${i}`, i % 2 ? "a" : "b")), truncated: false });
+    gatewayChat.mockResolvedValueOnce(yes(PAIRS_PER_REQUEST)).mockResolvedValue({ ok: false, message: "Couldn't read your AI preference: db words" });
+    expect(await runMatching(client, "u")).toMatchObject({ status: "failed", message: `${COULD_NOT_READ}, so a request wasn't sent to your AI.`, asked: PAIRS_PER_REQUEST });
   });
   it("a pair the answer skips is not saved and counts as more to do", async () => {
     gatewayChat.mockResolvedValue({ ok: true, content: '{"answers":[]}' });

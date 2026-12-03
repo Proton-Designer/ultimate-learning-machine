@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { gatewayChat } from "@/lib/ai/gateway";
+import { NOT_SENT, notSent } from "@/lib/ai/not-sent";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import type { Database } from "@/lib/supabase/database.types";
 import { loadBookIdeas, type BookIdeas } from "./books";
@@ -119,6 +120,7 @@ export async function askTwoAuthors(client: TypedClient, userId: string, bookA: 
   if (!reply.ok) {
     if (reply.monthlyCapBlocked) return { status: "limit", message: reply.message ?? "You've reached your AI budget this month." };
     if (reply.noKey) return { status: "blocked", blocker: "no_key" };
+    if (notSent(reply)) return { status: "failed", message: `${NOT_SENT} Your problem is still here.` };
     return { status: "failed", message: "Your AI provider didn't answer. Your problem is still here." };
   }
   const read = reply.content ? readAnswer(reply.content, a.ideas.length, b.ideas.length) : null;

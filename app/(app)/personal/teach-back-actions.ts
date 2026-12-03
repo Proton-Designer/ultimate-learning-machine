@@ -42,6 +42,7 @@ export type SubmitTeachBackResult =
   | { outcome: "too_short" }
   | { outcome: "no_key" }
   | { outcome: "limit" }
+  | { outcome: "not_sent" }
   | { outcome: "unavailable" }
   | { outcome: "parse_failed" };
 

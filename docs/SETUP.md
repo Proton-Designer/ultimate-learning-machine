@@ -111,7 +111,7 @@ select vault.create_secret('<the cron secret>', 'cron_secret');
 ## 6. Storage (the `books` bucket)
 
 The first file creates a private bucket called `books`, where each person can only reach their own folder, and it is allowed to hold PDF, EPUB, plain text, markdown, HTML and JSON files up to 50 MB. A bucket called `books` that already existed is left as it was.
-**In the real project, the `books` bucket allows only PDF files, up to 200 MB, today. EPUB, text and markdown uploads are refused until its allowed types are changed.** To allow them: Supabase dashboard, Storage, the `books` bucket, edit, allowed MIME types; add `application/epub+zip`, `text/plain` and `text/markdown`. It must stay private. The app's own limit is still 50 MB per book whatever the bucket allows (section 2). Whether a higher storage upload limit is available depends on your plan: check.
+**In the real project, the `books` bucket allows only PDF files, up to 200 MB, today. EPUB, text and markdown uploads are refused until its allowed types are changed.** To allow them: Supabase dashboard, Storage, the `books` bucket, edit, allowed MIME types; add `application/epub+zip`, `text/plain` and `text/markdown`. It must stay private. The app's own limit is still 50 MB per book whatever the bucket allows (section 2). Supabase lists 50 MB as the largest file upload on its free plan, so set the bucket's file size limit to 50 MB (52428800 bytes) and the two agree. A bigger limit on another plan would not make the app take bigger books without the changes in section 2.
 
 ## 7. Sign-in settings (Supabase dashboard, Authentication)
 

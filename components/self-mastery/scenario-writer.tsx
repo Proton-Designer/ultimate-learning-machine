@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { COULD_NOT_READ } from "@/lib/ai/not-sent";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
 import { runSave, SLOW_SAVE_TIMEOUT_MS, type SaveProblem } from "@/lib/client/run-save";
 import { writeScenarioQuestions } from "@/app/(app)/library/scenario-actions";
@@ -21,6 +22,7 @@ export function describeRun(run: Result): string {
   const done = run.written > 0 ? `Wrote ${questions(run.written)}. ` : "";
   if (run.stopped === "no_key") return `${done}Writing needs your own AI key. Add one in Settings, then try again.`;
   if (run.stopped === "limit") return `${done}Stopped: this would go over your monthly AI spending limit.`;
+  if (run.stopped === "not_sent") return `${done}Stopped: ${COULD_NOT_READ}, so a request wasn't sent to your AI. Try again.`;
   if (run.stopped === "unavailable") return `${done}Your AI provider didn't answer. Try again later.`;
   if (run.stopped === "save_failed") return `${done}A question couldn't be saved. Try again.`;
   const bad = run.rejected > 0 ? `${run.rejected === 1 ? "One answer" : `${run.rejected} answers`} from the AI didn't pass the checks and ${run.rejected === 1 ? "was" : "were"} not saved. ` : "";
