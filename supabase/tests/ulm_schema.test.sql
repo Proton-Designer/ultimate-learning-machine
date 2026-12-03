@@ -1291,6 +1291,7 @@ begin
   perform ulm_test.expect_err($q$insert into public.feed_seen (user_id, lesson_id) values ('aaaaaaaa-0000-0000-0000-00000000000a', '9c400000-0000-0000-0000-0000000000a1')$q$, '42501');
   perform ulm_test.expect_err($q$insert into public.feature_opens (user_id, feature, day) values ('aaaaaaaa-0000-0000-0000-00000000000a', 'home', current_date)$q$, '42501');
   perform ulm_test.expect_err($q$update public.feed_seen set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$q$, '42501');
+  perform ulm_test.expect_err($q$update public.feed_seen set lesson_id = lesson_id$q$, '42501'); -- only the time of a mark can be changed
   perform ulm_test.expect_err($q$update public.feature_opens set feature = 'home'$q$, '42501');
 end $$;
 commit;
