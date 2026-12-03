@@ -91,6 +91,8 @@ end $$;
 insert into public.lesson_promotions (id, lesson_id, accepted_text) values ('${promo}', '${lesson}', 'Do it');
 insert into public.lesson_verdicts (promotion_id, verdict) values ('${promo}', 'adopted');
 insert into public.self_explanations (user_id, lesson_id, prompt) values (auth.uid(), '${lesson}', 'explain it');
+insert into public.lessons (book_id, title, provenance_quote) values ('${b1}', 'L2', 'q');
+insert into public.concept_matches (user_id, lesson_a, lesson_b, same, decided_by) select auth.uid(), least('${lesson}'::uuid, l.id), greatest('${lesson}'::uuid, l.id), true, 'ai' from public.lessons l where l.user_id = auth.uid() and l.id <> '${lesson}' limit 1;
 insert into public.user_api_keys (user_id, provider, encrypted_key, key_last4) values (auth.uid(), 'openai', 'ciphertext', 'abcd');
 insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.invalid/${userId}', 'p', 'k');
 select public.reader_save_position('${b1}', 120, null, now());
@@ -208,7 +210,7 @@ describe("deleting an account, against the real database and auth service", () =
     expect(total(aBefore)).toBeGreaterThan(15);
     // the tables A has rows in: the more of them, the more the "all gone" check proves
     const filled = Object.entries(aBefore).filter(([, n]) => n > 0).map(([t]) => t);
-    expect(filled).toEqual(expect.arrayContaining(["books", "lessons", "cards", "card_states", "reviews", "lesson_promotions", "lesson_verdicts", "self_explanations", "user_api_keys", "agent_jobs", "ingestion_jobs", "key_check_attempts", "push_subscriptions", "reader_positions", "study_sessions"]));
+    expect(filled).toEqual(expect.arrayContaining(["books", "lessons", "cards", "card_states", "reviews", "lesson_promotions", "lesson_verdicts", "self_explanations", "user_api_keys", "agent_jobs", "ingestion_jobs", "key_check_attempts", "push_subscriptions", "reader_positions", "study_sessions", "concept_matches"]));
     console.log(`account test: ${filled.length} tables hold rows of the person to be deleted: ${filled.join(", ")}`);
     await signInThisDevice(A);
     expect(jar.store.size).toBeGreaterThan(0);

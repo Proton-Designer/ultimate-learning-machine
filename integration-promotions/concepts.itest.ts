@@ -136,3 +136,82 @@ describe("the concept map of one person, as two people", () => {
     expect(JSON.stringify(map)).toMatch(/Processing idea b/);
   });
 });
+
+describe("saved matches (database file 20261203000100), as two people", () => {
+  let matches: typeof import("@/lib/self-mastery/concepts/matches");
+  let cA: SupabaseClient<Database>; // a connector session of A
+  let anon: SupabaseClient<Database>;
+  const a1 = id("a", 12), a2 = id("a", 13), b1 = id("b", 12), b2 = id("b", 13);
+  const rows = (user: string) => Number(psql(`select count(*) from public.concept_matches where user_id = '${user}'`));
+  const row = (user: string, x: string, y: string, same = true, by = "ai") =>
+    ({ user_id: user, lesson_a: x < y ? x : y, lesson_b: x < y ? y : x, same, decided_by: by });
+  beforeAll(async () => {
+    matches = await import("@/lib/self-mastery/concepts/matches");
+    cA = client({ sub: A, role: "authenticated", ulm_connector: "true" });
+    anon = client({ role: "anon" });
+    psql(`delete from public.concept_matches`);
+    psql(`update public.lessons set embedding = null, embedding_model = null where user_id = '${A}'`);
+  });
+
+  it("the AI's answer is saved by the person and the map joins the two, marked as an AI match", async () => {
+    expect((await concepts.fetchConceptMap(dbA, A)).concepts).toHaveLength(3);
+    await matches.saveAiVerdicts(dbA, A, null, [{ a: a2, b: a1, same: true }]);
+    const map = await concepts.fetchConceptMap(dbA, A);
+    expect(map.matchingAvailable).toBe(true);
+    expect(map.concepts).toHaveLength(2);
+    expect(map.concepts.find((c) => c.sources.some((s) => s.lessonId === a1))!.joinedBy).toBe("ai");
+    expect((await concepts.fetchConceptMap(dbB, B)).concepts.length).toBeGreaterThanOrEqual(3);
+  });
+  it("the person's 'not the same' replaces it, and a later AI answer does not bring it back", async () => {
+    await matches.savePersonSplit(dbA, A, [[a1, a2]]);
+    await matches.saveAiVerdicts(dbA, A, null, [{ a: a1, b: a2, same: true }]);
+    expect(psql(`select same::text || ' ' || decided_by from public.concept_matches where user_id = '${A}'`)).toBe("false person");
+    expect((await concepts.fetchConceptMap(dbA, A)).concepts).toHaveLength(3);
+  });
+  it("another person can neither read, change nor remove them", async () => {
+    expect((await dbB.from("concept_matches").select("*")).data).toEqual([]);
+    await dbB.from("concept_matches").update({ same: true }).eq("user_id", A);
+    await dbB.from("concept_matches").delete().eq("user_id", A);
+    expect(psql(`select same::text from public.concept_matches where user_id = '${A}'`)).toBe("false");
+    expect((await matches.loadVerdicts(dbB, A)).verdicts.size).toBe(0);
+  });
+  it("nobody can write a row for another person, or with another person's lesson (not even the server key)", async () => {
+    expect((await dbB.from("concept_matches").insert(row(A, a1, id("a", 10)))).error).not.toBeNull(); // as A
+    expect((await dbB.from("concept_matches").insert(row(B, a1, b1))).error).not.toBeNull(); // with A's lesson
+    expect((await dbB.from("concept_matches").insert(row(B, b1, a2))).error).not.toBeNull();
+    await expect(matches.savePersonSplit(dbB, B, [[b1, a1]])).rejects.toBeTruthy();
+    expect((await client({ role: "service_role" }).from("concept_matches").insert(row(B, a1, b1))).error?.code).toBe("23503");
+    expect(rows(B)).toBe(0);
+    expect(rows(A)).toBe(1);
+  });
+  it("a connector session cannot add, change or remove them", async () => {
+    expect((await cA.from("concept_matches").insert(row(A, a1, id("a", 10)))).error?.code).toBe("42501");
+    await cA.from("concept_matches").update({ same: true }).eq("user_id", A);
+    await cA.from("concept_matches").delete().eq("user_id", A);
+    expect(psql(`select count(*) || ' ' || bool_or(same)::text from public.concept_matches where user_id = '${A}'`)).toBe("1 false");
+  });
+  it("signed out: no reading, no writing", async () => {
+    expect((await anon.from("concept_matches").select("*")).error?.code).toBe("42501");
+    expect((await anon.from("concept_matches").insert(row(A, a1, id("a", 10)))).error?.code).toBe("42501");
+    expect((await anon.from("concept_matches").delete().eq("user_id", A)).error?.code).toBe("42501");
+    expect(rows(A)).toBe(1);
+  });
+  it("refuses the pair the wrong way round, a lesson with itself, and an unknown decider", async () => {
+    for (const bad of [{ ...row(A, a1, id("a", 10)), lesson_a: a1, lesson_b: id("a", 10) }, { ...row(A, a1, a1) }, { ...row(A, a1, id("a", 10)), lesson_a: id("a", 10), lesson_b: a1, decided_by: "robot" }]) {
+      expect((await dbA.from("concept_matches").insert(bad)).error?.code, JSON.stringify(bad)).toBe("23514");
+    }
+  });
+  it("a row goes with either of its lessons", async () => {
+    await matches.saveAiVerdicts(dbB, B, null, [{ a: b1, b: b2, same: true }, { a: id("b", 10), b: id("b", 11), same: true }]);
+    expect(rows(B)).toBe(2);
+    psql(`delete from public.lessons where id = '${b2}'`);
+    expect(rows(B)).toBe(1);
+    psql(`delete from public.lessons where id = '${id("b", 10)}'`);
+    expect(rows(B)).toBe(0);
+  });
+  it("rows go when the account is purged", async () => {
+    expect(rows(A)).toBe(1);
+    psql(`select public.purge_user_data('${A}'::uuid)`);
+    expect(rows(A)).toBe(0);
+  });
+});

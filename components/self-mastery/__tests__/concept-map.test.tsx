@@ -11,7 +11,7 @@ const shared = [
   lesson("l1", "A", "Space your practice", "Spreading study sessions over days beats cramming them into one.", "Quote from A"),
   lesson("l2", "B", "Spaced practice beats cramming", "Study spread across several days is remembered better than one cramming session.", "Quote from B"),
 ];
-const mapOf = (lessons: LessonIdea[], extra: Partial<ConceptMap> = {}): ConceptMap => ({ concepts: buildConcepts(lessons), bookCount: new Set(lessons.map((l) => l.bookId)).size, lessonCount: lessons.length, withVector: 0, truncated: false, ...extra });
+const mapOf = (lessons: LessonIdea[], extra: Partial<ConceptMap> = {}): ConceptMap => ({ concepts: buildConcepts(lessons), matchingAvailable: true, bookCount: new Set(lessons.map((l) => l.bookId)).size, lessonCount: lessons.length, withVector: 0, truncated: false, ...extra });
 
 describe("the concept map screen", () => {
   it("a shared idea is one entry with both books, each with its own wording, quote and a link to its lesson", () => {

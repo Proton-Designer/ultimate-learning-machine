@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft, Network } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
+import { ConceptMatching, SplitButton } from "./concept-matching";
 import type { Concept, ConceptSource } from "@/lib/self-mastery/concepts/build-concepts";
 import type { ConceptMap } from "@/lib/self-mastery/concepts/fetch-concepts";
 
@@ -46,12 +47,18 @@ function Entry({ concept }: { concept: Concept }) {
           {concept.why}
           {concept.joinedBy === "words" ? " Grouped because the wording is close." : concept.joinedBy === "meaning" ? " Grouped because the meaning is close." : ""}
         </p>
+        {concept.joinedBy === "ai" ? (
+          <p className="break-words text-xs font-medium text-primary" data-testid="concept-ai-match">
+            AI match: your AI said these are the same idea. It can be wrong.
+          </p>
+        ) : null}
       </div>
       <ul className="flex min-w-0 flex-col gap-3" aria-label={`Where “${concept.name}” comes from`}>
         {concept.sources.map((s) => (
           <Source key={s.lessonId} source={s} name={concept.name} />
         ))}
       </ul>
+      {concept.joinedBy === "ai" ? <SplitButton lessonIds={concept.sources.map((s) => s.lessonId)} name={concept.name} /> : null}
     </li>
   );
 }
@@ -93,6 +100,7 @@ export function ConceptMapView({ map }: { map: ConceptMap }) {
           {note}
         </p>
       ) : null}
+      {map.bookCount > 1 && map.matchingAvailable ? <ConceptMatching /> : null}
       {map.truncated ? (
         <p role="status" className="text-sm text-muted-foreground">
           Your library is very large: this map shows the first {map.lessonCount} lessons.

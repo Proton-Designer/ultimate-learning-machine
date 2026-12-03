@@ -303,6 +303,9 @@ begin
   insert into public.user_ai_preferences (user_id) values (auth.uid());
   insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.invalid/a', 'p', 'k');
   insert into public.self_explanations (user_id, lesson_id, prompt) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'explain it');
+  insert into public.lessons (id, book_id, title, provenance_quote) values ('a4000000-0000-0000-0000-0000000000e1', 'a1000000-0000-0000-0000-000000000001', 'L2', 'q');
+  insert into public.concept_matches (user_id, lesson_a, lesson_b, same, decided_by) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-0000000000e1', true, 'ai');
+  perform ulm_test.expect_err($q$insert into public.concept_matches (user_id, lesson_a, lesson_b, same, decided_by) values (auth.uid(), 'a4000000-0000-0000-0000-0000000000e1', 'a4000000-0000-0000-0000-000000000001', true, 'ai')$q$, '23514'); -- the pair the other way round
   perform ulm_test.expect_err($q$insert into public.ai_feedback_notes (user_id, kind, card_id, attempt_text, feedback_text) values (auth.uid(), 'answer_feedback', 'a5000000-0000-0000-0000-000000000001', 'my answer', 'good')$q$, '42501'); -- user wrote an ai_feedback_note directly
   insert into public.mcp_access_tokens (user_id, token_hash, token_last4, scopes) values (auth.uid(), repeat('a', 64), 'wxyz', array['read']);
   perform public.enqueue_agent_job('self_mastery.answer_feedback', 'card', 'a5000000-0000-0000-0000-000000000001', '{"x":1}'::jsonb, 5);

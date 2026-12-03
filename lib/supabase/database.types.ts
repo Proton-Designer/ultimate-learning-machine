@@ -279,6 +279,32 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"concept_matches": {
+                  Row: {
+                    "decided_at": string,"decided_by": string,"lesson_a": string,"lesson_b": string,"model": string | null,"same": boolean,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "decided_at"?: string,"decided_by": string,"lesson_a": string,"lesson_b": string,"model"?: string | null,"same": boolean,"user_id": string
+                  }
+                  Update: {
+                    "decided_at"?: string,"decided_by"?: string,"lesson_a"?: string,"lesson_b"?: string,"model"?: string | null,"same"?: boolean,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "concept_matches_lesson_a_fkey"
+      columns: ["user_id","lesson_a"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    },{
+      foreignKeyName: "concept_matches_lesson_b_fkey"
+      columns: ["user_id","lesson_b"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"lesson_verdicts": {
                   Row: {
                     "id": string,"promotion_id": string,"reason": string | null,"user_id": string,"verdict": Database["public"]['Enums']["lesson_verdict"],"verdict_at": string

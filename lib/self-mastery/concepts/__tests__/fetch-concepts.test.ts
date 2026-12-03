@@ -44,7 +44,7 @@ describe("fetching the concept map", () => {
   });
   it("no books: nothing else is asked", async () => {
     const { client, queries } = fakeClient(() => ({ data: [], error: null }));
-    expect(await fetchConceptMap(client, "u")).toEqual({ concepts: [], bookCount: 0, lessonCount: 0, withVector: 0, truncated: false });
+    expect(await fetchConceptMap(client, "u")).toEqual({ concepts: [], matchingAvailable: true, bookCount: 0, lessonCount: 0, withVector: 0, truncated: false });
     expect(queries).toHaveLength(1);
   });
   it("vectors are asked for only when there is more than one book", async () => {

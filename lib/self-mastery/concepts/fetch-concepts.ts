@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { buildConcepts, type Concept, type LessonIdea } from "./build-concepts";
+import { loadVerdicts } from "./matches";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -9,8 +10,15 @@ type TypedClient = SupabaseClient<Database>;
 export const PAGE_SIZE = 500;
 export const MAX_LESSONS = 3000;
 
+export interface ConceptLibrary {
+  lessons: LessonIdea[];
+  truncated: boolean;
+}
+
 export interface ConceptMap {
   concepts: Concept[];
+  /** False when the table for saved matches is not in the database yet: the button to find matches is not offered. */
+  matchingAvailable: boolean;
   /** Ready, visible books that have at least one lesson in the map. */
   bookCount: number;
   lessonCount: number;
@@ -47,14 +55,14 @@ export function parseVector(raw: unknown): number[] | null {
 }
 
 /**
- * The person's concept map: their active, selected lessons of ready, visible books. The row rules already limit every row to the signed-in person;
+ * The lessons of the person's concept map: their active, selected lessons of ready, visible books. The row rules already limit every row to the signed-in person;
  * `user_id` is asked for as well so a mistake in a row rule could never show someone else's idea here. Reading only; no AI call.
  */
-export async function fetchConceptMap(client: TypedClient, userId: string): Promise<ConceptMap> {
+export async function fetchConceptLibrary(client: TypedClient, userId: string): Promise<ConceptLibrary> {
   const books = await client.from("books").select("id, title").eq("user_id", userId).eq("status", "ready").is("deleted_at", null);
   if (books.error) throw books.error;
   const titles = new Map((books.data ?? []).map((b) => [b.id, b.title]));
-  if (titles.size === 0) return { concepts: [], bookCount: 0, lessonCount: 0, withVector: 0, truncated: false };
+  if (titles.size === 0) return { lessons: [], truncated: false };
 
   // vectors are big, and with one book there is nothing to compare
   const columns = `id, book_id, title, core_claim, mechanism, provenance_quote, page_ref, rank${titles.size > 1 ? ", embedding, embedding_model" : ""}`;
@@ -101,9 +109,19 @@ export async function fetchConceptMap(client: TypedClient, userId: string): Prom
     ];
   });
 
+  return { lessons, truncated };
+}
+
+/** The person's concept map: their ideas, grouped, with the saved answers applied. */
+export async function fetchConceptMap(client: TypedClient, userId: string): Promise<ConceptMap> {
+  const { lessons, truncated } = await fetchConceptLibrary(client, userId);
+  // a saved answer is always about two books, so with one book there is nothing to read
+  const books = new Set(lessons.map((l) => l.bookId)).size;
+  const { available, verdicts } = books > 1 ? await loadVerdicts(client, userId) : { available: true, verdicts: undefined };
   return {
-    concepts: buildConcepts(lessons),
-    bookCount: new Set(lessons.map((l) => l.bookId)).size,
+    concepts: buildConcepts(lessons, verdicts),
+    matchingAvailable: available,
+    bookCount: books,
     lessonCount: lessons.length,
     withVector: lessons.filter((l) => l.vector).length,
     truncated,

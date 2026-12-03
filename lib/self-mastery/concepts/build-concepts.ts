@@ -1,4 +1,5 @@
 import { VECTOR_WORD_FLOOR, overlap, prepare, sameIdea, type Prepared } from "./similarity";
+import { pairKey, type Verdicts } from "./verdicts";
 
 /**
  * The concept map (card F3): the person's lessons from all their books, with the same idea from DIFFERENT books put into one entry. Pure; no AI call.
@@ -45,8 +46,8 @@ export interface Concept {
   core: boolean;
   /** One line saying why it is ranked where it is. */
   why: string;
-  /** How the books were joined; null for an idea found in one book. */
-  joinedBy: "words" | "meaning" | null;
+  /** How the books were joined; null for an idea found in one book. "ai": at least one pair is joined only because the person's AI said so. */
+  joinedBy: "words" | "meaning" | "ai" | null;
 }
 
 /** The share of a book's lessons, from the front, that count as core even when no other book has the idea. */
@@ -63,6 +64,16 @@ interface Group {
   members: Member[];
   books: Set<string>;
   meaning: boolean;
+  ai: boolean;
+}
+
+const NO_VERDICTS: Verdicts = new Map();
+
+/** A saved answer comes before the rules: "not the same" keeps two lessons apart, the AI's "same" joins them. */
+function judge(a: Member, b: Member, verdicts: Verdicts): "words" | "meaning" | "ai" | null {
+  const saved = verdicts.get(pairKey(a.lesson.lessonId, b.lesson.lessonId));
+  if (saved && !saved.same) return null;
+  return sameIdea(a.prepared, b.prepared) ?? (saved?.same ? "ai" : null);
 }
 
 const place = (m: Member) => (m.position - 1) / m.of;
@@ -104,39 +115,63 @@ function addTo(index: Map<string, number[]>, key: string, i: number) {
   else index.set(key, [i]);
 }
 
-function group(members: Member[]): Group[] {
+/** lesson id -> the lessons a saved "same" answer pairs it with. */
+function partners(verdicts: Verdicts): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [key, v] of verdicts) {
+    if (!v.same) continue;
+    const [x, y] = key.split(" ") as [string, string];
+    for (const [from, to] of [[x, y], [y, x]] as const) {
+      const list = out.get(from);
+      if (list) list.push(to);
+      else out.set(from, [to]);
+    }
+  }
+  return out;
+}
+
+function group(members: Member[], verdicts: Verdicts): Group[] {
   const groups: Group[] = [];
   const byWord = new Map<string, number[]>();
   const wordless = new Map<string, number[]>();
+  const paired = partners(verdicts);
+  const groupOf = new Map<string, number>();
   for (const m of members) {
-    let best: { group: Group; score: number; meaning: boolean } | null = null;
-    for (const i of candidates(m, byWord, wordless)) {
+    let best: { index: number; group: Group; score: number; meaning: boolean; ai: boolean } | null = null;
+    const byAnswer = (paired.get(m.lesson.lessonId) ?? []).flatMap((id) => groupOf.get(id) ?? []);
+    const worth = byAnswer.length === 0 ? candidates(m, byWord, wordless) : [...new Set([...candidates(m, byWord, wordless), ...byAnswer])].sort((x, y) => x - y);
+    for (const i of worth) {
       const g = groups[i]!;
       if (g.books.has(m.lesson.bookId)) continue;
       let score = 0;
       let meaning = false;
+      let ai = false;
       let all = true;
       for (const other of g.members) {
-        const how = sameIdea(other.prepared, m.prepared);
+        const how = judge(other, m, verdicts);
         if (how === null) {
           all = false;
           break;
         }
         meaning ||= how === "meaning";
+        ai ||= how === "ai";
         score += overlap(other.prepared.content, m.prepared.content);
       }
       if (!all) continue;
       score /= g.members.length;
-      if (!best || score > best.score) best = { group: g, score, meaning };
+      if (!best || score > best.score) best = { index: i, group: g, score, meaning, ai };
     }
     if (best) {
       best.group.members.push(m);
       best.group.books.add(m.lesson.bookId);
       best.group.meaning ||= best.meaning;
+      best.group.ai ||= best.ai;
+      groupOf.set(m.lesson.lessonId, best.index);
     } else {
       for (const word of m.prepared.content) addTo(byWord, word, groups.length);
       if (m.prepared.content.size === 0) addTo(wordless, m.prepared.exact, groups.length);
-      groups.push({ members: [m], books: new Set([m.lesson.bookId]), meaning: false });
+      groupOf.set(m.lesson.lessonId, groups.length);
+      groups.push({ members: [m], books: new Set([m.lesson.bookId]), meaning: false, ai: false });
     }
   }
   return groups;
@@ -168,7 +203,7 @@ function toConcept(g: Group): Concept & { bestPlace: number } {
     bookCount,
     core,
     why,
-    joinedBy: bookCount > 1 ? (g.meaning ? "meaning" : "words") : null,
+    joinedBy: bookCount > 1 ? (g.ai ? "ai" : g.meaning ? "meaning" : "words") : null,
     bestPlace: place(lead),
   };
 }
@@ -177,8 +212,8 @@ function toConcept(g: Group): Concept & { bestPlace: number } {
  * Core ideas first: ideas in more books, then the ones nearest the front of their book. That one order puts every core entry before every other one (an idea
  * of two books is core; among one-book ideas the core ones are exactly those nearest the front), so core needs no sort rule of its own.
  */
-export function buildConcepts(lessons: readonly LessonIdea[]): Concept[] {
-  return group(placed(lessons))
+export function buildConcepts(lessons: readonly LessonIdea[], verdicts: Verdicts = NO_VERDICTS): Concept[] {
+  return group(placed(lessons), verdicts)
     .map(toConcept)
     .sort((a, b) => b.bookCount - a.bookCount || a.bestPlace - b.bestPlace || byText(a.name, b.name) || byText(a.id, b.id))
     .map(({ bestPlace: _bestPlace, ...concept }) => concept);
