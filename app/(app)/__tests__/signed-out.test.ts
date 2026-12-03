@@ -173,6 +173,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/settings/connection-actions.ts": () => import("@/app/(app)/settings/connection-actions"),
       "app/(app)/feed/actions.ts": () => import("@/app/(app)/feed/actions"),
       "app/(app)/library/concepts/actions.ts": () => import("@/app/(app)/library/concepts/actions"),
+      "app/(app)/library/concepts/two-authors/actions.ts": () => import("@/app/(app)/library/concepts/two-authors/actions"),
       "app/(app)/library/[bookId]/example-actions.ts": () => import("@/app/(app)/library/[bookId]/example-actions"),
       "app/(app)/library/[bookId]/story-actions.ts": () => import("@/app/(app)/library/[bookId]/story-actions"),
       "app/(app)/library/[bookId]/podcast/actions.ts": () => import("@/app/(app)/library/[bookId]/podcast/actions"),
@@ -225,6 +226,7 @@ describe("signed out: every private page and server action refuses and touches n
       "/read/[bookId]": async () =>
         (await import("@/app/(app)/read/[bookId]/page")).default({ params: Promise.resolve({ bookId: ID }), searchParams: Promise.resolve({}) }),
       "/read/speed-test": async () => (await import("@/app/(app)/read/speed-test/page")).default(),
+      "/library/concepts/two-authors": async () => (await import("@/app/(app)/library/concepts/two-authors/page")).default(),
       "/review": async () => (await import("@/app/(app)/review/page")).default(),
       "/review/weak-spots": async () => (await import("@/app/(app)/review/weak-spots/page")).default(),
       "/settings": async () => (await import("@/app/(app)/settings/page")).default(),

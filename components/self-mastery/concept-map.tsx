@@ -107,6 +107,11 @@ export function ConceptMapView({ map, skill = null, filter = null }: { map: Conc
           {note}
         </p>
       ) : null}
+      {map.bookCount > 1 ? (
+        <Link href="/library/concepts/two-authors" className="inline-flex min-h-11 w-fit items-center text-sm font-medium underline underline-offset-4" data-testid="two-authors-link">
+          How would two authors handle a problem of yours?
+        </Link>
+      ) : null}
       {map.bookCount > 1 && map.matchingAvailable ? <ConceptMatching /> : null}
       {map.truncated ? (
         <p role="status" className="text-sm text-muted-foreground">

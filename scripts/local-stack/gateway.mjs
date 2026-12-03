@@ -184,6 +184,10 @@ function fakeText(json) {
   if (typeof system === "string" && /wrote from memory/i.test(system)) {
     return JSON.stringify({ ideas: [{ n: 1, group: "remembered" }, { n: 2, group: "missed" }] });
   }
+  // "how would both authors handle this?": a whole made-up answer that names two ideas of the first book, one of the second, and one that was never sent
+  if (typeof system === "string" && /how the thinking of two books/i.test(system)) {
+    return JSON.stringify({ a: { answer: "Local fake answer from the first book: you would start with one small block of time. No real AI service was used.", ideas: ["a1", "a2"] }, b: { answer: "Local fake answer from the second book: you would make the first step easy.", ideas: ["b1", "b99"] }, compare: "Local fake: both start small; they differ on how often." });
+  }
   if (typeof system === "string" && /scenario question/i.test(system)) {
     return JSON.stringify({
       scenario_prompt: "Local fake: your new hires sat through one long briefing and by Friday nobody follows the closing routine. Which idea applies, and what would you change?",
