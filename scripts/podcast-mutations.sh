@@ -22,6 +22,15 @@ run_tests() {
   else npx vitest run "${UNIT[@]}" 2>&1; fi
 }
 
+# a run that fails without a failing test (a file that no longer loads, say) proves nothing
+verdict() { # name rc output
+  local first
+  first=$(echo "$3" | grep -m1 -E '×' | cut -c1-150)
+  if [ "$2" -eq 0 ]; then echo "PLANT $1 ($MODE): NOT CAUGHT (the tests still pass)"; bad=$((bad + 1))
+  elif [ -z "$first" ]; then echo "PLANT $1 ($MODE): RUN FAILED WITH NO FAILING TEST (not counted)"; echo "$3" | tail -8; bad=$((bad + 1))
+  else echo "PLANT $1 ($MODE): caught -> $first"; fi
+}
+
 plant() { # name file old new
   local name="$1" file="$2" old="$3" new="$4"
   if [ -n "${ONLY:-}" ] && [[ ",$ONLY," != *",$name,"* ]]; then return; fi
@@ -39,8 +48,7 @@ PY
   then echo "PLANT $name: PATTERN NOT FOUND"; bad=$((bad + 1)); restore; return; fi
   out=$(run_tests); rc=$?
   restore
-  if [ $rc -eq 0 ]; then echo "PLANT $name ($MODE): NOT CAUGHT (the tests still pass)"; bad=$((bad + 1))
-  else echo "PLANT $name ($MODE): caught -> $(echo "$out" | grep -m1 -E '^ *(FAIL|AssertionError|Error)|×' | cut -c1-150)"; fi
+  verdict "$name" $rc "$out"
 }
 
 STORE=lib/self-mastery/podcast/store.ts
@@ -79,8 +87,7 @@ if [ "$MODE" = stack ]; then
     echo "$weaken" | apply_sql >/dev/null || { echo "PLANT $name: SQL FAILED"; bad=$((bad + 1)); return; }
     out=$(run_tests); rc=$?
     { echo "$undo;"; cat "$MIG"; } | apply_sql >/dev/null 2>&1 || { echo "PLANT $name: COULD NOT RESTORE"; exit 1; }
-    if [ $rc -eq 0 ]; then echo "PLANT $name (sql): NOT CAUGHT (the tests still pass)"; bad=$((bad + 1))
-    else echo "PLANT $name (sql): caught -> $(echo "$out" | grep -m1 -E '×' | cut -c1-150)"; fi
+    verdict "$name" $rc "$out"
   }
   check() { echo "alter table public.lesson_stories drop constraint $1"; }
   back() { echo "alter table public.lesson_stories add constraint $1 check ($2)"; }
@@ -166,7 +173,10 @@ plant hook_ignores_voice_for "$HOOK" '...(live.current.voiceFor?.(word) ?? { voi
 plant names_never_said "$PLAYER" 'const sayNames = choice.mode === "one";' 'const sayNames = false;'
 plant voices_not_fixed "$PLAYER" '    setFixed(choice);
 ' ''
-plant pause_forgotten "$PLAYER" 'onClick={() => (resume.current = pause())}' 'onClick={() => void pause()}'
+plant pause_forgotten "$PLAYER" '      resume.current = word;
+      setCurrent(partAt(starts, word));
+    },' '      setCurrent(partAt(starts, word));
+    },'
 plant next_resumes_old "$PLAYER" '    resume.current = null;
     if (speaking)' '    if (speaking)'
 plant speed_not_applied "$PLAYER" '    restart();

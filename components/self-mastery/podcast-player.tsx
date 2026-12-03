@@ -98,7 +98,7 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
               <SkipBack aria-hidden className="size-4" /> Previous
             </Button>
             {speaking ? (
-              <Button type="button" className="min-h-11" onClick={() => (resume.current = pause())}>
+              <Button type="button" className="min-h-11" onClick={() => void pause()}>
                 <Pause aria-hidden className="size-4" /> Pause
               </Button>
             ) : (
