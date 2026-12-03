@@ -33,7 +33,7 @@ describe("validateSelfMasterySettings", () => {
   it("the ranges and defaults agree with the database and the session ceiling", () => {
     expect(MAX_DAILY_NEW_LIMIT).toBe(50); // user_settings_daily_new_limit_check (0..50)
     expect(DEFAULT_DAILY_NEW_LIMIT).toBe(5); // column default
-    expect(DEFAULT_SESSION_MINUTES).toBe(8); // column default
+    expect(DEFAULT_SESSION_MINUTES).toBe(12); // column default
     expect(MIN_SESSION_MINUTES).toBe(5);
     expect(MAX_SESSION_MINUTES).toBe(QUEUE_MAX_SESSION_MINUTES); // one definition of the 20-minute ceiling
   });
