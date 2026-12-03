@@ -107,6 +107,7 @@ describe("evaluateTeachBack (P2-18)", () => {
       ],
       gapFeedback:
         "You captured the core claim but didn't mention WHY delayed recall is stronger -- the retrieval effort itself is what strengthens the trace.",
+      grade: null,
     });
   });
 
