@@ -24,6 +24,7 @@ import {
   type LessonContext,
 } from "@/lib/self-mastery/session/build-session";
 import { computeMedianElapsedMs, previewSession } from "@/lib/self-mastery/session/queue-limits";
+import { buildDrillSession } from "@/lib/self-mastery/weak-spots/drill";
 import type { BuiltSession, SessionCompletionResult } from "@/lib/self-mastery/session/types";
 import type { StudyMethodId } from "@/lib/self-mastery/study-methods";
 
@@ -64,6 +65,13 @@ export async function loadTodaysSession(): Promise<BuiltSession> {
   const { supabase, userId } = await requireUser();
   const { localDate, timezone } = await resolveLocalDate();
   return buildTodaysSession(supabase, { userId, localDate, timezone, now: new Date() });
+}
+
+/** "Drill these": a review of the person's weak spots only. Who and which cards are worked out here from their own saved answers: the screen sends nothing. */
+export async function loadDrillSession(): Promise<BuiltSession> {
+  const { supabase, userId } = await requireUser();
+  const { localDate, timezone } = await resolveLocalDate();
+  return buildDrillSession(supabase, { userId, localDate, timezone });
 }
 
 /**

@@ -384,7 +384,7 @@ export async function fetchCardState(client: TypedClient, userId: string, cardId
  * callers already read through a de-duplicated view since a chip row maps
  * ids to labels, not the raw array length.
  */
-async function recordStudyMethods(client: TypedClient, sessionId: string, methods: readonly StudyMethodId[]): Promise<void> {
+export async function recordStudyMethods(client: TypedClient, sessionId: string, methods: readonly StudyMethodId[]): Promise<void> {
   if (methods.length === 0) return;
   const { data, error } = await client.from("study_sessions").select("study_methods").eq("id", sessionId).single();
   if (error) throw error;
