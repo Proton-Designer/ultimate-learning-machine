@@ -1,4 +1,4 @@
-import { zipSync, strToU8 } from "fflate";
+import { Zip, zipSync, strToU8, type ZipInputFile } from "fflate";
 
 /** Build a minimal valid EPUB in memory. */
 export function makeEpub(opts: {
@@ -95,3 +95,34 @@ export const LOREM = [
   "The quick brown fox jumps over the lazy dog while the sun sets slowly behind the distant hills,",
   "and every creature in the valley settles down for the long quiet night that is coming soon after.",
 ];
+
+/**
+ * A zip in which every name holds the same bytes, packed ONCE: for the very large entries of the size-cap tests, where packing each copy separately took
+ * seconds and ran into the time limit on a busy machine. The result is an ordinary deflated zip (a test holds it equal to the data).
+ */
+export function zipOfCopies(names: string[], data: Uint8Array): Uint8Array {
+  const one = zipSync({ x: data });
+  // the first local file header of that one-entry zip: checksum, packed size, then the packed bytes after the name and extra fields
+  const header = new DataView(one.buffer, one.byteOffset);
+  const crc = header.getUint32(14, true);
+  const start = 30 + header.getUint16(26, true) + header.getUint16(28, true);
+  const packed = one.subarray(start, start + header.getUint32(18, true));
+  const parts: Uint8Array[] = [];
+  const zip = new Zip((error, part) => {
+    if (error) throw error;
+    parts.push(part);
+  });
+  for (const filename of names) {
+    const file: ZipInputFile = { filename, size: data.length, crc, compression: 8 };
+    zip.add(file);
+    file.ondata!(null, packed.slice(), true);
+  }
+  zip.end();
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
