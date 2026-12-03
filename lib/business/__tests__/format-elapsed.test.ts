@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatElapsedDuration, elapsedMinutesSince } from "../format-elapsed";
+import { formatClock, formatElapsedDuration, elapsedMinutesSince } from "../format-elapsed";
 
 describe("formatElapsedDuration", () => {
   it("shows 0m for less than a minute elapsed", () => {
@@ -64,5 +64,18 @@ describe("elapsedMinutesSince", () => {
     const start = "2026-08-26T12:05:00.000Z";
     const now = new Date("2026-08-26T12:00:00.000Z");
     expect(elapsedMinutesSince(start, now)).toBe(0);
+  });
+});
+
+describe("formatClock", () => {
+  it("counts seconds, minutes and hours", () => {
+    expect(formatClock(0)).toBe("0:00");
+    expect(formatClock(7_999)).toBe("0:07");
+    expect(formatClock(60_000)).toBe("1:00");
+    expect(formatClock(12 * 60_000 + 40_000)).toBe("12:40");
+    expect(formatClock(3_600_000 + 5 * 60_000 + 3_000)).toBe("1:05:03");
+  });
+  it("never shows a negative clock", () => {
+    expect(formatClock(-5_000)).toBe("0:00");
   });
 });

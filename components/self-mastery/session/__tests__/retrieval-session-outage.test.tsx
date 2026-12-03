@@ -53,7 +53,7 @@ beforeEach(() => {
   revealCardAnswerMock.mockResolvedValue("An answer");
   fetchCurrentCardStateMock.mockResolvedValue(null);
   replay.mockResolvedValue({ succeeded: ["x"], failures: [] });
-  finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, studyMethods: [] });
+  finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, studyMethods: [], cardsReviewed: 1 });
 });
 afterEach(() => {
   vi.useRealTimers();

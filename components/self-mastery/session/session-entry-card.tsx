@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { BookOpen } from "lucide-react";
 import { IconChip } from "@/components/ui/icon-chip";
 import { RetrievalSessionOverlay } from "./retrieval-session-overlay";
@@ -65,7 +66,40 @@ export function SessionEntryCard({
             ? "Done for today"
             : "Nothing due today";
   const waiting = dueSummary.dueCount - due + (dueSummary.newCount - fresh);
-  const buttonLabel = due > 0 || fresh > 0 ? "Start" : "Review anyway";
+  const hasSession = due > 0 || fresh > 0;
+  // Nothing for a session to take. Offering a button here only opened "Nothing due today", so there is none. When the only thing waiting is
+  // new cards over the person's daily limit, the card says so and points at the setting (the limit itself is never raised from here).
+  const overLimit = !hasSession ? dueSummary.newCount : 0;
+
+  const body = (
+    <>
+      <IconChip icon={BookOpen} accent="success" />
+      <div className="flex-1">
+        <div className="text-sm font-medium">{label}</div>
+        <div className="text-xs text-muted-foreground">{waiting > 0 ? `ULM · ${waiting} ${dueSummary.newAllowanceSpent && due === 0 ? "new waiting" : "more waiting"}` : "ULM"}</div>
+        {overLimit > 0 ? (
+          <p data-testid="new-cards-over-limit" className="mt-1.5 text-xs text-muted-foreground">
+            {overLimit === 1 ? "1 new card is waiting" : `${overLimit} new cards are waiting`}, but you have reached your limit for today. To study more, raise{" "}
+            <Link href="/settings" className="underline underline-offset-4">
+              New cards per day
+            </Link>{" "}
+            in Settings.
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+
+  // Both states keep the overlay at the SAME place in the tree (second child): grading the last card refreshes the counts so the card flips to
+  // "no session" while the overlay is still open on its end screen, and the overlay must not be unmounted by that.
+  if (!hasSession) {
+    return (
+      <>
+        <div className="flex w-full items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 text-left">{body}</div>
+        <RetrievalSessionOverlay open={open} onClose={() => setOpen(false)} />
+      </>
+    );
+  }
 
   return (
     <>
@@ -74,11 +108,7 @@ export function SessionEntryCard({
         onClick={() => setOpen(true)}
         className="flex w-full items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 text-left transition-colors hover:bg-accent/50"
       >
-        <IconChip icon={BookOpen} accent="success" />
-        <div className="flex-1">
-          <div className="text-sm font-medium">{label}</div>
-          <div className="text-xs text-muted-foreground">{waiting > 0 ? `ULM · ${waiting} ${dueSummary.newAllowanceSpent && due === 0 ? "new waiting" : "more waiting"}` : "ULM"}</div>
-        </div>
+        {body}
         {/* A styled span, not a nested <button> -- the whole card above is
             already the single tap target (same discipline TaskRowList's
             own RemoveButton comment documents: a button inside a button is
@@ -87,7 +117,7 @@ export function SessionEntryCard({
           aria-hidden
           className="rounded-lg border border-border bg-background px-2.5 py-1 text-sm font-medium"
         >
-          {buttonLabel}
+          Start
         </span>
       </button>
       <RetrievalSessionOverlay open={open} onClose={() => setOpen(false)} />

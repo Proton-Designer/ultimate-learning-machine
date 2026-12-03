@@ -26,7 +26,7 @@ describe("searchMyLibrary", () => {
   });
 
   it("returns whatever searchLibrary returns, unmodified", async () => {
-    const result = { mode: "semantic" as const, hits: [{ chunkId: "c1", bookId: "b1", bookTitle: "T", excerpt: "e", pageStart: null, pageEnd: null, similarity: 0.9 }] };
+    const result = { mode: "semantic" as const, hits: [{ chunkId: "c1", bookId: "b1", bookTitle: "T", excerpt: "e", pageStart: null, pageEnd: null, similarity: 0.9 }], unindexedHits: [] };
     searchLibraryMock.mockResolvedValue(result);
     expect(await searchMyLibrary("habits")).toEqual(result);
   });

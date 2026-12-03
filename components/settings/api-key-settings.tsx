@@ -92,9 +92,10 @@ export function ApiKeySettings({
   return (
     <div className="flex flex-col gap-5">
       <p className="text-sm text-muted-foreground">
-        Everything in ULM works without this. A few extras are powered by an outside AI service, which charges
-        for use — so rather than build that cost into the app, you can connect your own account if you want those
-        extras. Nothing here is required, and skipping it costs you nothing.
+        An AI key is what turns a book into lessons and cards, and it powers ranked search and AI feedback. A book
+        can&apos;t be processed until you add a key or connect an agent. Reading, your library and the cards you already
+        have work without one. The AI service charges for use, so ULM doesn&apos;t build that cost in: you connect your
+        own account, and nothing is charged until you do.
       </p>
 
       {!storageConfigured ? (

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RetrievalSessionOverlay } from "../retrieval-session-overlay";
 import type { BuiltSession, SessionCard } from "@/lib/self-mastery/session/types";
@@ -167,6 +167,7 @@ describe("RetrievalSessionOverlay", () => {
       freezeConsumed: null,
       effortfulWin: null,
       dueTomorrow: 0,
+      cardsReviewed: 1,
       studyMethods: [],
     });
     const user = userEvent.setup();
@@ -188,6 +189,58 @@ describe("RetrievalSessionOverlay", () => {
     await waitFor(() => expect(screen.getByText("Session complete.")).toBeInTheDocument());
   });
 
+  it("15e P6: the end screen says how many cards were reviewed (one card: singular), and the clock above a card is a real running clock, not '0m'", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+      revealCardAnswerMock.mockResolvedValue("Answer text");
+      finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 1, studyMethods: [] });
+      const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+      render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+      await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+      expect(screen.getByTestId("card-clock")).toHaveTextContent("0:00");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7_000);
+      });
+      expect(screen.getByTestId("card-clock")).toHaveTextContent(/^0:0[6-8]$/); // seconds really count up
+      await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Good" })).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "Good" }));
+      await waitFor(() => expect(screen.getByText("Session complete.")).toBeInTheDocument());
+      expect(screen.getByTestId("cards-reviewed")).toHaveTextContent("You reviewed 1 card.");
+      expect(screen.getByTestId("cards-reviewed")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("15e P6: the summary shows the database's count when it is larger (a session opened again later), and never fewer than the cards graded on this screen", async () => {
+    loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+    revealCardAnswerMock.mockResolvedValue("Answer text");
+    finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 9, totalSessions: 2, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 8, studyMethods: [] });
+    const user = userEvent.setup();
+    render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Easy" })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Easy" }));
+    await waitFor(() => expect(screen.getByTestId("cards-reviewed")).toHaveTextContent("You reviewed 8 cards."));
+    expect(screen.getByTestId("cards-reviewed")).toBeVisible();
+  });
+
+  it("15e P6: when the database count is 0 (its count failed, or the grade is still queued) the screen's own count shows", async () => {
+    loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
+    revealCardAnswerMock.mockResolvedValue("Answer text");
+    finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 0, studyMethods: [] });
+    const user = userEvent.setup();
+    render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Good" })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Good" }));
+    await waitFor(() => expect(screen.getByTestId("cards-reviewed")).toHaveTextContent("You reviewed 1 card."));
+  });
+
   it("an empty typed answer is submitted as-is, never blocked", async () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
     revealCardAnswerMock.mockResolvedValue("Answer text");
@@ -200,6 +253,7 @@ describe("RetrievalSessionOverlay", () => {
       freezeConsumed: null,
       effortfulWin: null,
       dueTomorrow: 2,
+      cardsReviewed: 1,
       studyMethods: [],
     });
     const user = userEvent.setup();
@@ -225,6 +279,7 @@ describe("RetrievalSessionOverlay", () => {
       freezeConsumed: null,
       effortfulWin: { kind: "deck_complete", bookId: "b1", bookTitle: "Meditations" },
       dueTomorrow: 3,
+      cardsReviewed: 1,
       studyMethods: [],
     });
     const user = userEvent.setup();
@@ -253,6 +308,7 @@ describe("RetrievalSessionOverlay", () => {
       freezeConsumed: null,
       effortfulWin: null,
       dueTomorrow: 0,
+      cardsReviewed: 1,
       studyMethods: ["retrieval", "interleave"],
     });
     const user = userEvent.setup();
@@ -279,6 +335,7 @@ describe("RetrievalSessionOverlay", () => {
       freezeConsumed: null,
       effortfulWin: null,
       dueTomorrow: 0,
+      cardsReviewed: 1,
       studyMethods: [],
     });
     const user = userEvent.setup();
@@ -518,6 +575,7 @@ describe("RetrievalSessionOverlay", () => {
         freezeConsumed: null,
         effortfulWin: null,
         dueTomorrow: 0,
+        cardsReviewed: 1,
         studyMethods: [],
       });
       const user = userEvent.setup();

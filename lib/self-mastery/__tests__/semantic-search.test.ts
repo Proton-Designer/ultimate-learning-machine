@@ -10,17 +10,17 @@ vi.mock("@/lib/ai/embeddings", () => ({
 
 type Call = { method: string; args: unknown[] };
 
-function makeClient(opts: { textRows?: unknown[]; rpcRows?: unknown[]; rpcError?: unknown }) {
+function makeClient(opts: { textRows?: unknown[]; rpcRows?: unknown[]; rpcError?: unknown; textError?: unknown }) {
   const calls: Call[] = [];
   const from = vi.fn(() => {
     const chain: Record<string, unknown> = {};
-    for (const method of ["select", "eq", "is", "ilike", "order", "limit"]) {
+    for (const method of ["select", "eq", "is", "ilike", "or", "order", "limit"]) {
       chain[method] = vi.fn((...args: unknown[]) => {
         calls.push({ method, args });
         return chain;
       });
     }
-    chain.then = (resolve: (v: { data: unknown; error: unknown }) => void) => resolve({ data: opts.textRows ?? [], error: null });
+    chain.then = (resolve: (v: { data: unknown; error: unknown }) => void) => resolve({ data: opts.textRows ?? [], error: opts.textError ?? null });
     return chain;
   });
   const rpc = vi.fn((fn: string, args: Record<string, unknown>) => {
@@ -96,6 +96,7 @@ describe("searchLibrary", () => {
     expect(result).toEqual({
       mode: "semantic",
       hits: [{ chunkId: "c1", bookId: "b1", bookTitle: "Atomic Habits", excerpt: "a claim about habits", pageStart: 12, pageEnd: 13, similarity: 0.87 }],
+      unindexedHits: [],
     });
     const rpcCall = calls.find((c) => c.method === "rpc:match_source_chunks");
     expect(rpcCall?.args[0]).toEqual({ p_query_embedding: "[0.1,0.2,0.3]", p_embedding_model: "openai:text-embedding-3-small", p_match_count: 8 });
@@ -141,5 +142,66 @@ describe("searchLibrary", () => {
     const result = await searchLibrary(client, "u1", "habits");
     expect(result).toEqual({ mode: "unavailable", message: "You've reached your AI budget for 2026-12." });
     expect(calls).toHaveLength(0);
+  });
+
+  describe("P7: books with no index are still found, by plain text", () => {
+    it("with a key, a second lookup finds plain matches only among chunks this model cannot see (no vector, or another model's), scoped and without hidden books", async () => {
+      getUserEmbeddingsMock.mockResolvedValueOnce({ status: "ok", embeddings: [[0.1]], provider: "openai" });
+      const { client, calls } = makeClient({
+        rpcRows: [],
+        textRows: [{ id: "c7", book_id: "b7", text: "a passage about habits", page_start: 4, page_end: 4, books: { title: "Never Indexed" } }],
+      });
+      const result = await searchLibrary(client, "u1", "habits");
+      if (result.mode !== "semantic") throw new Error("expected semantic mode");
+      expect(result.unindexedHits).toEqual([{ chunkId: "c7", bookId: "b7", bookTitle: "Never Indexed", excerpt: "a passage about habits", pageStart: 4, pageEnd: 4, similarity: null }]);
+      expect(calls.some((c) => c.method === "eq" && c.args[0] === "user_id" && c.args[1] === "u1")).toBe(true);
+      expect(calls.some((c) => c.method === "is" && c.args[0] === "books.deleted_at" && c.args[1] === null)).toBe(true);
+      expect(calls.some((c) => c.method === "ilike" && c.args[0] === "text" && c.args[1] === "%habits%")).toBe(true);
+      const orCall = calls.find((c) => c.method === "or")!;
+      expect(orCall.args[0]).toBe('embedding.is.null,embedding_model.is.null,embedding_model.neq."openai:text-embedding-3-small"');
+    });
+
+    it("the plain lookup uses the tag of the provider in use (google's, not openai's)", async () => {
+      getUserEmbeddingsMock.mockResolvedValueOnce({ status: "ok", embeddings: [[0.1]], provider: "google" });
+      const { client, calls } = makeClient({ rpcRows: [] });
+      await searchLibrary(client, "u1", "habits");
+      expect(String(calls.find((c) => c.method === "or")!.args[0])).toContain('"google:gemini-embedding-001"');
+    });
+
+    it("the person's words are escaped in that lookup too (a % is a % and the quote in a model tag cannot be reached by the query)", async () => {
+      getUserEmbeddingsMock.mockResolvedValueOnce({ status: "ok", embeddings: [[0.1]], provider: "openai" });
+      const { client, calls } = makeClient({ rpcRows: [] });
+      await searchLibrary(client, "u1", '50%_off",embedding.is.null');
+      expect(calls.find((c) => c.method === "ilike")!.args[1]).toBe('%50\\%\\_off",embedding.is.null%');
+      expect(String(calls.find((c) => c.method === "or")!.args[0])).not.toContain("50");
+    });
+
+    it("a failed plain lookup never hides the ranked results (they come back, with none of the extra)", async () => {
+      getUserEmbeddingsMock.mockResolvedValueOnce({ status: "ok", embeddings: [[0.1]], provider: "openai" });
+      const { client } = makeClient({
+        rpcRows: [{ id: "c1", book_id: "b1", book_title: "T", text: "x", page_start: null, page_end: null, similarity: 0.5 }],
+        textError: { message: "boom" },
+      });
+      const result = await searchLibrary(client, "u1", "habits");
+      if (result.mode !== "semantic") throw new Error("expected semantic mode");
+      expect(result.hits).toHaveLength(1);
+      expect(result.unindexedHits).toEqual([]);
+    });
+
+    it("without a key the whole search is plain text already: no 'not indexed' filter and no second list", async () => {
+      getUserEmbeddingsMock.mockResolvedValueOnce({ status: "no_key" });
+      const { client, calls } = makeClient({ textRows: [] });
+      const result = await searchLibrary(client, "u1", "habits");
+      expect(result.mode).toBe("text");
+      expect(calls.some((c) => c.method === "or")).toBe(false);
+    });
+
+    it("the lookup is bounded (8 rows) and never writes anything: it only selects", async () => {
+      getUserEmbeddingsMock.mockResolvedValueOnce({ status: "ok", embeddings: [[0.1]], provider: "openai" });
+      const { client, calls } = makeClient({ rpcRows: [] });
+      await searchLibrary(client, "u1", "habits");
+      expect(calls.find((c) => c.method === "limit")!.args[0]).toBe(8);
+      expect(calls.filter((c) => /insert|update|upsert|delete/.test(c.method))).toHaveLength(0);
+    });
   });
 });

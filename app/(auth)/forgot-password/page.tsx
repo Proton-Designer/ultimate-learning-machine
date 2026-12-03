@@ -10,7 +10,7 @@ export default function ForgotPasswordPage() {
       <AuthForm action={requestPasswordReset} submitLabel="Send link" pendingLabel="Sending…">
         <Field id="email" label="Email" type="email" autoComplete="email" />
       </AuthForm>
-      <Link href="/login" className="text-sm underline underline-offset-4">
+      <Link href="/login" className="text-sm underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center">
         Back to sign in
       </Link>
     </AuthCard>
