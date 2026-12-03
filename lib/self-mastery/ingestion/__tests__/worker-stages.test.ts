@@ -53,7 +53,7 @@ function makeSupabaseWithLessons(
                 not(column: string, operator: string, value: unknown) {
                   notSpy?.(column, operator, value);
                   return {
-                    order: async () => ({ data: lessons, error: null }),
+                    order: async () => ({ data: lessons.map((l, i) => ({ rank: i, ...l })), error: null }), // merging ranks 0, 1, 2, ...
                   };
                 },
               };
@@ -284,6 +284,75 @@ describe("verifying_grounding stage — fail-closed on no real provider (R43)", 
     });
 
     expect(updateVals).toEqual({ status: "rejected", rank: null });
+  });
+
+  describe("a rejected idea drops out of the list while it is walked", () => {
+    /** Keeps ranks like the table does: a rejected idea leaves the ranked list. Returns the claims in the order they were asked about. */
+    async function walk(verdictOf: (claim: string) => string, opts: { failOnceOn?: string } = {}) {
+      const rows: { id: string; rank: number | null; core_claim: string; provenance_quote: string }[] = ["a", "b", "c", "d"].map((claim, i) => ({ id: `l-${claim}`, rank: i, core_claim: claim, provenance_quote: "q" }));
+      const asked: string[] = [];
+      let failOnceOn = opts.failOnceOn;
+      const { DevShimProvider } = await import("../llm/dev-shim-provider");
+      vi.mocked(DevShimProvider.fromEnv).mockReturnValue({
+        checkEntailment: async ({ claim }: { claim: string }) => {
+          asked.push(claim);
+          if (claim === failOnceOn) {
+            failOnceOn = undefined;
+            throw new Error("provider timed out");
+          }
+          return { verdict: verdictOf(claim), reason: "r" };
+        },
+        lastUsage: { promptTokens: 1, completionTokens: 1 },
+      } as never);
+      const supabase = {
+        from: () => ({
+          select: () => ({
+            eq: () => ({ not: () => ({ order: async () => ({ data: rows.filter((r) => r.rank !== null).map((r) => ({ ...r })), error: null }) }) }),
+          }),
+          update: (vals: { rank: number | null }) => ({
+            eq: (_col: string, id: string) => ({
+              eq: async () => {
+                rows.find((r) => r.id === id)!.rank = vals.rank;
+                return { error: null };
+              },
+            }),
+          }),
+        }),
+      };
+      const { STAGE_HANDLERS } = await import("../worker-stages");
+      let cursor: number | null = 0;
+      let stage = "verifying_grounding";
+      for (let steps = 0; stage === "verifying_grounding" && steps < 20; steps++) {
+        try {
+          const result = await STAGE_HANDLERS.verifying_grounding!({ job: { id: "job-1", book_id: "book-1", cursor_chunk_index: cursor } as never, supabase: supabase as never });
+          stage = result.nextStage;
+          cursor = result.nextChunkIndex;
+        } catch {
+          // the same place is tried again, as the job does
+        }
+      }
+      return { asked, stage, left: rows.filter((r) => r.rank !== null).map((r) => r.core_claim) };
+    }
+    beforeEach(() => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("every idea is asked about once when the first is rejected", async () => {
+      expect(await walk((c) => (c === "a" ? "CONTRADICTS" : "SUPPORTS"))).toEqual({ asked: ["a", "b", "c", "d"], stage: "generating_cards", left: ["b", "c", "d"] });
+    });
+    it("two rejected in a row, and the last one", async () => {
+      expect(await walk((c) => (c === "a" ? "SUPPORTS" : "UNRELATED"))).toEqual({ asked: ["a", "b", "c", "d"], stage: "generating_cards", left: ["a"] });
+    });
+    it("all rejected", async () => {
+      expect(await walk(() => "UNRELATED")).toEqual({ asked: ["a", "b", "c", "d"], stage: "generating_cards", left: [] });
+    });
+    it("a failed check after a rejected idea is tried again and nothing is passed over", async () => {
+      expect(await walk((c) => (c === "a" ? "UNRELATED" : "SUPPORTS"), { failOnceOn: "b" })).toEqual({ asked: ["a", "b", "b", "c", "d"], stage: "generating_cards", left: ["b", "c", "d"] });
+    });
   });
 
   it("item 7: CONTRADICTS logs at a higher severity (console.error) than UNRELATED (console.warn) -- not the same severity even though the DB action is identical", async () => {
