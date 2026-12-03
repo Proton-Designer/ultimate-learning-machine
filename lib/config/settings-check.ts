@@ -6,7 +6,7 @@
  * command line script (scripts/check-settings.ts) can both load it without the rest of the app.
  */
 
-export type ProblemKind = "missing" | "has_spaces" | "too_short" | "not_a_web_address" | "not_a_whole_number" | "must_be_true_or_false" | "same_as_another" | "looks_like_a_placeholder" | "not_a_push_key" | "not_mailto_or_https";
+export type ProblemKind = "missing" | "has_spaces" | "too_short" | "not_a_web_address" | "not_a_whole_number" | "must_be_true_or_false" | "same_as_another" | "looks_like_a_placeholder" | "not_a_push_key" | "not_mailto_or_https" | "not_the_app_address";
 
 export interface SettingProblem {
   name: string;
@@ -27,6 +27,7 @@ export const PROBLEM_TEXT: Readonly<Record<ProblemKind, string>> = {
   looks_like_a_placeholder: "still looks like the example text from the template",
   not_a_push_key: "does not look like a web push key (20 to 200 letters, digits, - or _)",
   not_mailto_or_https: "must be a mailto: address or an https:// address",
+  not_the_app_address: "must be the app's own https address with nothing after the host name (like https://ulm.example.com)",
 };
 
 export const KEY_MIN_LENGTH = 20;
@@ -43,6 +44,9 @@ const VAPID_PUBLIC = "NEXT_PUBLIC_VAPID_PUBLIC_KEY";
 const VAPID_PRIVATE = "VAPID_PRIVATE_KEY";
 const VAPID_SUBJECT = "VAPID_SUBJECT";
 const CRON_SECRET = "CRON_SECRET";
+const CONNECTOR_SWITCH = "ULM_CONNECTOR_ENABLED";
+const PUBLIC_URL = "ULM_PUBLIC_URL";
+const SIGNING_KEY = "SUPABASE_LEGACY_JWT_SECRET";
 
 /** Names of the settings the app cannot run properly without. */
 export const REQUIRED_SETTINGS: readonly string[] = [URL_SETTING, ANON_KEY, SERVICE_KEY, ENCRYPTION_SECRET, INGESTION_SECRET];
@@ -55,7 +59,12 @@ export const OPTIONAL_SETTINGS: readonly string[] = [
   VAPID_PRIVATE,
   VAPID_SUBJECT,
   CRON_SECRET,
+  CONNECTOR_SWITCH,
+  PUBLIC_URL,
+  SIGNING_KEY,
 ];
+/** The three settings of the AI connector: the switch, the app's own public address, and the key that signs the short session the connector uses. */
+export const CONNECTOR_GROUP: readonly string[] = [CONNECTOR_SWITCH, PUBLIC_URL, SIGNING_KEY];
 /** The three web push (VAPID) settings: all set or all empty. Same shape rules as lib/notifications/vapid.ts. */
 export const VAPID_SETTINGS: readonly string[] = [VAPID_PUBLIC, VAPID_PRIVATE, VAPID_SUBJECT];
 const PUSH_KEY_SHAPE = /^[A-Za-z0-9_-]{20,200}$/;
@@ -123,6 +132,47 @@ function checkVapid(env: Env): SettingProblem[] {
   return problems;
 }
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]", "::1", "localhost"]);
+
+/** The same rule as lib/mcp/public-origin.ts (kept in step by a test): an https address with a host and nothing after it; http only for this computer, outside production. */
+function checkAppAddress(env: Env): SettingProblem | null {
+  const v = present(env, PUBLIC_URL);
+  if (v === null) return { name: PUBLIC_URL, kind: "missing" };
+  if (/\s/.test(v)) return { name: PUBLIC_URL, kind: "has_spaces" };
+  let url: URL;
+  try {
+    url = new URL(v);
+  } catch {
+    return { name: PUBLIC_URL, kind: "not_a_web_address" };
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return { name: PUBLIC_URL, kind: "not_a_web_address" };
+  if (url.username || url.password || url.search || url.hash) return { name: PUBLIC_URL, kind: "not_the_app_address" };
+  if (url.pathname !== "/" || v.replace(/\/+$/, "").includes("/", v.indexOf("//") + 2)) return { name: PUBLIC_URL, kind: "not_the_app_address" };
+  if (!url.hostname) return { name: PUBLIC_URL, kind: "not_the_app_address" };
+  if (url.protocol === "https:") return null;
+  return LOOPBACK_HOSTS.has(url.hostname) && env.NODE_ENV !== "production" ? null : { name: PUBLIC_URL, kind: "not_the_app_address" };
+}
+
+/**
+ * The connector: the switch is optional and must be exactly true or false. When it is true the public address and the signing key are
+ * required and must be well formed; when it is off or left out they may be left out, but a value that is there must still be well formed.
+ */
+function checkConnector(env: Env): SettingProblem[] {
+  const problems: SettingProblem[] = [];
+  const sw = checkOptionalBool(env, CONNECTOR_SWITCH);
+  if (sw) problems.push(sw);
+  const on = env[CONNECTOR_SWITCH] === "true";
+  if (on || present(env, PUBLIC_URL) !== null) {
+    const p = checkAppAddress(env);
+    if (p) problems.push(p);
+  }
+  if (on || present(env, SIGNING_KEY) !== null) {
+    const p = checkText(env, SIGNING_KEY, SECRET_MIN_LENGTH);
+    if (p) problems.push(p);
+  }
+  return problems;
+}
+
 /** CRON_SECRET guards the "cards are due" timer. Left out (or empty) = the timer call is refused; set = it must be a real secret. */
 function checkCronSecret(env: Env): SettingProblem | null {
   return present(env, CRON_SECRET) === null ? null : checkText(env, CRON_SECRET, SECRET_MIN_LENGTH);
@@ -142,6 +192,7 @@ export function checkSettings(env: Env): SettingProblem[] {
   add(checkText(env, INGESTION_SECRET, SECRET_MIN_LENGTH));
   add(checkCronSecret(env));
   problems.push(...checkVapid(env));
+  problems.push(...checkConnector(env));
 
   // Two settings that must be different values, judged only when both are otherwise fine.
   const bad = new Set(problems.map((p) => p.name));
@@ -151,6 +202,8 @@ export function checkSettings(env: Env): SettingProblem[] {
     [CRON_SECRET, INGESTION_SECRET],
     [CRON_SECRET, ENCRYPTION_SECRET],
     [VAPID_PRIVATE, VAPID_PUBLIC],
+    [SIGNING_KEY, ENCRYPTION_SECRET],
+    [SIGNING_KEY, INGESTION_SECRET],
   ];
   for (const [a, b] of pairs) {
     if (present(env, a) !== null && !bad.has(a) && !bad.has(b) && env[a] === env[b]) problems.push({ name: a, kind: "same_as_another", other: b });

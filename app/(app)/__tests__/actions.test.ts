@@ -13,6 +13,8 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/auth", () => ({ getAuthedUser: () => getAuthedUser() }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => redirectMock(to) }));
 vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePathMock(...a) }));
+const endAllConnections = vi.fn();
+vi.mock("@/lib/mcp/connections", () => ({ endAllConnectionsSafely: (...a: unknown[]) => endAllConnections(...a) }));
 
 import { signOut, updatePassword } from "../actions";
 
@@ -24,7 +26,8 @@ const form = (fields: Record<string, string>) => {
 
 class Redirected extends Error {}
 beforeEach(() => {
-  for (const m of [authSignOut, updateUser, getAuthedUser, redirectMock, revalidatePathMock]) m.mockReset();
+  for (const m of [authSignOut, updateUser, getAuthedUser, redirectMock, revalidatePathMock, endAllConnections]) m.mockReset();
+  endAllConnections.mockResolvedValue({ ok: true, ended: 0, message: "There was nothing to end." });
   redirectMock.mockImplementation((to: string) => {
     throw new Redirected(to);
   });
@@ -69,6 +72,47 @@ describe("updatePassword", () => {
     await expect(updatePassword({}, form(ok))).rejects.toThrow("/home");
     expect(updateUser).toHaveBeenCalledWith({ password: "a brand new pw" });
     expect(authSignOut).toHaveBeenCalledWith({ scope: "others" });
+  });
+
+  it("also ends EVERY connected AI app of the person (14d), after the password is set and the other sessions are ended, and only for the person from the session", async () => {
+    getAuthedUser.mockResolvedValue({ id: "u", email: "a@b.co" });
+    updateUser.mockResolvedValue({ error: null });
+    authSignOut.mockResolvedValue({ error: null });
+    const order: string[] = [];
+    updateUser.mockImplementation(async () => (order.push("password"), { error: null }));
+    authSignOut.mockImplementation(async () => (order.push("sessions"), { error: null }));
+    endAllConnections.mockImplementation(async () => (order.push("apps"), { ok: true, ended: 2, message: "Ended all 2 connections." }));
+    await expect(updatePassword({}, form(ok))).rejects.toThrow("/home");
+    expect(order).toEqual(["password", "sessions", "apps"]);
+    expect(endAllConnections).toHaveBeenCalledTimes(1);
+    expect(endAllConnections.mock.calls[0]![1]).toBe("u");
+  });
+
+  it("if the apps could NOT be ended the password stays changed and the person is sent to the Connected AI apps section with the warning (never to the plain home page)", async () => {
+    getAuthedUser.mockResolvedValue({ id: "u", email: "a@b.co" });
+    updateUser.mockResolvedValue({ error: null });
+    authSignOut.mockResolvedValue({ error: null });
+    endAllConnections.mockResolvedValue({ ok: false, ended: 0, message: "That didn't work" });
+    await expect(updatePassword({}, form(ok))).rejects.toThrow("/settings?connections=failed#connected-apps");
+    expect(updateUser).toHaveBeenCalled();
+  });
+
+  it("ending the apps that THROWS is the same as failing: the warning page, not a crash and not home", async () => {
+    getAuthedUser.mockResolvedValue({ id: "u", email: "a@b.co" });
+    updateUser.mockResolvedValue({ error: null });
+    authSignOut.mockResolvedValue({ error: null });
+    endAllConnections.mockRejectedValue(new Error("boom"));
+    await expect(updatePassword({}, form(ok))).rejects.toThrow("/settings?connections=failed#connected-apps");
+  });
+
+  it("a refused password, a signed-out caller and a bad form end no connection", async () => {
+    getAuthedUser.mockResolvedValue({ id: "u", email: null });
+    updateUser.mockResolvedValue({ error: { message: "x" } });
+    await updatePassword({}, form(ok));
+    await updatePassword({}, form({ password: "a brand new pw", confirmPassword: "other" }));
+    getAuthedUser.mockResolvedValue(null);
+    await expect(updatePassword({}, form(ok))).rejects.toThrow("/login");
+    expect(endAllConnections).not.toHaveBeenCalled();
   });
 
   it("validates before calling the server", async () => {
