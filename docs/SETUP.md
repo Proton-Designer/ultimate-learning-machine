@@ -107,14 +107,16 @@ The first file creates a private bucket called `books`, where each person can on
 
 ## 7. Sign-in settings (Supabase dashboard, Authentication)
 
-- **Confirm email: on.** (Sign In / Providers, Email.) New people must click the link in an email before they can sign in.
+- **Confirm email: on.** (Sign In / Providers, Email.) New people must click the link in an email before they can sign in. (The one exception: the team-only option below.)
 - **Site URL:** your app's address. Add the same address under Redirect URLs.
 - **Email templates**, so the links land on the app's own page, `/auth/confirm`:
   - Confirm signup: link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup`
   - Reset password: link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery`
 - **Minimum password length: 8.** The app also asks for it, so the two should agree.
 - Consider turning on **Secure password change** (it asks for a recent sign-in before a password is changed). Optional.
-- Supabase's own free email has strict limits on how many emails it sends. If sign-ups stop getting emails, that is the limit; setting up an email sending service lifts it (check the price).
+- **Supabase's own free email sends only a few emails per hour** (for the whole project, not per person). When the limit is reached, sign-up says "We can't send the confirmation email right now. Try again in an hour.", and the server log has the line `[auth] sign-up refused: code=over_email_send_rate_limit` (the log has the code only, never the address). Two ways out:
+  - Set up your own email sending service (SMTP) in the Supabase dashboard, which lifts the limit (check the price).
+  - **For a team-only copy of ULM:** turn **Confirm email off** (Sign In / Providers, Email) so no email is needed at sign-up, let the people of your team create their accounts, then **turn off new sign-ups** (same place, "Allow new users to sign up"). Keep it in that order, and do not leave sign-ups open with confirmation off: anyone who finds the address could create an account with any email they like. Password reset still needs email.
 
 ## 8. What the app sends with every page
 

@@ -14,6 +14,15 @@ function isRateLimited(error: { status?: number; code?: string }): boolean {
   return error.status === 429 || error.code === "over_request_rate_limit" || error.code === "over_email_send_rate_limit";
 }
 
+/**
+ * One line in the server log for a refused sign-up or reset email, so the cause can be read from the host's log. ONLY the provider's error
+ * code, and only when it has the shape of a code: never the email, the password or the provider's message (which can quote the address).
+ */
+function logAuthRefusal(action: "sign-up" | "password reset", code: unknown): void {
+  const safe = typeof code === "string" && /^[a-z0-9_]{1,64}$/.test(code) ? code : "unknown";
+  console.warn(`[auth] ${action} refused: code=${safe}`);
+}
+
 /** What the person typed in the Email box, to hand back after a failed try (P2). Bounded; the password is never handed back. */
 function typedEmail(formData: FormData): string {
   return formString(formData, "email").slice(0, 320);
@@ -66,8 +75,11 @@ export async function signUp(_prev: AuthFormState, formData: FormData): Promise<
   const { data, error } = result;
 
   if (error) {
+    if (error.code !== "user_already_exists") logAuthRefusal("sign-up", error.code);
     // A service that cannot answer is not a refused sign-up: say so (it depends on the service, never on the address).
     if (isServiceUnavailable(error)) return { error: AUTH_MESSAGES.unavailable, email: typed };
+    // The sending limit of the email service is not the person's fault and waiting minutes will not help: say what is wrong.
+    if (error.code === "over_email_send_rate_limit") return { error: AUTH_MESSAGES.emailSendLimit, email: typed };
     if (isRateLimited(error)) return { error: AUTH_MESSAGES.tooManyAttempts, email: typed };
     // "User already registered" (when email confirmation is off) must look exactly like a new account.
     if (error.code === "user_already_exists") return { message: AUTH_MESSAGES.signUpCheckEmail };
@@ -92,6 +104,7 @@ export async function requestPasswordReset(_prev: AuthFormState, formData: FormD
   try {
     const supabase = await createClient();
     const { error } = await supabase.auth.resetPasswordForEmail(email.data);
+    if (error) logAuthRefusal("password reset", (error as { code?: unknown }).code);
     if (error && isServiceUnavailable(error)) return { error: AUTH_MESSAGES.unavailable, email: typedEmail(formData) };
   } catch (e) {
     if (isServiceUnavailable(e)) return { error: AUTH_MESSAGES.unavailable, email: typedEmail(formData) };
