@@ -14,7 +14,7 @@ RK=supabase/migrations/20261203000700_book_rankings.sql     # importance ranking
 # Later files the tests need, applied unchanged after the third (the new tables of the concept map, of "About you", of stories, of the final test and of podcast mode). NOT every later file: 20261202000500 replaces functions
 # of the first two files, which would put the unchanged copy back over a mistake planted there (its own test holds those copies equal to the originals).
 # If the tests come to need another file, the clean run below fails until it is listed here.
-LATER="supabase/migrations/20261203000100_concept_matches.sql supabase/migrations/20261203000200_own_context.sql supabase/migrations/20261203000300_lesson_stories.sql supabase/migrations/20261203000400_book_tests.sql supabase/migrations/20261203000500_podcast_episodes.sql supabase/migrations/20261203000600_book_recalls.sql supabase/migrations/20261203000700_book_rankings.sql supabase/migrations/20261203000800_lesson_angles.sql"
+LATER="supabase/migrations/20261203000100_concept_matches.sql supabase/migrations/20261203000200_own_context.sql supabase/migrations/20261203000300_lesson_stories.sql supabase/migrations/20261203000400_book_tests.sql supabase/migrations/20261203000500_podcast_episodes.sql supabase/migrations/20261203000600_book_recalls.sql supabase/migrations/20261203000700_book_rankings.sql supabase/migrations/20261203000800_lesson_angles.sql supabase/migrations/20261203000900_book_goals.sql"
 WORK=$(mktemp -d)
 RUNID=$$
 trap 'rm -rf "$WORK"; for c in $(docker ps -aq --filter "name=ulm-mut-$RUNID-"); do docker rm -f "$c" >/dev/null 2>&1; done' EXIT

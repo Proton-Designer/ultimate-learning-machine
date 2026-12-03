@@ -182,6 +182,10 @@ function fakeText(json) {
     if (/in four parts/.test(system)) return JSON.stringify({ why: line.repeat(8), idea: line.repeat(8), example: line.repeat(8), use: line.repeat(8) });
     return JSON.stringify({ text: line.repeat(6) });
   }
+  // "ask your library": one made-up statement that names a sent passage (and one that was not), one that names none
+  if (typeof system === "string" && /numbered passages from their own books/i.test(system)) {
+    return JSON.stringify({ claims: [{ text: "Local fake statement drawn from the first passage. No real AI service was used.", from: [1, 99] }, { text: "Local fake statement with no passage.", from: [] }] });
+  }
   if (typeof system === "string" && /short spoken story/i.test(system)) {
     const n = ++fakeStories;
     return JSON.stringify({ title: `Local fake story ${n}`, story: "Maya runs a small bakery and tries this lesson on a quiet morning. ".repeat(4) + "\n\n" + "By the end of the week she can see the difference it makes. No real AI service was used." });
