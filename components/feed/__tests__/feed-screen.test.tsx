@@ -161,6 +161,20 @@ describe("a question: think, show the answer, say how it went", () => {
     expect(startFeedSession).toHaveBeenCalledTimes(1);
     expect(gradeCard.mock.calls.map((c) => c[0].sessionId)).toEqual(["session-1", "session-1"]);
   });
+  it("the time spent thinking is measured from when the card was shown, and never more than ten minutes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<FeedScreen items={[items[2]]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
+      await waitFor(() => screen.getByTestId("feed-answer"));
+      vi.setSystemTime(Date.now() + 25 * 60 * 1000); // the card was left open for a long while
+      fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+      await waitFor(() => expect(gradeCard).toHaveBeenCalledTimes(1));
+      expect(gradeCard.mock.calls[0][0].elapsedMs).toBe(10 * 60 * 1000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("a day or less to come back is said as today", async () => {
     gradeCard.mockResolvedValueOnce({ scheduledDays: 0 });
     render(<FeedScreen items={[items[2]]} />);

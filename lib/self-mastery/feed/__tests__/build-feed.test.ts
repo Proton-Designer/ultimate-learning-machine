@@ -88,7 +88,8 @@ describe("fetchFeedQuizzes: cards that are due now, prompts only", () => {
       { cardId: "c2", bookId: "b", queuePosition: 2, reason: "due" },
       { cardId: "c3", bookId: "b", queuePosition: 3, reason: "new" },
     ]);
-    hydrateQueueCards.mockImplementationOnce(async (_c: unknown, entries: { cardId: string }[]) => entries.map((e) => ({ id: e.cardId, lessonId: `l-${e.cardId}`, bookId: "b", promptType: "free_recall", prompt: `Prompt ${e.cardId}`, reason: "due", queuePosition: 2 })));
+    // even if a card row ever came back with its answer, the feed passes on only the four fields below
+    hydrateQueueCards.mockImplementationOnce(async (_c: unknown, entries: { cardId: string }[]) => entries.map((e) => ({ id: e.cardId, lessonId: `l-${e.cardId}`, bookId: "b", promptType: "free_recall", prompt: `Prompt ${e.cardId}`, answer: "SECRET", reason: "due", queuePosition: 2 })));
     const out = await fetchFeedQuizzes({} as never);
     expect(fetchQueueEntries).toHaveBeenLastCalledWith(expect.anything(), { limitDue: FEED_MAX_QUIZZES, limitNew: 0 });
     expect(hydrateQueueCards).toHaveBeenLastCalledWith(expect.anything(), [
@@ -96,7 +97,8 @@ describe("fetchFeedQuizzes: cards that are due now, prompts only", () => {
       { cardId: "c2", bookId: "b", queuePosition: 2, reason: "due" },
     ]);
     expect(out.map((q) => q.cardId)).toEqual(["c1", "c2"]);
-    expect(JSON.stringify(out)).not.toMatch(/answer/i);
+    expect(JSON.stringify(out)).not.toMatch(/answer|SECRET/i);
+    expect(Object.keys(out[0]).sort()).toEqual(["cardId", "kind", "lessonId", "prompt"]);
   });
   it("no entries: no questions (the cards are not even fetched)", async () => {
     fetchQueueEntries.mockResolvedValueOnce([]);

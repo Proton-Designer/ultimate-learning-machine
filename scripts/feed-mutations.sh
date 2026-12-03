@@ -12,6 +12,10 @@ STACK=(integration-promotions/feed.itest.ts)
 if [ -n "${ULM_PR_DB_CONTAINER:-}" ]; then MODE=stack; else MODE=unit; fi
 bad=0; n=0
 ORIG=$(mktemp)
+CUR=""
+restore() { [ -n "$CUR" ] && cp "$ORIG" "$CUR"; CUR=""; }
+trap restore EXIT
+trap 'exit 130' INT TERM
 
 run_tests() {
   if [ "$MODE" = stack ]; then npx vitest run --config vitest.promotions.config.ts "${STACK[@]}" 2>&1
@@ -23,6 +27,7 @@ plant() { # name file old new
   if [ -n "${ONLY:-}" ] && [[ ",$ONLY," != *",$name,"* ]]; then return; fi
   n=$((n + 1))
   cp "$file" "$ORIG"
+  CUR="$file"
   if ! python3 - "$file" "$old" "$new" <<'PY'
 import sys
 p, old, new = sys.argv[1:4]
@@ -31,9 +36,9 @@ if s.count(old) < 1:
     sys.exit(1)
 open(p, "w").write(s.replace(old, new, 1))
 PY
-  then echo "PLANT $name: PATTERN NOT FOUND"; bad=$((bad + 1)); cp "$ORIG" "$file"; return; fi
+  then echo "PLANT $name: PATTERN NOT FOUND"; bad=$((bad + 1)); restore; return; fi
   out=$(run_tests); rc=$?
-  cp "$ORIG" "$file"
+  restore
   if [ $rc -eq 0 ]; then echo "PLANT $name ($MODE): NOT CAUGHT (the tests still pass)"; bad=$((bad + 1))
   else echo "PLANT $name ($MODE): caught -> $(echo "$out" | grep -m1 -E '^ *(FAIL|AssertionError|Error)|×' | cut -c1-150)"; fi
 }
@@ -82,22 +87,22 @@ plant lessons_limit_removed "$BF" '    .limit(FEED_MAX_LESSONS);' '    .limit(10
 plant quiz_warm_up_dropped "$BF" 'e.reason === "due" || e.reason === "warm_up"' 'e.reason === "due"'
 plant quiz_new_cards_asked "$BF" 'limitDue: FEED_MAX_QUIZZES, limitNew: 0' 'limitNew: 5, limitDue: FEED_MAX_QUIZZES'
 plant quiz_new_entries_kept "$BF" 'e.reason === "due" || e.reason === "warm_up"' 'true'
-plant quiz_answer_in_prompt_fetch "$BF" 'return cards.map((c) => ({ kind: "quiz", cardId: c.id, lessonId: c.lessonId, prompt: c.prompt }));' 'return cards.map((c) => ({ kind: "quiz", cardId: c.id, lessonId: c.lessonId, prompt: c.prompt, answer: (c as unknown as { answer: string }).answer }));'
-# ---- unit: the screen ------------------------------------------------------------------------------------------------------------------
 plant moving_opens_session "$FS" '      el.scrollTo({ top: clamped' '      void startFeedSession();
       el.scrollTo({ top: clamped'
 plant session_not_reused "$FS" '    if (!sessionPromise.current) {' '    if (true) {'
 plant rating_missed_is_two "$FS" '{ value: 1, label: "Missed it"' '{ value: 2, label: "Missed it"'
-plant failed_save_says_saved "$FS" '      setPhase("revealed");
-      setMessage("Your answer could not be saved. The card is unchanged. Try again.");' '      setPhase("saved");'
-plant failed_save_raw_error "$FS" '    } catch {
-      // never the raw error text' '    } catch (e) {
-      setMessage(String(e));
-      // never the raw error text'
 plant timeout_offers_second_try "$FS" '    } else if (out.failure === "timeout") {' '    } else if (false) {'
 plant late_answer_ignored "$FS" '          if (late.ok) {' '          if (false) {'
 plant timeout_message_says_not_saved "$FS" "Your answer may or may not have been saved." "Your answer was not saved."
-plant elapsed_helper_uncapped_zero "$FS" 'Math.max(0, Math.min(MAX_ELAPSED_MS, now - (shownAt ?? now)))' 'Math.min(MAX_ELAPSED_MS, now - (shownAt ?? now))'
+plant quiz_card_spread_into_feed "$BF" 'return cards.map((c) => ({ kind: "quiz", cardId: c.id,' 'return cards.map((c) => ({ ...c, kind: "quiz", cardId: c.id,'
+plant failed_save_says_saved "$FS" '    } else {
+      setPhase("revealed");
+      setMessage(out.message);' '    } else {
+      setPhase("saved");'
+plant failed_save_default_words "$FS" '        failedMessage: "Your answer could not be saved. The card is unchanged. Try again.",
+' ''
+plant failed_reveal_silent "$FS" '      setPhase("asking");
+      setMessage(out.message);' '      setPhase("asking");'
 plant offline_show_answer_enabled "$FS" 'disabled={!online || phase === "revealing"}' 'disabled={phase === "revealing"}'
 plant offline_rating_enabled "$FS" 'disabled={!online || phase === "saving"}' 'disabled={phase === "saving"}'
 plant key_on_button_moves_feed "$FS" '    if (e.target !== e.currentTarget) return;
