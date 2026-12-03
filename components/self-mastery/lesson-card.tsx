@@ -12,6 +12,7 @@ import { OwnExample } from "./own-example";
 import { LessonStory } from "./lesson-story";
 import { LessonAngles, type LessonAnglesState } from "./lesson-angles";
 import { LessonPractice } from "./lesson-practice";
+import { ScenarioMine } from "./scenario-mine";
 import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import type { Story } from "@/lib/self-mastery/stories/store";
 import { TIER_WORDS } from "@/lib/self-mastery/ranking/rules";
@@ -128,6 +129,7 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, tries 
       ) : null}
 
       {angles ? <LessonAngles lessonId={lesson.id} lessonTitle={lesson.title} state={angles} /> : null}
+      {own && own !== "failed" && own.hasProfile && lesson.cards.some((c) => c.promptType === "application" && c.state === "new" && !c.paused) ? <ScenarioMine lessonId={lesson.id} lessonTitle={lesson.title} /> : null}
       <LessonPractice lessonId={lesson.id} lessonTitle={lesson.title} />
 
       {promotion === "unknown" ? null : <PromoteLessonSheet lessonId={lesson.id} lessonTitle={lesson.title} actionTemplate={lesson.actionTemplate} existingPromotion={promotion} />}
