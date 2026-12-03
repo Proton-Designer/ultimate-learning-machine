@@ -7,7 +7,7 @@ const count = vi.fn();
 vi.mock("@/lib/self-mastery/get-book-detail", () => ({ getBookDetail: async () => detail }));
 vi.mock("@/lib/self-mastery/count-missing-scenarios", () => ({ countLessonsWithoutScenario: count }));
 vi.mock("@/app/(app)/library/scenario-actions", () => ({ writeScenarioQuestions: vi.fn() }));
-vi.mock("@/lib/promotions/read", () => ({ getActivePromotionsForLessons: async () => ({}) }));
+vi.mock("@/lib/promotions/read", () => ({ getActivePromotionsForLessons: async () => ({}), getTriesForLessons: async () => ({}) }));
 vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing: () => null }));
 vi.mock("../lesson-card", () => ({ LessonCard: () => null }));
 vi.mock("../retry-book-button", () => ({ RetryBookButton: () => null }));

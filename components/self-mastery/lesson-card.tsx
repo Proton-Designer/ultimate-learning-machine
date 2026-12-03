@@ -7,11 +7,12 @@ import { ProvenanceQuote } from "./provenance-quote";
 import { ProvenanceDrillDown } from "./provenance-drill-down";
 import { MemoryStrengthBar } from "./memory-strength-bar";
 import { PromoteLessonSheet } from "@/components/promotions/promote-lesson-sheet";
+import { LessonTries } from "@/components/promotions/lesson-tries";
 import { OwnExample } from "./own-example";
 import { LessonStory } from "./lesson-story";
 import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import type { Story } from "@/lib/self-mastery/stories/store";
-import type { PromotionOfLesson } from "@/lib/promotions/types";
+import type { LessonTry, PromotionOfLesson } from "@/lib/promotions/types";
 import type { BookDetailLesson, EvidenceStrength } from "@/lib/self-mastery/types";
 
 // DB enum values, not packages/design's stale "strong_research_base"
@@ -37,7 +38,8 @@ export type LessonStoryState = { story: Story | null } | "failed" | null;
 
 // readerHref: the reader page of this book, or null when it cannot be read there (the source-passage dialog then offers no link).
 // The order is the reading order: why it works, the idea, the book's own words (a quote, not an invented example), an example from the person's world, how to use it.
-export function LessonCard({ lesson, readerHref = null, promotion = null, own = null, story = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | null; own?: OwnExampleState; story?: LessonStoryState }) {
+/** `promotion` "unknown": what is being tried could not be read, so nothing is offered (the page says why). */
+export function LessonCard({ lesson, readerHref = null, promotion = null, tries = [], own = null, story = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | "unknown" | null; tries?: LessonTry[]; own?: OwnExampleState; story?: LessonStoryState }) {
   const [drillDownOpen, setDrillDownOpen] = useState(false);
   const [mine, setMine] = useState(own && own !== "failed" ? own.example : null);
   // the lesson's own words as shown: not the labels, not the story (closed until opened)
@@ -102,7 +104,8 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, own = 
         <LessonStory lessonId={lesson.id} lessonTitle={lesson.title} initial={story.story} />
       ) : null}
 
-      <PromoteLessonSheet lessonId={lesson.id} lessonTitle={lesson.title} actionTemplate={lesson.actionTemplate} existingPromotion={promotion} />
+      {promotion === "unknown" ? null : <PromoteLessonSheet lessonId={lesson.id} lessonTitle={lesson.title} actionTemplate={lesson.actionTemplate} existingPromotion={promotion} />}
+      <LessonTries tries={tries} />
 
       <div className="flex items-center justify-between gap-3">
         {lesson.evidenceStrength ? (

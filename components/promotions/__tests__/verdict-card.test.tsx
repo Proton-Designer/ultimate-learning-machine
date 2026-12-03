@@ -11,7 +11,7 @@ vi.mock("@/app/(app)/personal/promotion-actions", () => ({ recordVerdict: (...a:
 
 const P1 = "33333333-3333-4333-8333-333333333333";
 const P2 = "44444444-4444-4444-8444-444444444444";
-const due = (id: string, over: Partial<DuePromotion> = {}): DuePromotion => ({ id, lessonId: "l1", lessonTitle: "Spacing", acceptedText: "Review a card after lunch", startedLabel: "Tuesday, December 1", timesDeferred: 0, ...over });
+const due = (id: string, over: Partial<DuePromotion> = {}): DuePromotion => ({ id, lessonId: "l1", lessonTitle: "Spacing", acceptedText: "Review a card after lunch", startedLabel: "Tuesday, December 1", timesDeferred: 0, answered: 0, ...over });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -48,7 +48,7 @@ describe("VerdictCard", () => {
     const user = userEvent.setup();
     render(<VerdictCard promotion={due(P1)} />);
     await user.click(screen.getByTestId("verdict-adopted"));
-    await waitFor(() => expect(recordVerdictMock).toHaveBeenCalledWith({ promotionId: P1, verdict: "adopted", reason: "" }));
+    await waitFor(() => expect(recordVerdictMock).toHaveBeenCalledWith({ promotionId: P1, verdict: "adopted", reason: "", answered: 0 }));
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   });
 
@@ -56,8 +56,30 @@ describe("VerdictCard", () => {
     const user = userEvent.setup();
     render(<VerdictCard promotion={due(P1)} />);
     await user.click(screen.getByTestId("verdict-still-testing"));
-    await waitFor(() => expect(recordVerdictMock).toHaveBeenCalledWith({ promotionId: P1, verdict: "still_testing", reason: "" }));
-    expect(screen.queryByTestId("verdict-reason")).not.toBeInTheDocument();
+    await waitFor(() => expect(recordVerdictMock).toHaveBeenCalledWith({ promotionId: P1, verdict: "still_testing", reason: "", answered: 0 }));
+    // the place to say what happened is there, and nothing asks for it
+    expect(screen.getByLabelText("What happened? (optional)")).not.toBeRequired();
+    expect(screen.queryByLabelText("What didn’t work?")).not.toBeInTheDocument();
+  });
+
+  it.each(["verdict-adopted", "verdict-still-testing", "verdict-abandoned"])("what happened can be written with every answer and goes with it, at once: %s", async (button) => {
+    const user = userEvent.setup();
+    render(<VerdictCard promotion={due(P1, { answered: 2, timesDeferred: 2 })} />);
+    await user.type(screen.getByLabelText("What happened? (optional)"), "Twice at lunch");
+    await user.click(screen.getByTestId(button));
+    const verdict = button.slice("verdict-".length).replace("-", "_");
+    await waitFor(() => expect(recordVerdictMock.mock.calls).toEqual([[{ promotionId: P1, verdict, reason: "Twice at lunch", answered: 2 }]]));
+  });
+
+  it("only spaces are not something that didn't work: it is still asked for, and the cursor goes there", async () => {
+    const user = userEvent.setup();
+    render(<VerdictCard promotion={due(P1)} />);
+    await user.type(screen.getByLabelText("What happened? (optional)"), "   ");
+    await user.click(screen.getByTestId("verdict-abandoned"));
+    expect(recordVerdictMock).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("What didn’t work?")).toHaveFocus();
+    expect(screen.getByText(/needs this/)).toBeInTheDocument();
+    expect(screen.getByTestId("verdict-abandoned")).toHaveTextContent("Save: it didn't stick");
   });
 
   it("'Didn't stick' asks what didn't work FIRST and saves only on the second click", async () => {
@@ -67,7 +89,7 @@ describe("VerdictCard", () => {
     expect(recordVerdictMock).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText("What didn’t work?"), "Too slow for lunch");
     await user.click(screen.getByTestId("verdict-abandoned"));
-    await waitFor(() => expect(recordVerdictMock).toHaveBeenCalledWith({ promotionId: P1, verdict: "abandoned", reason: "Too slow for lunch" }));
+    await waitFor(() => expect(recordVerdictMock).toHaveBeenCalledWith({ promotionId: P1, verdict: "abandoned", reason: "Too slow for lunch", answered: 0 }));
   });
 
   it("A FAILED SAVE says so and keeps the reason that was typed", async () => {

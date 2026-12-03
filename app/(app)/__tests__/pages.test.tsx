@@ -30,11 +30,16 @@ vi.mock("@/components/self-mastery/session/retrieval-session-overlay", () => ({ 
 vi.mock("@/components/self-mastery/self-mastery-library", () => ({ SelfMasteryLibrary: () => <p>LIBRARY</p> }));
 vi.mock("@/components/self-mastery/book-detail-view", () => ({ BookDetailView: ({ bookId, libraryHref }: { bookId: string; libraryHref: string }) => <p>BOOK {bookId} {libraryHref}</p> }));
 
+const getDueCheckIns = vi.fn();
+vi.mock("@/lib/promotions/read", () => ({ getDueCheckIns: () => getDueCheckIns() }));
+vi.mock("@/app/(app)/personal/promotion-actions", () => ({ promoteLesson: vi.fn(), recordVerdict: vi.fn() }));
+
 const BOOK = "0b1e8f6e-0000-4000-8000-000000000000";
 const summary = { dueCount: 3, newCount: 0, sessionDueCount: 3, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 2, hasBooks: true };
 
 beforeEach(() => {
-  for (const m of [requirePageUser, getDueSummary, notFound, redirect, getApiKeyStatuses, getReviewSettings, getNotificationState, getCalibration, getSureMisses]) m.mockClear();
+  for (const m of [requirePageUser, getDueSummary, notFound, redirect, getApiKeyStatuses, getReviewSettings, getNotificationState, getCalibration, getSureMisses, getDueCheckIns]) m.mockClear();
+  getDueCheckIns.mockResolvedValue([]);
   getCalibration.mockResolvedValue({ status: "insufficient_data", sampleSize: 2, minimumRequired: 20 });
   getSureMisses.mockResolvedValue({ shown: [], total: 0 });
   requirePageUser.mockResolvedValue({ id: "u1", email: "reader@example.com" });
@@ -61,6 +66,7 @@ describe("every private page checks the session first and acts on the result", (
     expect(getApiKeyStatuses).not.toHaveBeenCalled();
     expect(getReviewSettings).not.toHaveBeenCalled();
     expect(getNotificationState).not.toHaveBeenCalled();
+    expect(getDueCheckIns).not.toHaveBeenCalled();
   });
 });
 
@@ -99,6 +105,24 @@ describe("pages", () => {
     render(await Review());
     expect(screen.getByTestId("review-empty")).toHaveTextContent("Nothing to review yet");
     expect(screen.getByRole("link", { name: "Go to your library" })).toHaveAttribute("href", "/library");
+  });
+
+  it("review shows each due check-in once; nothing when none; and says when they cannot be read", async () => {
+    getDueSummary.mockResolvedValue(summary);
+    const { default: Review } = await import("../review/page");
+    const none = render(await Review());
+    expect(screen.queryByTestId("verdict-due-list")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("check-ins-failed")).not.toBeInTheDocument();
+    none.unmount();
+    getDueCheckIns.mockResolvedValue([{ id: "p1", lessonId: "l1", lessonTitle: "Spacing", acceptedText: "If lunch ends, I'll walk.", startedLabel: "Tuesday, December 1", timesDeferred: 0, answered: 0 }]);
+    const due = render(await Review());
+    expect(screen.getAllByTestId("verdict-card")).toHaveLength(1);
+    expect(screen.getByTestId("verdict-card")).toHaveTextContent("If lunch ends, I'll walk.");
+    due.unmount();
+    getDueCheckIns.mockRejectedValue(new Error("down"));
+    render(await Review());
+    expect(screen.getByTestId("check-ins-failed")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Review" })).toBeInTheDocument();
   });
 
   it("review shows how sure the person was when there are books, and still works if that cannot be read", async () => {

@@ -107,9 +107,9 @@ function argsFor(name: string): unknown[] {
     case "searchMyLibrary":
       return ["a question"];
     case "promoteLesson":
-      return [{ lessonId: ID, acceptedText: "walk after lunch" }];
+      return [{ lessonId: ID, cue: "lunch ends", action: "walk" }];
     case "recordVerdict":
-      return [{ promotionId: ID, verdict: "adopted", reason: "" }];
+      return [{ promotionId: ID, verdict: "adopted", reason: "", answered: 0 }];
     case "removeApiKey":
     case "testStoredKey":
       return ["openai"];

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { checkInDueAt } from "./check-in";
@@ -23,6 +24,7 @@ const NOT_IN_PREREQUISITE_STATE = "55000";
 
 export const ALREADY_ANSWERED = "You already gave this one its final answer. An answer is saved once and can't be changed.";
 export const NO_ACTION_MESSAGE = "Write what you're going to do, even one line.";
+export const ANSWERED_ELSEWHERE = "This check-in already has an answer, maybe from another tab. Nothing new was saved. Reload to see it.";
 export const NO_REASON_MESSAGE = "Say what didn't work. A few days from now that sentence is the part worth having.";
 
 function pgCode(error: unknown): string | null {
@@ -87,16 +89,25 @@ export async function promoteLessonCore(supabase: SupabaseClient<Database>, user
 export interface RecordVerdictInput {
   promotionId: string;
   verdict: Verdict;
-  /** Required when the verdict is "abandoned" (the database requires it too). Ignored otherwise. */
+  /** What happened, in the person's words. Required when the verdict is "abandoned" (the database requires it too), optional otherwise. */
   reason: string;
+  /** How many answers the promotion had on the screen the person answered from. */
+  answered: number;
+}
+
+/**
+ * The id of the answer number `answered` + 1 of a promotion. Worked out, not drawn: a second press, a retry or a second tab answering the same check-in
+ * makes the same id, and the table's own key lets only one of them in.
+ */
+export function answerId(userId: string, promotionId: string, answered: number): string {
+  const h = createHash("sha256").update(`ulm-verdict:${userId}:${promotionId}:${answered}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${((parseInt(h[16]!, 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 export async function recordVerdictCore(supabase: SupabaseClient<Database>, userId: string, input: RecordVerdictInput): Promise<{ verdictId: string }> {
   const reason = input.reason.trim();
   if (input.verdict === "abandoned" && !reason) throw new PromotionMessage(NO_REASON_MESSAGE);
 
-  // A promotion that already has its final answer takes no more: the database's own trigger is the guarantee (it is caught below);
-  // this read only gives the common case a clear message without a database error.
   const { data: promotion, error: readError } = await supabase
     .from("lesson_promotions")
     .select("id, retired_at")
@@ -105,16 +116,33 @@ export async function recordVerdictCore(supabase: SupabaseClient<Database>, user
     .maybeSingle();
   if (readError) throw new PromotionMessage(GENERIC);
   if (!promotion) throw new PromotionMessage("That one isn't there any more. Reload to see what is still open.");
+
+  const { data: saved, error: savedError } = await supabase.from("lesson_verdicts").select("id, verdict, reason").eq("user_id", userId).eq("promotion_id", input.promotionId);
+  if (savedError) throw new PromotionMessage(GENERIC);
+  const id = answerId(userId, input.promotionId, input.answered);
+  const same = (row: { verdict: string; reason: string | null }) => row.verdict === input.verdict && (row.reason ?? "") === reason;
+  const earlier = (saved ?? []).find((v) => v.id === id);
+  // this very answer is already there (it was saved, and its reply was lost): it is not saved twice, and not called a failure
+  if (earlier && same(earlier)) return { verdictId: id };
+  // A promotion that already has its final answer takes no more: the database's own trigger is the guarantee (it is caught below);
+  // this read only gives the common case a clear message without a database error.
   if (promotion.retired_at) throw new PromotionMessage(ALREADY_ANSWERED);
+  if (earlier || (saved ?? []).length !== input.answered) throw new PromotionMessage(ANSWERED_ELSEWHERE);
 
   const { data, error } = await supabase
     .from("lesson_verdicts")
-    .insert({ user_id: userId, promotion_id: input.promotionId, verdict: input.verdict, reason: input.verdict === "abandoned" ? reason : null })
+    .insert({ id, user_id: userId, promotion_id: input.promotionId, verdict: input.verdict, reason: reason || null })
     .select("id")
     .single();
 
   if (error) {
     switch (pgCode(error)) {
+      case UNIQUE_VIOLATION: {
+        // another request for the same answer got there between the read and the write
+        const { data: first } = await supabase.from("lesson_verdicts").select("verdict, reason").eq("user_id", userId).eq("id", id).maybeSingle();
+        if (first && same(first)) return { verdictId: id };
+        throw new PromotionMessage(ANSWERED_ELSEWHERE);
+      }
       case NOT_IN_PREREQUISITE_STATE:
         throw new PromotionMessage(ALREADY_ANSWERED);
       case CHECK_VIOLATION:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getActivePromotionsByBookCore, getDueCheckInsCore } from "../read-core";
+import { getActivePromotionsByBookCore, getDueCheckInsCore, getLessonTriesCore } from "../read-core";
 import { BOOK, fakeDb, LESSON, PROMOTION, USER, type Query } from "./fake-db";
 
 const NOW = new Date("2026-12-10T18:00:00Z");
@@ -22,7 +22,7 @@ describe("check-ins that are due", () => {
   it("lists a due promotion with its lesson title and the start day in the person's time zone", async () => {
     const { db } = fakeDb(answer({ promotions: [promo(PROMOTION, LESSON)], lessons: [{ id: LESSON, title: "Spacing", book_id: BOOK }], visibleBooks: [BOOK] }));
     expect(await getDueCheckInsCore(db, USER, "America/Chicago", NOW)).toEqual([
-      { id: PROMOTION, lessonId: LESSON, lessonTitle: "Spacing", acceptedText: "walk after lunch", startedLabel: "Tuesday, December 1", timesDeferred: 0 },
+      { id: PROMOTION, lessonId: LESSON, lessonTitle: "Spacing", acceptedText: "walk after lunch", startedLabel: "Tuesday, December 1", timesDeferred: 0, answered: 0 },
     ]);
   });
 
@@ -51,10 +51,24 @@ describe("check-ins that are due", () => {
     const base = { promotions: [promo(PROMOTION, LESSON)], lessons: [{ id: LESSON, title: "Spacing", book_id: BOOK }], visibleBooks: [BOOK] };
     const recent = fakeDb(answer({ ...base, verdicts: [{ promotion_id: PROMOTION, verdict: "still_testing", verdict_at: "2026-12-09T18:00:00Z" }] }));
     expect(await getDueCheckInsCore(recent.db, USER, "UTC", NOW)).toEqual([]);
-    const old = fakeDb(answer({ ...base, verdicts: [{ promotion_id: PROMOTION, verdict: "still_testing", verdict_at: "2026-12-07T18:00:00Z" }, { promotion_id: PROMOTION, verdict: "still_testing", verdict_at: "2026-12-05T18:00:00Z" }] }));
+    const old = fakeDb(answer({ ...base, verdicts: [{ promotion_id: PROMOTION, verdict: "still_testing", verdict_at: "2026-12-05T18:00:00Z" }, { promotion_id: PROMOTION, verdict: "still_testing", verdict_at: "2026-12-07T18:00:00Z" }] }));
     const due = await getDueCheckInsCore(old.db, USER, "UTC", NOW);
     expect(due).toHaveLength(1);
     expect(due[0]!.timesDeferred).toBe(2);
+    expect(due[0]!.answered).toBe(2);
+    // answers come oldest first: the NEWEST one decides
+    const oldAndNew = fakeDb(answer({ ...base, verdicts: [{ promotion_id: PROMOTION, verdict: "still_testing", verdict_at: "2026-12-01T18:00:00Z" }, { promotion_id: PROMOTION, verdict: "still_testing", verdict_at: "2026-12-09T18:00:00Z" }] }));
+    expect(await getDueCheckInsCore(oldAndNew.db, USER, "UTC", NOW)).toEqual([]);
+    expect(oldAndNew.queries.find((q) => q.table === "lesson_verdicts")!.filters).toEqual(expect.arrayContaining([["order", "verdict_at", true]]));
+  });
+  it("a promotion with more answers than one reply holds has them all counted", async () => {
+    const one = (i: number) => ({ promotion_id: PROMOTION, verdict: "still_testing", verdict_at: new Date(Date.UTC(2020, 0, 1) + i * 3_600_000).toISOString() });
+    const { db } = fakeDb((q) => {
+      const range = q.filters.find(([m]) => m === "range");
+      if (q.table === "lesson_verdicts") return { data: Array.from({ length: 1004 }, (_, i) => one(i)).slice(Number(range![1]), Number(range![2]) + 1), error: null };
+      return answer({ promotions: [promo(PROMOTION, LESSON)], lessons: [{ id: LESSON, title: "Spacing", book_id: BOOK }], visibleBooks: [BOOK] })(q);
+    });
+    expect((await getDueCheckInsCore(db, USER, "UTC", NOW))[0]!.answered).toBe(1004);
   });
 
   it("nothing due: an empty list, and no further question is asked", async () => {
@@ -88,5 +102,45 @@ describe("a long book", () => {
     expect(queries).toHaveLength(1);
     expect(queries[0]!.filters.some(([method]) => method === "in")).toBe(false);
     expect(JSON.stringify(queries[0]!.filters).length).toBeLessThan(500); // the request does not grow with the book
+  });
+});
+
+describe("what happened the times a lesson was tried", () => {
+  const tried = [promo(PROMOTION_2, LESSON, { started_at: "2026-12-08T12:00:00Z", accepted_text: "second" }), promo(PROMOTION, LESSON, { accepted_text: "first" }), promo("other", LESSON_2)];
+  const said = [
+    { promotion_id: PROMOTION, verdict: "still_testing", verdict_at: "2026-12-04T05:00:00Z", reason: "slow start" },
+    { promotion_id: PROMOTION, verdict: "abandoned", verdict_at: "2026-12-07T18:00:00Z", reason: "too long" },
+    { promotion_id: "other", verdict: "adopted", verdict_at: "2026-12-07T18:00:00Z", reason: null },
+  ];
+  it("by lesson, newest try first, each answer with its date in the person's time zone; a try without an answer and other books' lessons are left out", async () => {
+    const { db, queries } = fakeDb(answer({ promotions: tried, lessons: [], visibleBooks: [], verdicts: said.slice(0, 2) }));
+    expect(await getLessonTriesCore(db, USER, "America/Chicago", [LESSON])).toEqual({
+      [LESSON]: [{ id: PROMOTION, acceptedText: "first", startedLabel: "December 1, 2026", answers: [{ verdict: "still_testing", dateLabel: "December 3, 2026", whatHappened: "slow start" }, { verdict: "abandoned", dateLabel: "December 7, 2026", whatHappened: "too long" }] }],
+    });
+    for (const q of queries) expect(q.filters).toEqual(expect.arrayContaining([["eq", "user_id", USER]]));
+    expect(queries[0]!.filters).toEqual(expect.arrayContaining([["order", "started_at", false]]));
+    expect(queries[0]!.filters.some(([m]) => m === "in" || m === "is")).toBe(false); // retired ones too, and no id list from the book
+    expect(queries[1]!.filters.find(([m]) => m === "in")![2]).toEqual([PROMOTION_2, PROMOTION]);
+  });
+  it("more than one reply holds, and more ids than fit one address: all are read", async () => {
+    const many = Array.from({ length: 1005 }, (_, i) => promo(`p${i}`, LESSON));
+    const { db, queries } = fakeDb((q) => {
+      const [, from, to] = q.filters.find(([m]) => m === "range")!;
+      if (q.table === "lesson_promotions") return { data: many.slice(Number(from), Number(to) + 1), error: null };
+      const ids = q.filters.find(([m]) => m === "in")![2] as string[];
+      return { data: ids.map((id) => ({ promotion_id: id, verdict: "adopted", verdict_at: "2026-12-07T18:00:00Z", reason: null })), error: null };
+    });
+    expect((await getLessonTriesCore(db, USER, "UTC", [LESSON]))[LESSON]).toHaveLength(1005);
+    expect(queries.filter((q) => q.table === "lesson_verdicts")).toHaveLength(6);
+    expect(Math.max(...queries.flatMap((q) => q.filters.filter(([m]) => m === "in").map((f) => (f[2] as string[]).length)))).toBe(200);
+  });
+  it.each(["lesson_promotions", "lesson_verdicts"])("a failed read of %s is a failure, never 'nothing happened'", async (table) => {
+    const { db } = fakeDb((q) => (q.table === table ? { data: null, error: { message: "boom" } } : answer({ promotions: tried, lessons: [], visibleBooks: [], verdicts: said })(q)));
+    await expect(getLessonTriesCore(db, USER, "UTC", [LESSON])).rejects.toMatchObject({ message: "boom" });
+  });
+  it("no lessons, no question", async () => {
+    const { db, queries } = fakeDb(answer({ promotions: [], lessons: [], visibleBooks: [] }));
+    expect(await getLessonTriesCore(db, USER, "UTC", [])).toEqual({});
+    expect(queries).toEqual([]);
   });
 });

@@ -75,9 +75,9 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 9. `20261203000300_lesson_stories.sql` (the stories made from lessons; until it is applied "Make a story" is not offered and everything else works; safe to run twice)
 10. `20261203000400_book_tests.sql` (the final test of a book; until it is applied no final test is offered and everything else works; safe to run twice)
 11. `20261203000500_podcast_episodes.sql` (the parts of a book's podcast; until it is applied the Podcast page says it is not set up and everything else works; safe to run twice)
-12. `20261203000600_book_recalls.sql` (**NEW, NOT applied to the real project yet**: free recall of a book; until it is applied its page says it isn't set up and everything else works; safe to run twice)
+12. `20261203000600_book_recalls.sql` (free recall of a book; safe to run twice)
 
-**Already applied to the real project: files 1 to 11. Do not run them again there. File 12 is not applied yet.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
+**Already applied to the real project: files 1 to 12. Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers
@@ -97,7 +97,7 @@ select vault.create_secret('<the ingestion secret>', 'self_mastery_ingestion_sec
 **What happens without them: nothing runs.** The timer quietly does nothing, no error is shown, and uploaded books wait forever. If the app's setting is missing the app answers the timer with "not configured" (503); if the two texts differ it answers 401; in both cases books also wait. A secret that already exists cannot be created a second time: change it on the Vault page of the dashboard instead.
 The app must be reachable from the internet at `app_url` for the timer to reach it.
 
-**The second timer ("cards are due" notifications) comes from the third database file, 20261202000200 (applied to the real project).** Every 15 minutes it calls `<your app address>/api/notifications/due` and proves who it is with a third secret, in the vault under exactly this name:
+**The second timer ("cards are due" notifications) comes from the third database file, 20261202000200 (applied to the real project). The same message also counts check-ins that are due ("try a lesson").** Every 15 minutes it calls `<your app address>/api/notifications/due` and proves who it is with a third secret, in the vault under exactly this name:
 
 - `cron_secret`: **exactly the same text** as the app's `CRON_SECRET` setting. At least 32 characters, and **not the same** as `SELF_MASTERY_INGESTION_SECRET` or `API_KEY_ENCRYPTION_SECRET`. (`app_url` is the same one as above.)
 
