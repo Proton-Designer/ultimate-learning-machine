@@ -206,6 +206,25 @@ describe("answers: each saved once, with what happened, and shown again later, a
     expect(answers()).toBe("still_testing:went fine");
   });
 
+  it("a request that read before the other one wrote is stopped by the table's own key: told it is saved, or told the truth", async () => {
+    // made certain, not left to timing: this client's first look at the answers finds none, as it would have a moment before the other write
+    const behind = (): SupabaseClient<Database> => {
+      let looked = false;
+      return {
+        from(table: "lesson_promotions" | "lesson_verdicts") {
+          if (table !== "lesson_verdicts" || looked) return dbA.from(table);
+          looked = true;
+          const nothing: Record<string, unknown> = { then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve) };
+          nothing.select = nothing.eq = () => nothing;
+          return nothing;
+        },
+      } as unknown as SupabaseClient<Database>;
+    };
+    expect(await say("still_testing", "went fine", 0, behind())).toEqual({ verdictId: core.answerId(A, promotionId, 0) });
+    expect(await refused(say("still_testing", "other words", 0, behind()))).toBe(core.ANSWERED_ELSEWHERE);
+    expect(answers()).toBe("still_testing:went fine");
+  });
+
   it("another tab answering the same check-in differently is told, and adds nothing", async () => {
     expect(await refused(say("still_testing", "other words", 0))).toBe(core.ANSWERED_ELSEWHERE);
     expect(await refused(say("adopted", "", 0))).toBe(core.ANSWERED_ELSEWHERE);
