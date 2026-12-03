@@ -24,6 +24,8 @@ const getMyConnections = vi.fn();
 vi.mock("@/app/(app)/settings/connection-actions", () => ({ getMyConnections: () => getMyConnections(), endMyConnection: vi.fn(), endAllMyConnections: vi.fn() }));
 const getCalibration = vi.fn();
 vi.mock("@/lib/self-mastery/get-calibration", () => ({ getCalibration: () => getCalibration() }));
+const getSureMisses = vi.fn();
+vi.mock("@/lib/self-mastery/get-sure-misses", () => ({ getSureMisses: () => getSureMisses() }));
 vi.mock("@/components/self-mastery/session/retrieval-session-overlay", () => ({ RetrievalSessionOverlay: () => null }));
 vi.mock("@/components/self-mastery/self-mastery-library", () => ({ SelfMasteryLibrary: () => <p>LIBRARY</p> }));
 vi.mock("@/components/self-mastery/book-detail-view", () => ({ BookDetailView: ({ bookId, libraryHref }: { bookId: string; libraryHref: string }) => <p>BOOK {bookId} {libraryHref}</p> }));
@@ -32,8 +34,9 @@ const BOOK = "0b1e8f6e-0000-4000-8000-000000000000";
 const summary = { dueCount: 3, newCount: 0, sessionDueCount: 3, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 2, hasBooks: true };
 
 beforeEach(() => {
-  for (const m of [requirePageUser, getDueSummary, notFound, redirect, getApiKeyStatuses, getReviewSettings, getNotificationState, getCalibration]) m.mockClear();
+  for (const m of [requirePageUser, getDueSummary, notFound, redirect, getApiKeyStatuses, getReviewSettings, getNotificationState, getCalibration, getSureMisses]) m.mockClear();
   getCalibration.mockResolvedValue({ status: "insufficient_data", sampleSize: 2, minimumRequired: 20 });
+  getSureMisses.mockResolvedValue({ shown: [], total: 0 });
   requirePageUser.mockResolvedValue({ id: "u1", email: "reader@example.com" });
   getApiKeyStatuses.mockResolvedValue([]);
   getReviewSettings.mockResolvedValue({ dailyNewLimit: 5, sessionTargetMinutes: 8 });
@@ -105,8 +108,16 @@ describe("pages", () => {
     expect(screen.getByTestId("calibration-card")).toBeInTheDocument();
     first.unmount();
     getCalibration.mockRejectedValue(new Error("db down"));
+    const second = render(await Review());
+    expect(screen.getByTestId("calibration-card")).toHaveTextContent("couldn't be loaded just now");
+    expect(screen.getByTestId("sure-misses")).toHaveTextContent("None right now");
+    expect(screen.getByText(/3 cards due/)).toBeInTheDocument();
+    second.unmount();
+    getCalibration.mockResolvedValue({ status: "insufficient_data", sampleSize: 2, minimumRequired: 20 });
+    getSureMisses.mockRejectedValue(new Error("db down"));
     render(await Review());
-    expect(screen.queryByTestId("calibration-card")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sure-misses")).toHaveTextContent("The ideas you were sure of and missed couldn't be loaded just now.");
+    expect(screen.getByTestId("sure-misses")).not.toHaveTextContent("None right now");
     expect(screen.getByText(/3 cards due/)).toBeInTheDocument();
   });
 
@@ -115,6 +126,7 @@ describe("pages", () => {
     const { default: Review } = await import("../review/page");
     render(await Review());
     expect(getCalibration).not.toHaveBeenCalled();
+    expect(getSureMisses).not.toHaveBeenCalled();
     expect(screen.queryByTestId("calibration-card")).not.toBeInTheDocument();
   });
 

@@ -88,11 +88,12 @@ describe("RetrievalSessionOverlay", () => {
     expect(loadTodaysSessionMock).not.toHaveBeenCalled();
   });
 
-  it("shows the empty ('nothing due today') success state for a plan with no cards at all", async () => {
+  it("shows the empty ('no cards due today') success state for a plan with no cards at all", async () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([]));
     render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
 
-    await waitFor(() => expect(screen.getByText("Nothing due today.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("No cards due today.")).toBeInTheDocument());
+    expect(screen.getByText("You're caught up on cards.")).toBeInTheDocument();
   });
 
   it("shows an error state and never crashes when loading fails", async () => {

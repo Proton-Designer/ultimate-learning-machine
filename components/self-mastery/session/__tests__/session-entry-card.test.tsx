@@ -51,7 +51,7 @@ describe("SessionEntryCard", () => {
 
   it("shows the caught-up copy when nothing is due and nothing is new, and offers NO button (it could only open an empty session)", () => {
     render(<SessionEntryCard dueSummary={due({})} />);
-    expect(screen.getByText("Nothing due today")).toBeInTheDocument();
+    expect(screen.getByText("No cards due today")).toBeInTheDocument();
     expect(screen.queryByText("Review anyway")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
@@ -61,7 +61,7 @@ describe("SessionEntryCard", () => {
     render(<SessionEntryCard dueSummary={due({ newCount: 12, estimatedMinutes: 8 })} />);
     expect(screen.getByText("12 new cards today, ~8 min")).toBeInTheDocument();
     expect(screen.getByText("Start")).toBeInTheDocument();
-    expect(screen.queryByText(/Nothing due/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No cards due/)).not.toBeInTheDocument();
   });
 
   it("says both when a session has due and new cards: '12 due + 5 new'", () => {
@@ -76,11 +76,11 @@ describe("SessionEntryCard", () => {
     expect(screen.queryByText(/222/)).not.toBeInTheDocument();
   });
 
-  it("allowance spent, nothing due: 'Done for today' with the new cards still waiting - not 'Nothing due today'", () => {
+  it("allowance spent, nothing due: 'Cards done for today' with the new cards still waiting - not 'No cards due today'", () => {
     render(<SessionEntryCard dueSummary={due({ newCount: 217, sessionNewCount: 0, newAllowanceSpent: true })} />);
-    expect(screen.getByText("Done for today")).toBeInTheDocument();
+    expect(screen.getByText("Cards done for today")).toBeInTheDocument();
     expect(screen.getByText("ULM · 217 new waiting")).toBeInTheDocument();
-    expect(screen.queryByText("Nothing due today")).not.toBeInTheDocument();
+    expect(screen.queryByText("No cards due today")).not.toBeInTheDocument();
     // No button that opens an empty session; the way forward is the setting, and the card says so.
     expect(screen.queryByText("Review anyway")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -109,7 +109,7 @@ describe("SessionEntryCard", () => {
 
   it("new cards waiting but the limit allows none and nothing is due: not 'ready to start'", () => {
     render(<SessionEntryCard dueSummary={due({ newCount: 30, sessionNewCount: 0 })} />);
-    expect(screen.getByText("Nothing due today")).toBeInTheDocument();
+    expect(screen.getByText("No cards due today")).toBeInTheDocument();
     expect(screen.getByText("ULM · 30 more waiting")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "New cards per day" })).toHaveAttribute("href", "/settings");
@@ -152,7 +152,7 @@ describe("SessionEntryCard", () => {
       expect(screen.queryByText("Add book")).not.toBeInTheDocument();
       expect(screen.queryByText(/starter deck/i)).not.toBeInTheDocument();
       expect(screen.queryByText("Retry")).not.toBeInTheDocument();
-      expect(screen.queryByText("Nothing due today")).not.toBeInTheDocument();
+      expect(screen.queryByText("No cards due today")).not.toBeInTheDocument();
     });
 
     it("positive control: the same component with a book DOES render its card", () => {

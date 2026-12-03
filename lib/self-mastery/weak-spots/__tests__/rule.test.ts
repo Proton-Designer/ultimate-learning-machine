@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byNeed, judge, LOOK_BACK, type Answer, type Verdict } from "../rule";
+import { byNeed, judge, LOOK_BACK, SURE_SHOWN, sureMisses, type Answer, type Verdict } from "../rule";
 
 /** `ago` in hours before 2026-12-10 12:00 UTC. */
 const at = (ago: number) => new Date(Date.parse("2026-12-10T12:00:00Z") - ago * 3_600_000).toISOString();
@@ -58,9 +58,37 @@ describe("which ideas are listed", () => {
 });
 
 describe("which come first", () => {
-  const v = (misses: number, ago: number, wellSinceMiss = false): Verdict => ({ misses, sureMiss: false, lastMissAt: at(ago), missedCardId: "x", wellSinceMiss });
+  const v = (misses: number, ago: number, wellSinceMiss = false): Verdict => ({ misses, sureMiss: false, lastSureMissAt: null, lastMissAt: at(ago), missedCardId: "x", wellSinceMiss });
   it("not yet answered well first, then most missed, then most recent", () => {
     const list = [v(5, 1, true), v(2, 1), v(3, 50), v(2, 30), v(3, 2)];
     expect([...list].sort(byNeed)).toEqual([v(3, 2), v(3, 50), v(2, 1), v(2, 30), v(5, 1, true)]);
+  });
+});
+
+describe("sure, but missed", () => {
+  const spot = (n: number, sureAt: string | null) => ({ n, misses: 1, sureMiss: sureAt !== null, lastSureMissAt: sureAt, lastMissAt: "2026-11-30T00:00:00Z", missedCardId: "c", wellSinceMiss: false });
+  const day = (d: number) => `2026-11-${String(d).padStart(2, "0")}T08:00:00Z`;
+
+  it("the verdict holds when the newest miss after Sure was answered, which need not be the newest miss", () => {
+    const answers: Answer[] = [
+      { cardId: "c", rating: 1, sure: false, at: day(20) },
+      { cardId: "c", rating: 1, sure: true, at: day(5) },
+      { cardId: "c", rating: 1, sure: true, at: day(10) },
+    ];
+    expect(judge(answers, "UTC")).toMatchObject({ sureMiss: true, lastSureMissAt: day(10), lastMissAt: day(20) });
+    expect(judge(answers.map((a) => ({ ...a, sure: false })), "UTC")).toMatchObject({ sureMiss: false, lastSureMissAt: null });
+    expect(judge([{ cardId: "c", rating: 3, sure: true, at: day(25) }, { cardId: "c", rating: 1, sure: false, at: day(2) }, { cardId: "c", rating: 1, sure: false, at: day(3) }], "UTC")).toBeNull();
+  });
+
+  it("only those with a miss after Sure, the newest such miss first", () => {
+    expect(sureMisses([spot(1, day(3)), spot(2, null), spot(3, day(9)), spot(4, day(6))]).shown.map((s) => s.n)).toEqual([3, 4, 1]);
+    expect(sureMisses([spot(2, null)])).toEqual({ shown: [], total: 0 });
+  });
+
+  it("names at most five and counts them all", () => {
+    expect(SURE_SHOWN).toBe(5);
+    const out = sureMisses([1, 2, 3, 4, 5, 6, 7].map((n) => spot(n, day(n))));
+    expect(out.shown.map((s) => s.n)).toEqual([7, 6, 5, 4, 3]);
+    expect(out.total).toBe(7);
   });
 });
