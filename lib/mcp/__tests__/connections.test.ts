@@ -128,14 +128,14 @@ describe("endConnection", () => {
       mcp_oauth_refresh_tokens: [key("k1", T(1)), key("k2", T(2)), key("k3", T(3), OTHER)],
       mcp_oauth_codes: [code("c-claude"), code("c-gpt", ME, "cid-gpt"), code("c-used", ME, "cid-claude", { used_at: "2026-12-03T11:00:00Z" }), code("c-other", OTHER)],
     });
-  it("revokes ONE connection of this person, removes only its renewal key and the unused codes of its app; everything else stays", async () => {
+  it("revokes ONE connection of this person, removes only its renewal key and the sign-in codes of its app (used or not); everything else stays", async () => {
     const s = setup(two());
     const r = await endConnection(s.deps, T(1));
     expect(r).toEqual({ ok: true, ended: 1, message: "Ended. That app can no longer use your ULM account, and it cannot sign in again unless you connect it again." });
     expect(liveIds(s.tables)).toEqual([T(2)]); // the other connection of the same app is untouched
     expect(liveIds(s.tables, OTHER)).toEqual([T(3)]);
     expect(keyIds(s.tables)).toEqual(["k2", "k3"]);
-    expect(codeIds(s.tables)).toEqual(["c-gpt", "c-other", "c-used"]);
+    expect(codeIds(s.tables)).toEqual(["c-gpt", "c-other"]);
     for (const c of s.calls.filter((c) => c.who === "service" || c.op === "update")) expect(c.filters, `${c.table} ${c.op}`).toContainEqual(["eq", "user_id", ME]);
   });
   it("the unused codes are cleared BEFORE the token is revoked (so a code cannot be traded while we work)", async () => {
@@ -241,14 +241,14 @@ describe("endAllConnections", () => {
       mcp_oauth_refresh_tokens: [key("k1", T(1)), key("k2", T(2)), key("k3", T(3), OTHER)],
       mcp_oauth_codes: [code("c1"), code("c2", ME, "cid-gpt"), code("c-used", ME, "cid-claude", { used_at: "x" }), code("c-other", OTHER)],
     });
-  it("revokes every token of the person (run out ones too), removes every renewal key and unused code of the person, nothing of anyone else", async () => {
+  it("revokes every token of the person (run out ones too), removes every renewal key and sign-in code of the person (used or not), nothing of anyone else", async () => {
     const s = setup(mine());
     const r = await endAllConnections(s.deps);
     expect(r).toEqual({ ok: true, ended: 2, message: "Ended all 2 connections. Those apps can no longer use your ULM account." });
     expect(liveIds(s.tables)).toEqual([]);
     expect(liveIds(s.tables, OTHER)).toEqual([T(3)]);
     expect(keyIds(s.tables)).toEqual(["k3"]);
-    expect(codeIds(s.tables)).toEqual(["c-other", "c-used"]);
+    expect(codeIds(s.tables)).toEqual(["c-other"]);
     const first = s.calls.findIndex((c) => c.table === "mcp_oauth_codes" && c.op === "delete");
     expect(first).toBeLessThan(s.calls.findIndex((c) => c.table === "mcp_access_tokens" && c.op === "update"));
   });
@@ -347,6 +347,11 @@ describe("endAllConnections", () => {
       expect(r.ok).toBe(false);
       expect(r.message).toMatch(/cut off, but we could not finish/);
     }
+  });
+  it("a USED sign-in code on its own is deleted too (it may belong to an exchange that is still running)", async () => {
+    const s = setup(world({ mcp_oauth_codes: [code("c-used", ME, "cid-claude", { used_at: "2026-12-03T11:59:59Z" })] }));
+    expect(await endAllConnections(s.deps)).toMatchObject({ ok: true });
+    expect(codeIds(s.tables)).toEqual([]);
   });
   it("one connection is said in the singular", async () => {
     expect((await endAllConnections(setup(world({ mcp_access_tokens: [token(T(1))] })).deps)).message).toBe("Ended the one connection. That app can no longer use your ULM account.");

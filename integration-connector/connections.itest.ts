@@ -14,8 +14,20 @@ import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { signJwt } from "../integration/fake-services";
+
+// for the real token route at the end of this file: it gets this test's server session, and "is this person still active" (an auth-service
+// question; this database has no auth service) is also where a test can act in the middle of an exchange: after the code is marked used,
+// before anything is minted
+const route = vi.hoisted(() => ({ service: null as unknown, midway: null as null | (() => Promise<void>) }));
+vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: () => route.service, serviceRoleConfigured: () => true }));
+vi.mock("@/lib/mcp/active-user", () => ({
+  isUserActive: async () => {
+    await route.midway?.();
+    return true;
+  },
+}));
 
 const CONTAINER = process.env.ULM_CN_DB_CONTAINER ?? "";
 const PORT = Number(process.env.ULM_CN_REST_PORT ?? 0);
@@ -77,6 +89,7 @@ beforeAll(async () => {
   const { mintSessionJwt } = await import("@/lib/mcp/session");
   psql(`insert into auth.users (id, aud, role, email) values ('${A}', 'authenticated', 'authenticated', 'cx-a@test.invalid'), ('${B}', 'authenticated', 'authenticated', 'cx-b@test.invalid')`);
   service = rest(signJwt(SECRET, { role: "service_role" }));
+  route.service = service;
   pA = rest(signJwt(SECRET, { sub: A, role: "authenticated" }));
   pB = rest(signJwt(SECRET, { sub: B, role: "authenticated" }));
   cA = rest(await mintSessionJwt(A));
@@ -374,5 +387,39 @@ describe("a renewal around the ending leaves nothing alive", () => {
         expect((await grant(g.refreshToken)).outcome, `round ${i}`).not.toBe("ok");
       }
     }
+  });
+});
+
+describe("a code exchange that is already running when the person ends their connections (the real token route)", () => {
+  async function exchange(code: string) {
+    const { POST } = await import("@/app/api/mcp/oauth/token/route");
+    const body = new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: CLAUDE_REDIRECT, client_id: claudeId, code_verifier: VERIFIER });
+    const res = await POST(new Request("https://ulm.example.com/api/mcp/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body }));
+    return { status: res.status, body: (await res.json()) as Record<string, string> };
+  }
+  afterEach(() => {
+    route.midway = null;
+  });
+  it("undisturbed, the exchange hands out a working pair (the control)", async () => {
+    const r = await exchange(await mintCode(pA, A, claudeId, CLAUDE_REDIRECT));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(await tokens.verifyAccessToken(service, r.body.access_token!)).not.toBeNull();
+    expect(liveTokens(A)).toBe(1);
+  });
+  it.each(["all", "one"] as const)("ending (%s) after the code is marked used and before the token is minted: nothing is handed out, nothing is left", async (kind) => {
+    const existing = await issuePair(A, claudeId);
+    const code = await mintCode(pA, A, claudeId, CLAUDE_REDIRECT);
+    let ended: Awaited<ReturnType<typeof conns.endAllConnections>> | null = null;
+    route.midway = async () => {
+      ended = kind === "all" ? await conns.endAllConnections(deps(pA, A)) : await conns.endConnection(deps(pA, A), existing.accessId);
+    };
+    const r = await exchange(code);
+    expect(ended).toMatchObject({ ok: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(400);
+    expect(r.body.error).toBe("invalid_grant");
+    expect(r.body.access_token).toBeUndefined();
+    expect(r.body.refresh_token).toBeUndefined();
+    expect(liveTokens(A)).toBe(0);
+    expect(renewalKeys(A)).toBe(0);
   });
 });

@@ -2,7 +2,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { makeFakeMcpDb } from "./fake-mcp-tables";
-import { AUTH_CODE_TTL_SECONDS, consumeAuthorizationCode, mintAuthorizationCode } from "../oauth";
+import { AUTH_CODE_TTL_SECONDS, consumeAuthorizationCode, mintAuthorizationCode, signInCodeStillThere, withdrawExchange } from "../oauth";
+import { fakeDb, type Tables } from "./fake-db";
 import { tokenAllowsOperation } from "../tokens";
 import { AUTH_FAILURE_LIMIT, AUTH_FAILURE_WINDOW_SECONDS } from "../auth-failure-limit";
 
@@ -85,5 +86,38 @@ describe("pinned limits and scopes", () => {
     expect(tokenAllowsOperation(["read"], "write", "x.y.save")).toBe(false);
     expect(tokenAllowsOperation(["write"], "read", "x.y.read")).toBe(false);
     expect(tokenAllowsOperation(["read", "write"], "write", "x.y.save")).toBe(true);
+  });
+});
+
+describe("looking again after an exchange (the person may have ended their connections meanwhile)", () => {
+  it("a consumed code names its row; the row is there until it is deleted, and an unreadable row counts as gone", async () => {
+    const { db, code } = await mint();
+    const used = await consumeAuthorizationCode(db.client, params(code));
+    if (!used.ok) throw new Error(used.message);
+    expect(used.codeId).toBe(db.tables.mcp_oauth_codes[0]!.id);
+    expect(await signInCodeStillThere(db.client, used.codeId)).toBe(true);
+    db.failOn.add("mcp_oauth_codes:select");
+    expect(await signInCodeStillThere(db.client, used.codeId)).toBe(false);
+    db.failOn.clear();
+    db.tables.mcp_oauth_codes.length = 0;
+    expect(await signInCodeStillThere(db.client, used.codeId)).toBe(false);
+  });
+
+  it("taking a pair back revokes that token and removes its renewal key, and nothing else (not another token, not another person's)", async () => {
+    const tables: Tables = {
+      mcp_access_tokens: [
+        { id: "t1", user_id: "u1", revoked_at: null },
+        { id: "t2", user_id: "u1", revoked_at: null },
+        { id: "t1", user_id: "u2", revoked_at: null },
+      ],
+      mcp_oauth_refresh_tokens: [
+        { id: "k1", access_token_id: "t1", user_id: "u1" },
+        { id: "k2", access_token_id: "t2", user_id: "u1" },
+        { id: "k3", access_token_id: "t1", user_id: "u2" },
+      ],
+    };
+    await withdrawExchange(fakeDb(tables, { userId: null, label: "service" }).client, "u1", "t1");
+    expect(tables.mcp_access_tokens!.map((r) => r.revoked_at !== null)).toEqual([true, false, false]);
+    expect(tables.mcp_oauth_refresh_tokens!.map((r) => r.id)).toEqual(["k2", "k3"]);
   });
 });

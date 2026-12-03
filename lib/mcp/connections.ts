@@ -13,7 +13,8 @@ import { isTokenExpired, type McpScope } from "./tokens";
  * server only). Both are limited to ids that belong to this person's own rows.
  *
  * ENDING a connection (lib steps below), in this order:
- *   0. the person's unused sign-in codes (all, or the app's) are deleted: a code can still be traded for a new token for two minutes;
+ *   0. the person's sign-in codes (all, or the app's) are deleted, used or not: an unused one can still be traded for a new token for two
+ *      minutes, and without its row an exchange that is already running hands nothing out;
  *   1. the access token is marked revoked (it stops working at once: every connector request checks it);
  *   2. the app's renewal key rows are DELETED. The renewal step already refuses a revoked token, so (1) alone locks the app out; deleting the
  *      rows too means a later try is answered "unknown key" and not "key used twice" (which would, by design, also end the person's OTHER
@@ -199,11 +200,14 @@ async function deleteRenewalKeys(service: Server, userId: string, tokenIds: stri
   }
 }
 
-/** Removes the person's UNUSED sign-in codes (a code lives two minutes and can still be traded for a new token): all, or those of the apps. */
+/**
+ * Removes the person's sign-in codes, all or those of the apps, USED OR NOT: an unused one can still be traded for a token, and a used one may
+ * belong to an exchange that is still running (the token route looks for its code row again after minting and hands nothing out if it is gone).
+ */
 async function deleteSignInCodes(service: Server, userId: string, clientIds: string[] | null): Promise<boolean> {
   if (!service) return false;
   try {
-    let q = service.from("mcp_oauth_codes").delete().eq("user_id", userId).is("used_at", null);
+    let q = service.from("mcp_oauth_codes").delete().eq("user_id", userId);
     if (clientIds !== null) q = q.in("client_id", clientIds);
     const { error } = await q;
     return !error;
@@ -222,14 +226,14 @@ async function hasRenewalKeys(person: Person, userId: string, tokenIds: string[]
 }
 
 async function hasSignInCodes(person: Person, userId: string, clientIds: string[] | null): Promise<boolean | null> {
-  let q = person.from("mcp_oauth_codes").select("id", { count: "exact", head: true }).eq("user_id", userId).is("used_at", null);
+  let q = person.from("mcp_oauth_codes").select("id", { count: "exact", head: true }).eq("user_id", userId);
   if (clientIds !== null) q = q.in("client_id", clientIds);
   const { count, error } = await q;
   if (error) return null;
   return (count ?? 0) > 0;
 }
 
-/** Gets the unused sign-in codes out of the way (nothing to do is fine, without needing the server key). False = they may still be there. */
+/** Gets the sign-in codes out of the way (nothing to do is fine, without needing the server key). False = they may still be there. */
 async function clearSignInCodes(deps: ConnectionDeps, clientIds: string[] | null): Promise<boolean> {
   if (clientIds !== null && clientIds.length === 0) return true;
   const has = await hasSignInCodes(deps.person, deps.userId, clientIds);
@@ -289,7 +293,7 @@ export async function endConnection(deps: ConnectionDeps, tokenId: string): Prom
   const { person, service, userId } = deps;
   if (typeof tokenId !== "string" || !UUID.test(tokenId)) return { ok: false, ended: 0, message: "That connection could not be found." };
 
-  // unused sign-in codes of this app first, so no new token can be traded for one while we work
+  // the sign-in codes of this app first, so no new token can be traded for one while we work
   const first = await keysOf(person, userId, [tokenId]);
   if (first === null) return { ok: false, ended: 0, message: COULD_NOT };
   const codesCleared = await clearSignInCodes(deps, [...new Set(first.map((k) => k.client_id))]);
@@ -335,7 +339,7 @@ export async function endConnection(deps: ConnectionDeps, tokenId: string): Prom
 /** End EVERY connection of the person (also used after a password change). Nothing is said to have worked unless every part did. */
 export async function endAllConnections(deps: ConnectionDeps): Promise<EndResult> {
   const { person, service, userId } = deps;
-  // unused sign-in codes first, so no new token can be traded for one while we work
+  // the sign-in codes first, so no new token can be traded for one while we work
   const codesCleared = await clearSignInCodes(deps, null);
 
   // revoke, and revoke again until nothing new turns up (a renewal that was running makes a new token the first statement cannot see)

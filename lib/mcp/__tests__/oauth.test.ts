@@ -345,7 +345,8 @@ describe("consumeAuthorizationCode — the negative cases are the point", () => 
   it("ACCEPTS a correct redemption and returns the scopes/user/resource", async () => {
     const client = clientReturning(makeChain({ data: liveRow({ resource: "https://ulm.example.com/api/mcp" }), error: null }));
     const result = await consumeAuthorizationCode(client, goodParams);
-    expect(result).toEqual({ ok: true, userId: "user-1", scopes: ["read", "write"], resource: "https://ulm.example.com/api/mcp" });
+    expect(result).toEqual({ ok: true, codeId: liveRow().id, userId: "user-1", scopes: ["read", "write"], resource: "https://ulm.example.com/api/mcp" });
+    expect(liveRow().id, "the row has an id to name").toBeTruthy();
   });
 });
 
