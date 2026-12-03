@@ -163,7 +163,7 @@ describe("createAccessToken", () => {
 
   it("stores only the hash and last4 — never the raw token — and returns the raw token exactly once", async () => {
     const chain = makeChain({ data: ROW({ scopes: ["read", "write"] }), error: null });
-    // P4-12: createAccessToken first counts live tokens (a plain awaited select) -- none yet.
+    // createAccessToken first counts live tokens (a plain awaited select) -- none yet.
     (chain as unknown as { then: unknown }).then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
     const client = clientReturning(chain);
 
@@ -294,7 +294,7 @@ describe("touchLastUsed", () => {
   });
 });
 
-describe("getLiveTokenById — L7's fire-time scope check", () => {
+describe("getLiveTokenById — the fire-time scope check", () => {
   it("returns userId/scopes for a live (non-revoked) token", async () => {
     const chain = makeChain({ data: { user_id: "user-1", scopes: ["read", "write"], revoked_at: null }, error: null });
     const client = clientReturning(chain);

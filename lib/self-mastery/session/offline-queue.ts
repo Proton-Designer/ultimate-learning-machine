@@ -259,6 +259,18 @@ async function wasAlreadyApplied(client: TypedClient, item: PendingReview): Prom
   );
 }
 
+/**
+ * "ULM could not be reached or did not answer in time", as opposed to "ULM answered and said no". Such a failure says nothing about the answer
+ * being bad, so it is never counted against it: an answer waits in the queue for as long as the outage lasts (an hour or a week) and is sent
+ * when ULM answers. Recognised by the HTTP status when there is one (0 = no answer at all, 502/503/504 = the gateway or the service is down) and
+ * otherwise by the wording of what fetch and the gateway say. A plain 500 and anything unrecognised is NOT an outage: it still counts toward the
+ * give-up limit, so one answer that can never be accepted cannot stay and be re-sent for ever.
+ */
+function isOutage(error: { message?: string; code?: string }, status: number | undefined): boolean {
+  if (status === 0 || status === 502 || status === 503 || status === 504) return true;
+  return /failed to fetch|fetch failed|networkerror|network request failed|network error|load failed|timed? ?out|timeouterror|aborterror|aborted|socket|econn|enotfound|eai_again|service unavailable|bad gateway|gateway time-?out|temporarily unavailable|offline/i.test(error.message ?? "");
+}
+
 function isPermanentFailure(error: { message?: string; code?: string } | null): boolean {
   if (!error) return false;
   const message = (error.message ?? "").toLowerCase();
@@ -350,6 +362,7 @@ async function replayPass(client: TypedClient, storage: QueueStorageAdapter, ses
     }
 
     let error: { message?: string; code?: string } | null = null;
+    let status: number | undefined;
     try {
       // Casts match build-session.ts's submitCardReview exactly: the generated
       // Args type marks p_ai_feedback/p_ai_suggested_rating/p_next_state as
@@ -368,6 +381,7 @@ async function replayPass(client: TypedClient, storage: QueueStorageAdapter, ses
         p_confidence: item.confidence ?? undefined,
       });
       error = result.error as unknown as { message?: string; code?: string } | null;
+      status = typeof (result as { status?: unknown }).status === "number" ? (result as { status: number }).status : undefined;
     } catch (thrown) {
       // A thrown exception (e.g. fetch itself rejecting on total network loss) is by
       // definition not a structured Postgres/PostgREST error — treat it as transient,
@@ -403,8 +417,10 @@ async function replayPass(client: TypedClient, storage: QueueStorageAdapter, ses
       continue;
     }
 
-    const attempts = (item.attempts ?? 0) + 1;
-    if (attempts >= MAX_TRANSIENT_ATTEMPTS) {
+    // An outage keeps the answer waiting without counting a try (see isOutage); only an error that is not an outage counts toward giving up.
+    const outage = isOutage(error, status);
+    const attempts = outage ? (item.attempts ?? 0) : (item.attempts ?? 0) + 1;
+    if (!outage && attempts >= MAX_TRANSIENT_ATTEMPTS) {
       droppedIds.add(item.id);
       failures.push({
         id: item.id,

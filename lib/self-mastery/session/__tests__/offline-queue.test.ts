@@ -314,7 +314,7 @@ describe("replayPendingReviews", () => {
 
     const { client, calledCardIds } = rpcClient((cardId) =>
       cardId === "card-a"
-        ? { data: null, error: { message: "Failed to fetch" } } // looks like a network blip
+        ? { data: null, error: { message: "unexpected hiccup in the function" } } // transient but not an outage: it counts a try
         : { data: { id: `review-for-${cardId}` }, error: null },
     );
 
@@ -325,7 +325,7 @@ describe("replayPendingReviews", () => {
     expect(calledCardIds).toEqual(["card-a", "card-b"]);
     expect(result.succeeded).toEqual(["b"]);
     expect(result.failures).toEqual([
-      { id: "a1", cardId: "card-a", error: "Failed to fetch", classification: "transient-retrying" },
+      { id: "a1", cardId: "card-a", error: "unexpected hiccup in the function", classification: "transient-retrying" },
     ]);
 
     const remaining = await loadPendingReviews(storage);
@@ -337,7 +337,8 @@ describe("replayPendingReviews", () => {
     const storage = inMemoryStorage();
     await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-a" }));
 
-    const { client } = rpcClient(() => ({ data: null, error: { message: "503 Service Unavailable" } }));
+    // an error nobody recognises (not an outage, not a known permanent one): retried a few times, then dropped, so a poison pill cannot stay for ever
+    const { client } = rpcClient(() => ({ data: null, error: { message: "something odd happened in the function" } }));
 
     let last;
     for (let i = 0; i < 5; i++) {
@@ -463,4 +464,112 @@ describe("replayPendingReviews runs one at a time and never loses an answer adde
     const left = await loadPendingReviews(storage);
     expect(left.map((r) => [r.id, r.attempts])).toEqual([["x", 1]]);
   });
+describe("15h: an outage never throws an answer away", () => {
+  const OUTAGE_ERRORS: [string, { message: string; code?: string }, number | undefined][] = [
+    ["a 503 text", { message: "503 Service Unavailable" }, undefined],
+    ["a network failure", { message: "TypeError: Failed to fetch" }, undefined],
+    ["a gateway timeout text", { message: "504 Gateway Timeout" }, undefined],
+    ["a bad gateway text", { message: "Bad Gateway" }, undefined],
+    ["an aborted call", { message: "AbortError: signal is aborted without reason" }, undefined],
+    ["a status of 0 (no answer at all)", { message: "unknown" }, 0],
+    ["a status of 503", { message: "oops" }, 503],
+    ["a status of 502", { message: "oops" }, 502],
+    ["a status of 504", { message: "oops" }, 504],
+  ];
+
+  it.each(OUTAGE_ERRORS)("%s: after 30 passes the answer is still queued, not counted against it, and still 'waiting'", async (_name, error, status) => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-a" }));
+    const rpc = vi.fn(async () => ({ data: null, error, status }));
+    const client = { rpc } as unknown as ReturnType<typeof createClient>;
+    let last;
+    for (let i = 0; i < 30; i++) last = await replayPendingReviews(client, storage, "sess-1");
+    expect(last!.failures.map((f) => f.classification)).toEqual(["transient-retrying"]);
+    const left = await loadPendingReviews(storage);
+    expect(left.map((r) => r.id)).toEqual(["a"]);
+    expect(left[0]!.attempts ?? 0).toBe(0);
+  });
+
+  it("a thrown network failure is an outage too: kept for good", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-a" }));
+    const rpc = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const client = { rpc } as unknown as ReturnType<typeof createClient>;
+    for (let i = 0; i < 12; i++) await replayPendingReviews(client, storage, "sess-1");
+    expect((await loadPendingReviews(storage)).map((r) => r.id)).toEqual(["a"]);
+  });
+
+  it("when ULM answers again the answer is saved exactly ONCE, and nothing is sent after that", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-a" }));
+    let up = false;
+    const rpc = vi.fn(async () => (up ? { data: { id: "r" }, error: null, status: 200 } : { data: null, error: { message: "Failed to fetch" }, status: 0 }));
+    const client = { rpc } as unknown as ReturnType<typeof createClient>;
+    for (let i = 0; i < 10; i++) await replayPendingReviews(client, storage, "sess-1");
+    up = true;
+    const back = await replayPendingReviews(client, storage, "sess-1");
+    expect(back.succeeded).toEqual(["a"]);
+    const sentWhileUp = rpc.mock.calls.length;
+    await replayPendingReviews(client, storage, "sess-1");
+    await replayPendingReviews(client, storage, "sess-1");
+    expect(rpc.mock.calls.length).toBe(sentWhileUp); // an answer that landed is never sent again
+    expect(await loadPendingReviews(storage)).toEqual([]);
+  });
+
+  it("an outage still keeps the card's later answers in order behind it (nothing is sent out of order)", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a1", cardId: "card-a" }));
+    await enqueuePendingReview(storage, pendingReview({ id: "a2", cardId: "card-a" }));
+    const rpc = vi.fn(async () => ({ data: null, error: { message: "Failed to fetch" }, status: 0 }));
+    const client = { rpc } as unknown as ReturnType<typeof createClient>;
+    for (let i = 0; i < 8; i++) await replayPendingReviews(client, storage, "sess-1");
+    expect((await loadPendingReviews(storage)).map((r) => r.id)).toEqual(["a1", "a2"]);
+    expect(rpc).toHaveBeenCalledTimes(8); // only the first of the card is tried each pass
+  });
+
+  it("a recognised permanent error is still dropped at once, outage wording or not elsewhere in the text", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-a" }));
+    const rpc = vi.fn(async () => ({ data: null, error: { message: "submit_review: rating must be 1..4" }, status: 400 }));
+    const client = { rpc } as unknown as ReturnType<typeof createClient>;
+    const r = await replayPendingReviews(client, storage, "sess-1");
+    expect(r.failures[0]?.classification).toBe("permanent");
+    expect(await loadPendingReviews(storage)).toEqual([]);
+  });
+
+  it("an unknown error that comes with a plain 500 still counts toward giving up (only outage statuses are exempt)", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-a" }));
+    const rpc = vi.fn(async () => ({ data: null, error: { message: "internal error in the function" }, status: 500 }));
+    const client = { rpc } as unknown as ReturnType<typeof createClient>;
+    let last;
+    for (let i = 0; i < 5; i++) last = await replayPendingReviews(client, storage, "sess-1");
+    expect(last!.failures[0]?.classification).toBe("transient-exhausted");
+  });
+
+  it("a permanent error is dropped even when its text also has outage wording (a refusal is never kept for ever)", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-a" }));
+    const rpc = vi.fn(async () => ({ data: null, error: { message: "submit_review: rating must be 1..4 (network error while checking)" }, status: 400 }));
+    const client = { rpc } as unknown as ReturnType<typeof createClient>;
+    const r = await replayPendingReviews(client, storage, "sess-1");
+    expect(r.failures[0]?.classification).toBe("permanent");
+    expect(await loadPendingReviews(storage)).toEqual([]);
+  });
+
+  it("an answer that an older build already counted past the limit is still kept during an outage", async () => {
+    const storage = inMemoryStorage();
+    await enqueuePendingReview(storage, pendingReview({ id: "a", cardId: "card-a" }));
+    const stored = JSON.parse((await storage.getItem("self-mastery.session.offline-review-queue.v1"))!);
+    stored[0].attempts = 9;
+    await storage.setItem("self-mastery.session.offline-review-queue.v1", JSON.stringify(stored));
+    const rpc = vi.fn(async () => ({ data: null, error: { message: "Failed to fetch" }, status: 0 }));
+    const client = { rpc } as unknown as ReturnType<typeof createClient>;
+    const r = await replayPendingReviews(client, storage, "sess-1");
+    expect(r.failures[0]?.classification).toBe("transient-retrying");
+    expect((await loadPendingReviews(storage)).map((x) => x.id)).toEqual(["a"]);
+  });
+});
 });

@@ -7,6 +7,7 @@ const OAUTH = [
   "/api/mcp/oauth/register",
   "/api/mcp/oauth/token",
   "/api/mcp/oauth/authorize",
+  "/api/mcp",
 ];
 
 describe("classifyPath: private unless listed", () => {
@@ -28,8 +29,10 @@ describe("classifyPath: private unless listed", () => {
     "/api/healthz",
     "/API/self-mastery/ingestion/step",
     // the connector's sign-in paths are exact: the entry address and everything near them stay private
-    "/api/mcp",
     "/api/mcp/",
+    "/api/mcp/x",
+    "/api/MCP",
+    "/api/mcpx",
     "/api/mcp/oauth",
     "/api/mcp/oauth/",
     "/api/mcp/oauth/token/",

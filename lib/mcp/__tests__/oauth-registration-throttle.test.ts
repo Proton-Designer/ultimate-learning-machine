@@ -4,7 +4,7 @@ import { makeFakeMcpDb } from "@/lib/mcp/__tests__/fake-mcp-tables";
 import { clientIpFromHeaders, hashRegistrationIp, registerOAuthClient, MAX_REGISTRATIONS_PER_IP_PER_HOUR } from "../oauth";
 
 /**
- * P4-13 (migration 217): the global 50-client lockout is gone; dynamic client
+ * the global 50-client lockout is gone; dynamic client
  * registration is limited per (HMAC-hashed) IP per hour instead. Runs the
  * real registerOAuthClient against an in-memory mcp_oauth_clients table.
  */
@@ -25,7 +25,7 @@ function staleClients(n: number, ipHash: string | null = null, msAgo = 3 * 86_40
 
 connectorOnForTests();
 
-describe("P4-13 registration: no global lockout", () => {
+describe("registration: no global lockout", () => {
   it("still registers a new client when 60 stale clients already exist (the old cap was 50)", async () => {
     const db = makeFakeMcpDb({ mcp_oauth_clients: staleClients(60) });
     const res = await registerOAuthClient(db.client, META, { ipHash: hashRegistrationIp("203.0.113.9"), now });
@@ -34,7 +34,7 @@ describe("P4-13 registration: no global lockout", () => {
   });
 });
 
-describe("P4-13 registration: per-IP hourly limit", () => {
+describe("registration: per-IP hourly limit", () => {
   const ip = "198.51.100.7";
 
   it(`refuses the ${MAX_REGISTRATIONS_PER_IP_PER_HOUR + 1}th registration from one IP inside an hour, with 429`, async () => {

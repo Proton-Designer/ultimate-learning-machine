@@ -4,10 +4,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { timingSafeEqualStrings, isMcpScope, OAUTH_SCOPES, generateRawToken, hashToken, last4, type McpScope } from "./tokens";
 
 /**
- * L4 (docs/ai-connector/PROGRAM-PLAN.md): the hand-rolled OAuth 2.1
+ * the hand-rolled OAuth 2.1
  * authorization server that satisfies Claude's (and, per verification,
  * ChatGPT's and Gemini's) custom-connector UI — none of the three accept a
- * pasted bearer token (R1). This module holds every piece of protocol logic
+ * pasted bearer token. This module holds every piece of protocol logic
  * that is security-critical: PKCE, single-use codes, client validation,
  * refresh-token rotation with reuse detection. Route handlers under
  * app/api/mcp/oauth/* are thin — they parse the HTTP request, call in here,
@@ -51,13 +51,13 @@ const CLIENT_ID_PREFIX = "ulm_client_";
 export const AUTH_CODE_TTL_SECONDS = 120;
 
 /**
- * P4-13: dynamic client registrations allowed per client IP per trailing hour.
+ * dynamic client registrations allowed per client IP per trailing hour.
  *
  * REPLACES the old global ceiling (MAX_REGISTERED_CLIENTS = 50, counted over
  * the whole table): /register is unauthenticated, so anyone could fill that
  * table and lock EVERY account out of connecting a new OAuth client
  * (production was already at 24/50 from one account's testing). The table is
- * now bounded by public.mcp_oauth_prune_stale_clients() (migration 217) and
+ * now bounded by public.mcp_oauth_prune_stale_clients() (its database file) and
  * per-IP registration by this limit.
  *
  * 20, not 10: the e2e consent spec and the Lead-run verification scripts
@@ -144,7 +144,7 @@ export function verifyPkce(codeVerifier: string, codeChallenge: string): boolean
 /**
  * RFC 8252 sec 7.3's loopback exception aside, every redirect_uri this
  * server will ever accept is `https://`. Claude/ChatGPT/Gemini's own
- * documented callback hosts are all https (see PROGRAM-PLAN's sources); the
+ * documented callback hosts are all https; the
  * loopback allowance exists only so a local manual test (`curl`/a script
  * against this route during development) isn't forced to stand up TLS.
  */
@@ -256,7 +256,7 @@ interface OAuthClientRow {
  * Unauthenticated by design: this is the one endpoint in the whole MCP
  * surface any stranger on the internet can call, which is why validation
  * here is deliberately strict (exact redirect_uri scheme rules, a per-IP
- * hourly registration limit -- P4-13) even though registering a client, on its own, grants
+ * hourly registration limit -- that change) even though registering a client, on its own, grants
  * no access to anything — see app/api/mcp/oauth/authorize/route.ts's
  * mandatory consent step for why that is true, and why it must stay true.
  */
@@ -536,8 +536,8 @@ export type RefreshGrantResult =
   | { outcome: "error" };
 
 /**
- * P4-13: the ENTIRE refresh_token grant, via public.mcp_oauth_refresh_grant
- * (migration 217) -- one transaction serialized per (user, client). Replaces
+ * the ENTIRE refresh_token grant, via public.mcp_oauth_refresh_grant
+ * (its database file) -- one transaction serialized per (user, client). Replaces
  * the multi-call sequence (rotate -> read scopes -> mint -> re-point schedules
  * -> revoke -> mint refresh, and a separate reuse-detection sequence) whose
  * steps a concurrent replay could interleave with, leaving a live token alive

@@ -15,12 +15,24 @@ function urlOf(input: RequestInfo | URL): string {
   return input.url;
 }
 
+/**
+ * Only the PATH of the address decides which service it is (and so which limit): text in the query (for example a search for "/storage/v1/") must never switch the clock off
+ * or shorten it. A relative or odd address is cut before the first ? or # instead.
+ */
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url.split(/[?#]/, 1)[0] ?? "";
+  }
+}
+
 export function createTimeoutFetch(base: FetchFn, limits: { authMs: number; restMs: number }): FetchFn {
   return async (input, init) => {
-    const url = urlOf(input);
-    if (url.includes("/storage/v1/")) return base(input, init);
+    const path = pathOf(urlOf(input));
+    if (path.includes("/storage/v1/")) return base(input, init);
 
-    const ms = url.includes("/auth/v1/") ? limits.authMs : limits.restMs;
+    const ms = path.includes("/auth/v1/") ? limits.authMs : limits.restMs;
     const controller = new AbortController();
     const own = init?.signal ?? (input instanceof Request ? input.signal : undefined);
     const onOwnAbort = () => controller.abort(own?.reason);

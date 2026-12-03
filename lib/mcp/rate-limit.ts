@@ -4,9 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 /**
  * Rate limiting for the agent surface -- MCP tool calls, REST /api/v1 calls
  * and scheduled fires -- via ONE atomic RPC, public.mcp_rate_limit_consume
- * (migration 220, P4-14).
+ * (its database file).
  *
- * WHY NOT COUNT mcp_audit_log ROWS ANY MORE (the pre-P4-14 design): that was
+ * WHY NOT COUNT mcp_audit_log ROWS ANY MORE (the earlier design): that was
  * count-then-act, so a parallel burst all passed before any audit row landed
  * (proven on a real Postgres: 35 of 40 parallel calls got through a 30 limit);
  * denied calls wrote audit rows and so consumed budget; it was per token only;
@@ -28,7 +28,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * budget.
  *
  * FIXED WINDOWS: up to 2x a limit can land across a window boundary. Accepted
- * (bounding loops and abuse, not metering) -- see migration 220's header.
+ * (bounding loops and abuse, not metering) -- see the table's header.
  */
 export const RATE_LIMIT_WINDOW_SECONDS = 60;
 export const RATE_LIMIT_MAX_CALLS = 120;
