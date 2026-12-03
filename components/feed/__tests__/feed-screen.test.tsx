@@ -57,6 +57,12 @@ describe("what the feed shows", () => {
     expect(screen.getByText("Review tomorrow, then in three days.")).toBeTruthy();
     expect(screen.getAllByText("Make It Stick").length).toBe(2);
   });
+  it("each idea says how long the words on its card take to read: title, why and what to do, at 200 a minute", () => {
+    const long: FeedItem = { kind: "lesson", id: "l3", title: "word ".repeat(100).trim(), why: "word ".repeat(100).trim(), action: "word ".repeat(100).trim(), bookTitle: "word ".repeat(900).trim() };
+    render(<FeedScreen items={[items[0], long, items[2]]} />);
+    // 300 words on the long card: its book's name is a label and is not counted; a question card says no time
+    expect(screen.getAllByTestId("feed-lesson-time").map((t) => t.textContent)).toEqual(["under 1 min read", "about 2 min read"]);
+  });
   it("an idea without text for why or what to do shows only its title", () => {
     render(<FeedScreen items={[items[1]]} />);
     expect(screen.getByRole("heading", { name: "Test yourself" })).toBeTruthy();

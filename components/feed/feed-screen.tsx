@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { runSave } from "@/lib/client/run-save";
+import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import { SignInLink } from "@/components/ui/save-problem";
 import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
@@ -180,7 +181,13 @@ function LessonCard({ lesson }: { lesson: FeedLesson }) {
   return (
     <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-lesson">
       <p className="text-xs uppercase tracking-wide text-muted-foreground">{lesson.bookTitle}</p>
-      <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
+      <div className="flex flex-col gap-1">
+        <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
+        {/* the words of this card, which shows less of a lesson than the book page does */}
+        <p className="text-xs text-muted-foreground" data-testid="feed-lesson-time">
+          {readingTime(countWords([lesson.title, lesson.why, lesson.action]))}
+        </p>
+      </div>
       {lesson.why ? (
         <section>
           <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Why it works</h3>
