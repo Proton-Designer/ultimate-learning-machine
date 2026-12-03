@@ -45,28 +45,30 @@ echo "clean run: passes"
 
 plant hard_counts_as_passed "$L" 'export const PASSED_RATING = 3;' 'export const PASSED_RATING = 2;'
 plant unanswered_counts_as_passed "$L" '`last_rating.is.null,last_rating.lt.${PASSED_RATING}`' '`last_rating.lt.${PASSED_RATING}`'
-plant cloze_not_a_first_step "$L" '["free_recall", "cloze", "why"]' '["free_recall", "why"]'
-plant why_not_a_first_step "$L" '["free_recall", "cloze", "why"]' '["free_recall", "cloze"]'
+plant cloze_not_a_first_step "$L" '["free_recall", "cloze", WHY_TYPE]' '["free_recall", WHY_TYPE]'
+plant why_not_a_first_step "$L" '["free_recall", "cloze", WHY_TYPE]' '["free_recall", "cloze"]'
 plant paused_first_step_blocks "$L" '      .is("cards.suspended_at", null)
       .order("card_id", { ascending: true })
       .range(from, to)
   );
-  const waitingLessons' '      .order("card_id", { ascending: true })
+  // a why question' '      .order("card_id", { ascending: true })
       .range(from, to)
   );
-  const waitingLessons'
+  // a why question'
 plant started_scenarios_held "$L" '      .eq("state", "new")
 ' ''
 plant other_peoples_answers_block "$L" '      .eq("user_id", userId)
       .or(' '      .or('
 plant only_first_page "$L" 'if (got.length < PAGE_ROWS) return rows;' 'return rows;'
 plant failed_read_is_nothing "$L" 'if (error) throw error;' 'if (error) return rows;'
-plant lessons_mixed_up "$L" 'return new Set(scenarios.filter((r) => waitingLessons.has(r.cards.lesson_id))' 'return new Set(scenarios.filter(() => waitingLessons.size > 0)'
+plant lessons_mixed_up "$L" 'return new Set(candidates.filter((r) => (r.cards.prompt_type === WHY_TYPE ? recallWaiting : stepsWaiting).has(r.cards.lesson_id))' 'return new Set(candidates.filter(() => stepsWaiting.size > 0)'
+plant why_never_waits "$L" '.in("cards.prompt_type", [WHY_TYPE, SCENARIO_TYPE])' '.in("cards.prompt_type", [SCENARIO_TYPE])'
+plant why_waits_for_itself "$L" 'r.cards.prompt_type === WHY_TYPE ? recallWaiting : stepsWaiting' 'r.cards.prompt_type === WHY_TYPE ? stepsWaiting : stepsWaiting'
 plant queue_not_filtered "$B" '(!held.has(e.cardId) && ++fresh <= limits.limitNew)' '(++fresh <= limits.limitNew)'
 plant queue_not_asked_for_more "$B" 'Math.min(limits.limitNew + held.size, PAGE_ROWS)' 'limits.limitNew'
 plant queue_no_cap "$B" 'Math.min(limits.limitNew + held.size, PAGE_ROWS)' 'limits.limitNew + held.size'
 plant queue_over_the_limit "$B" '(!held.has(e.cardId) && ++fresh <= limits.limitNew)' '!held.has(e.cardId)'
-plant count_includes_waiting "$B" 'return Math.max(0, all - (await fetchHeldScenarioCardIds(client, userId)).size);' 'return all;'
+plant count_includes_waiting "$B" 'return Math.max(0, all - (await fetchHeldCardIds(client, userId)).size);' 'return all;'
 plant session_skips_the_rule "$B" 'const entries = await fetchSessionQueue(client, input.userId, limits);' 'const entries = await fetchQueueEntries(client, limits);'
 plant home_counts_waiting "$H" '    countIntroducibleNewCards(supabase, user.id),' '    (await import("@/lib/self-mastery/session/build-session")).countNewCards(supabase, user.id),'
 plant book_not_owner_checked "$S" '.eq("id", bookId).eq("user_id", userId).eq("status", "ready")' '.eq("id", bookId).eq("status", "ready")'
@@ -88,6 +90,8 @@ plant claim_leak_ok "$S" '  if (!passesAntiLeak({ promptType: "application", pro
 plant not_a_question_ok "$S" '!prompt.endsWith("?") || ' ''
 plant answer_without_idea "$S" 'const answer = `The idea: ${lesson.title.trim().replace(/[.!?]+$/, "")}. ${body}`;' 'const answer = body;'
 plant lesson_can_close_tag "$S" '.replace(/<\/?\s*lesson\b[^>]*>/gi, "")' ''
+plant about_can_close_tag "$S" '.replace(/</g, "\\u003c")' ''
+plant about_unread_writes_anyway "$S" 'const saved = await loadAbout(client, userId);' 'const saved = await loadAbout(client, userId).catch(() => ({ available: false as const }));'
 plant double_card "$S" 'if ((existing.data ?? []).length > 0) return "already";' ''
 plant half_card_left "$S" '    await client.from("cards").delete().eq("id", inserted.data.id).eq("user_id", userId);
 ' ''

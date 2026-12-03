@@ -63,6 +63,10 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
   // lessons that have no scenario question yet; when this cannot be read the offer is simply not shown
   const withoutScenario = book.status === "ready" && book.lessons.length > 0 ? await countLessonsWithoutScenario(bookId).catch(() => 0) : 0;
 
+  // does About you go with a scenario request? the same reading the lessons' "From your world" uses
+  const ownState = book.status === "ready" && book.lessons.length > 0 ? (own?.(book.lessons[0]!.id) ?? null) : null;
+  const aboutSent = ownState === "failed" ? "unknown" : ownState?.hasProfile ? "sent" : "none";
+
   return (
     <PageContainer>
       <Link
@@ -164,7 +168,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
             </span>
           </Link>
           {bookGoal ? <BookGoal bookId={bookId} goal={bookGoal === "failed" ? "failed" : bookGoal.goal} known={bookGoal === "failed" ? [] : bookGoal.known} /> : null}
-          <ScenarioWriter bookId={bookId} missing={withoutScenario} />
+          <ScenarioWriter bookId={bookId} missing={withoutScenario} about={aboutSent} />
           {ranking ? <RankingPanel bookId={bookId} view={ranking.view} listOrder={listOrder} reordered={reordered} /> : null}
           {foundations ? <FoundationsPanel bookId={bookId} view={foundations.view} foundationsOrder={reordered} /> : null}
           {promotions === null ? (

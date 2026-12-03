@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchHeldScenarioCardIds, PAGE_ROWS } from "../level-up";
+import { fetchHeldCardIds, PAGE_ROWS } from "../level-up";
 import { buildTodaysSession, countIntroducibleNewCards, fetchSessionQueue } from "../build-session";
 import type { QueueReason } from "../types";
 
@@ -87,18 +87,45 @@ function database(rows: Row[], queue: (limitNew: number) => Entry[] = () => [], 
   return { client: { from, rpc } as unknown as Parameters<typeof fetchSessionQueue>[0], asked, reads: () => reads };
 }
 
-const held = async (rows: Row[]) => [...(await fetchHeldScenarioCardIds(database(rows).client, "u1"))].sort();
+const held = async (rows: Row[]) => [...(await fetchHeldCardIds(database(rows).client, "u1"))].sort();
 
-describe("which scenario questions must wait", () => {
+describe("which why and scenario questions must wait", () => {
   const lesson = (recall: number | null, why: number | null) => [card("r", "L", "free_recall", { rating: recall }), card("w", "L", "why", { rating: why }), card("s", "L", "application")];
 
-  it.each<[string, number | null, number | null]>([
-    ["nothing answered", null, null],
-    ["recall good, why not answered", 3, null],
-    ["recall good, why forgotten", 3, 1],
-    ["recall hard, why easy", 2, 4],
-  ])("waits: %s", async (_n, recall, why) => {
-    expect(await held(lesson(recall, why))).toEqual(["s"]);
+  it.each<[string, number | null, number | null, string[]]>([
+    ["nothing answered: the why and the scenario", null, null, ["s", "w"]],
+    ["recall good, why not answered: the scenario", 3, null, ["s"]],
+    ["recall good, why forgotten: the scenario", 3, 1, ["s"]],
+    ["recall hard, why easy (already begun, so never held): the scenario", 2, 4, ["s"]],
+  ])("waits: %s", async (_n, recall, why, waiting) => {
+    expect(await held(lesson(recall, why))).toEqual(waiting);
+  });
+
+  it.each<[string, number | null, string[]]>([
+    ["not answered", null, ["w"]],
+    ["forgotten", 1, ["w"]],
+    ["hard", 2, ["w"]],
+    ["good", 3, []],
+    ["easy", 4, []],
+  ])("a new why question and its recall: %s", async (_n, recall, waiting) => {
+    expect(await held([card("r", "L", "free_recall", { rating: recall }), card("w", "L", "why")])).toEqual(waiting);
+  });
+
+  it("every recall card of the lesson must have gone well, a fill-in-the-blank one too", async () => {
+    expect(await held([card("r", "L", "free_recall", { rating: 3 }), card("c", "L", "cloze", { rating: 2 }), card("w", "L", "why")])).toEqual(["w"]);
+  });
+
+  it("a why question does not wait without a recall card, or when it is paused; one already begun is never held", async () => {
+    expect(await held([card("w", "L", "why")])).toEqual([]);
+    expect(await held([card("r", "L", "free_recall", { paused: true }), card("w", "L", "why")])).toEqual([]);
+    expect(await held([card("r", "L", "free_recall", { rating: 1 }), card("w", "L", "why", { state: "review", rating: 1 })])).toEqual([]);
+    // the scenario still waits for the why of a lesson without recall
+    expect(await held([card("w", "L", "why"), card("s", "L", "application")])).toEqual(["s"]);
+  });
+
+  it("paused, hidden and other people's why questions are not listed, and another person's recall never releases one", async () => {
+    expect(await held([card("r", "L", "free_recall"), card("paused", "L", "why", { paused: true }), card("hidden", "L", "why", { hidden: true }), card("theirs", "L", "why", { user: "u2" })])).toEqual([]);
+    expect(await held([card("r", "L", "free_recall"), card("x", "L", "free_recall", { user: "u2", rating: 4 }), card("w", "L", "why")])).toEqual(["w"]);
   });
 
   it.each<[number, number]>([
@@ -141,17 +168,32 @@ describe("which scenario questions must wait", () => {
 
   it("reads every page when there are more cards than one answer holds", async () => {
     const rows = Array.from({ length: PAGE_ROWS + 5 }, (_, i) => [card(`r${String(i).padStart(5, "0")}`, `L${i}`, "free_recall"), card(`s${String(i).padStart(5, "0")}`, `L${i}`, "application")]).flat();
-    expect((await fetchHeldScenarioCardIds(database(rows).client, "u1")).size).toBe(PAGE_ROWS + 5);
+    expect((await fetchHeldCardIds(database(rows).client, "u1")).size).toBe(PAGE_ROWS + 5);
   });
 
-  it("no new scenario card: one read, nothing else", async () => {
+  it("no new why or scenario card: one read, nothing else", async () => {
     const db = database([card("r", "L", "free_recall")]);
-    expect((await fetchHeldScenarioCardIds(db.client, "u1")).size).toBe(0);
+    expect((await fetchHeldCardIds(db.client, "u1")).size).toBe(0);
     expect(db.reads()).toBe(1);
   });
 
   it.each([1, 2])("a failed read (number %i) is an error, never 'nothing waits'", async (failOn) => {
-    await expect(fetchHeldScenarioCardIds(database(lesson(null, null), () => [], { failOn }).client, "u1")).rejects.toThrow("read failed");
+    await expect(fetchHeldCardIds(database(lesson(null, null), () => [], { failOn }).client, "u1")).rejects.toThrow("read failed");
+  });
+});
+
+describe("a waiting why question is left out of the session and of the count alike", () => {
+  const rows = [card("r", "L", "free_recall"), card("w", "L", "why"), card("r2", "M", "free_recall", { rating: 3 }), card("w2", "M", "why")];
+  const order: Entry[] = ["w", "r", "w2"].map((card_id): Entry => ({ card_id, reason: "new" }));
+
+  it("the queue is asked for one more, and only the why whose recall went well is served", async () => {
+    const db = database(rows, () => order);
+    expect((await fetchSessionQueue(db.client, "u1", { limitDue: 0, limitNew: 2 })).map((e) => e.cardId)).toEqual(["r", "w2"]);
+    expect(db.asked).toEqual([{ p_limit_due: 0, p_limit_new: 3 }]);
+  });
+
+  it("the count says the same", async () => {
+    expect(await countIntroducibleNewCards(database(rows).client, "u1")).toBe(2);
   });
 });
 
