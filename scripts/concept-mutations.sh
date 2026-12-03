@@ -148,6 +148,10 @@ plant run_flagship_model "$RUNM" 'tier: "cheap", ' ''
 plant run_vector_write_any_person "$RUNM" '.eq("id", lesson.lessonId).eq("user_id", userId)' '.eq("id", lesson.lessonId)'
 plant run_other_model_kept "$RUNM" '!l.vector || l.vectorModel !== model' '!l.vector'
 plant run_no_most_vectors "$RUNM" 'waiting.slice(0, MAX_VECTORS_PER_RUN)' 'waiting'
+plant run_question_retried "$RUNM" ', retry: { maxAttempts: 1 }' ''
+plant run_budget_past_the_page "$RUNM" 'export const TIME_BUDGET_MS = 25_000;' 'export const TIME_BUDGET_MS = 40_000;'
+plant looking_also_runs "$ACT" '  return planMatching(supabase, userId);' '  await runMatching(supabase, userId);
+  return planMatching(supabase, userId);'
 plant run_no_time_budget "$RUNM" 'const late = () => now() - started >= TIME_BUDGET_MS;' 'const late = () => false;'
 plant run_cut_not_said "$RUNM" '  if (found > pairs.length) out.more = true;
 ' ''

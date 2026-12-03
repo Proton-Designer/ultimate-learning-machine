@@ -24,8 +24,11 @@ export const FEATURE = "self-mastery-concept-match";
 /** Small groups: one large request may be refused by the embeddings service (Google). */
 export const VECTORS_PER_REQUEST = 20;
 export const MAX_VECTORS_PER_RUN = 500;
-/** No new request is started after this long: the run says it was cut and the person can press again. */
-export const TIME_BUDGET_MS = 40_000;
+/**
+ * No new request is started after this long: the run says it was cut and the person can press again. Low enough that the last one still ends inside the page's
+ * 60 s (a vector request may take 30 s, a question 20 s).
+ */
+export const TIME_BUDGET_MS = 25_000;
 
 export type Blocker = "not_set_up" | "one_book" | "no_embeddings_key" | "no_key";
 
@@ -133,8 +136,9 @@ export async function runMatching(client: TypedClient, userId: string, now: () =
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: questionFor(batch) },
       ],
-      // the cheap model, whatever the person's own choice is for chat: this is bulk work
-      { tier: "cheap", json: true, maxTokens: 60 + 20 * batch.length, temperature: 0, timeoutMs: 20_000 },
+      // the cheap model, whatever the person's own choice is for chat: this is bulk work. One try per question: the number of requests said on the screen must
+      // hold when the provider is busy or silent too, and pressing again is the retry.
+      { tier: "cheap", json: true, maxTokens: 60 + 20 * batch.length, temperature: 0, timeoutMs: 20_000, retry: { maxAttempts: 1 } },
     );
     if (!reply.ok) {
       if (reply.monthlyCapBlocked) return stop("limit", reply.message ?? "You've reached your AI budget this month.");
