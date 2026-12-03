@@ -240,13 +240,13 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
                 <p className="text-xs text-muted-foreground">Batch combines several sections per AI call to cost less. It can take longer to see your first cards.</p>
               </div>
               {route === "queue" ? (
-                <p data-testid="agent-estimate" className="rounded-md border border-border/40 bg-muted/30 p-2 text-xs text-muted-foreground">
+                <p data-testid="agent-estimate" className="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
                   You have no AI key, so your connected agent will process this book. {agentEstimateMessage(estimateAgentSteps({ bytes: file.size, filename: file.name }))} The exact number is shown on the book page once it has
                   been read.
                 </p>
               ) : null}
               {route === "none" ? (
-                <p data-testid="no-ai-warning" className="rounded-md border border-border/40 bg-muted/30 p-2 text-xs text-muted-foreground">
+                <p data-testid="no-ai-warning" className="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
                   The book will upload, but it can&apos;t be turned into lessons until you add an AI key in Settings or connect an agent. You can add a key later and tap Try again.
                 </p>
               ) : null}

@@ -99,7 +99,7 @@ export function ApiKeySettings({
       </p>
 
       {!storageConfigured ? (
-        <p className="rounded-lg border border-border/50 bg-muted/30 p-3 text-sm text-muted-foreground">
+        <p className="rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
           Key storage isn&apos;t configured on this deployment yet, so keys can&apos;t be saved securely. Nothing
           else is affected.
         </p>
@@ -111,7 +111,7 @@ export function ApiKeySettings({
         return (
           // Collapsed by default, open by default only when connected, so a provider already set up still shows its
           // status without a click.
-          <Collapsible key={p.id} defaultOpen={!!stored} className="flex flex-col gap-3 rounded-xl border border-border/40 p-4">
+          <Collapsible key={p.id} defaultOpen={!!stored} className="flex flex-col gap-3 rounded-xl border border-border p-4">
             <CollapsibleTrigger className="group flex flex-wrap items-baseline justify-between gap-2 text-left" aria-label={p.label}>
               <span className="flex items-center gap-1.5 text-sm font-medium">
                 <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]:-rotate-90" aria-hidden />

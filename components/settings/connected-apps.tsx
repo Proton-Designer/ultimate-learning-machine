@@ -89,7 +89,7 @@ export function ConnectedApps({
         AI apps you have let into your ULM account (for example by pasting your ULM address into Claude). You can end any of them here, at any time.
       </p>
       {!connectorOn ? (
-        <p data-testid="connector-off" className="rounded-md border border-border/60 p-3 text-sm">
+        <p data-testid="connector-off" className="rounded-md border border-border p-3 text-sm">
           The connector is switched off on this server, so no AI app can use your account right now and none can connect.
           {items.length > 0 ? " The ones below are kept on record; you can still end them." : ""}
         </p>
@@ -106,7 +106,7 @@ export function ConnectedApps({
       ) : (
         <ul className="flex flex-col gap-3" aria-label="Connected AI apps">
           {items.map((item) => (
-            <li key={item.id} data-testid="connection" className="flex min-w-0 flex-col gap-2 rounded-xl border border-border/60 p-3">
+            <li key={item.id} data-testid="connection" className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3">
               <div className="min-w-0">
                 <p className="break-words text-sm font-medium" data-testid="connection-name">
                   {item.appName}
