@@ -44,7 +44,8 @@ import { recordUsage, getDefaultUsageStore, type UsageStore } from "./usage-log"
  */
 
 export const EMBEDDING_DIMENSIONS = 384;
-const REQUEST_TIMEOUT_MS = 30_000;
+/** The time limit of one embeddings request. */
+export const REQUEST_TIMEOUT_MS = 30_000;
 /** Checked in this fixed order -- see this file's own header for why. */
 const PROVIDER_PREFERENCE: EmbeddingProvider[] = ["openai", "google"];
 

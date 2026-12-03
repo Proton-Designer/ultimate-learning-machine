@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BLOCKER_WORDS, LessonStory } from "../lesson-story";
+import { SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 
 const makeLessonStory = vi.fn();
 const removeLessonStory = vi.fn();
@@ -68,6 +69,21 @@ describe("a lesson's story", () => {
     view();
     await click(/^Make a story/);
     expect(screen.getByRole("alert")).toHaveTextContent("we can't tell whether a story was made");
+  });
+  it("making a story is waited for the long time (the AI may take longer than an ordinary save)", async () => {
+    vi.useFakeTimers();
+    try {
+      makeLessonStory.mockReturnValue(new Promise(() => {}));
+      view();
+      await click(/^Make a story/);
+      await act(() => vi.advanceTimersByTimeAsync(SLOW_SAVE_TIMEOUT_MS - 1));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { name: /^Make a story/ })).toHaveTextContent("Writing the story…");
+      await act(() => vi.advanceTimersByTimeAsync(2));
+      expect(screen.getByRole("alert")).toHaveTextContent("we can't tell whether a story was made");
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("a failed removal keeps the story and says so", async () => {
     removeLessonStory.mockResolvedValue({ ok: false });

@@ -7,7 +7,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 export PATH="$HOME/.local/node/node-v24.23.0-darwin-arm64/bin:$PATH"
-UNIT=(lib/self-mastery/stories components/self-mastery/__tests__/lesson-story.test.tsx components/self-mastery/__tests__/story-player.test.tsx components/self-mastery/__tests__/own-example.test.tsx components/self-mastery/__tests__/self-mastery-library.test.tsx "app/(app)/library/__tests__/story-actions.test.ts" "app/(app)/__tests__/signed-out.test.ts")
+UNIT=(lib/self-mastery/stories components/self-mastery/__tests__/lesson-story.test.tsx components/self-mastery/__tests__/story-player.test.tsx components/self-mastery/__tests__/story-first-load.test.tsx "app/(app)/library/__tests__/ai-time-limits.test.ts" components/self-mastery/__tests__/own-example.test.tsx components/self-mastery/__tests__/self-mastery-library.test.tsx "app/(app)/library/__tests__/story-actions.test.ts" "app/(app)/__tests__/signed-out.test.ts")
 STACK=(integration-promotions/stories.itest.ts)
 if [ -n "${ULM_PR_DB_CONTAINER:-}" ]; then MODE=stack; else MODE=unit; fi
 bad=0; n=0
@@ -134,7 +134,7 @@ plant next_paused_speaks "$PLAYER" '    if (speaking) start(starts[index]!);' ' 
 plant next_playing_stops "$PLAYER" '    if (speaking) start(starts[index]!);' '    if (speaking) pause();'
 plant error_silent "$PLAYER" '{error ? "The browser'"'"'s voice stopped. Press Play to try again, or read the story below." : ended' '{ended'
 plant cannot_read_hidden "$PLAYER" '          {CANNOT_READ}' ''
-plant text_closed_without_voice "$PLAYER" 'open={!supported}' 'open={false}'
+plant text_closed_without_voice "$PLAYER" 'open={known && !supported}' 'open={false}'
 plant cut_list_not_said "$VIEW" '{list.more ? ' '{false ? '
 # ---- the lesson part ----
 plant offline_button_on "$CARDV" 'disabled={!online || busy !== null}' 'disabled={busy !== null}'
@@ -142,5 +142,36 @@ plant second_press_allowed "$CARDV" 'disabled={!online || busy !== null}' 'disab
 plant ai_mark_gone "$CARDV" 'Made by your AI. The story is invented and can be wrong.' ''
 plant result_words_hidden "$CARDV" '    else setWords(resultWords(out.value));' ''
 plant remove_failure_silent "$CARDV" '      if (!r.ok) throw new Error("not removed");' ''
+# ---- first load, the linked story, waiting times, "more" after a full read (card F5 leftovers) ----
+NARR=components/reader/use-narration.ts
+OWNV=components/self-mastery/own-example.tsx
+SCEN=lib/self-mastery/scenarios.ts
+MATCH=lib/self-mastery/concepts/run-matching.ts
+EMB=lib/ai/embeddings.ts
+BOOKPAGE="app/(app)/library/[bookId]/page.tsx"
+MAPPAGE="app/(app)/library/concepts/page.tsx"
+plant first_load_says_cannot_read "$PLAYER" '{!known ? null : supported ? (' '{supported ? ('
+plant first_load_texts_open "$PLAYER" 'open={known && !supported}' 'open={!supported}'
+plant unable_browser_never_told "$NARR" '    setSupport(can);' '    if (can) setSupport(can);'
+plant asked_before_the_browser_is "$NARR" 'known: support !== null' 'known: true'
+plant link_ignored "$PLAYER" 'window.location.hash === `#story-${s.lessonId}`' 'false'
+plant link_only_highlights "$PLAYER" '    at.current = starts[linked]!;
+' ''
+plant link_plays_by_itself "$PLAYER" '    setCurrent(linked);' '    setCurrent(linked);
+    narration.start(starts[linked]!);'
+plant link_read_on_every_draw "$PLAYER" '    // eslint-disable-next-line react-hooks/exhaustive-deps -- once: a later redraw must not move the person back
+  }, []);' '  });'
+plant story_wait_short "$CARDV" 'timeoutMs: SLOW_SAVE_TIMEOUT_MS, ' ''
+plant example_wait_short "$OWNV" 'timeoutMs: SLOW_SAVE_TIMEOUT_MS, ' ''
+plant story_limit_past_page "$STORY" 'timeoutMs: 45_000' 'timeoutMs: 56_000'
+plant example_limit_past_page "$LESSON" 'timeoutMs: 30_000' 'timeoutMs: 56_000'
+plant scenario_run_past_page "$SCEN" 'RUN_BUDGET_MS = 30_000' 'RUN_BUDGET_MS = 40_000'
+plant scenario_request_past_page "$SCEN" 'const TIMEOUT_MS = 20_000;' 'const TIMEOUT_MS = 26_000;'
+plant matching_question_past_page "$MATCH" 'timeoutMs: 20_000' 'timeoutMs: 31_000'
+plant matching_budget_past_page "$MATCH" 'TIME_BUDGET_MS = 25_000' 'TIME_BUDGET_MS = 26_000'
+plant vector_request_past_page "$EMB" 'REQUEST_TIMEOUT_MS = 30_000' 'REQUEST_TIMEOUT_MS = 31_000'
+plant book_page_shorter "$BOOKPAGE" 'maxDuration = 60' 'maxDuration = 45'
+plant map_page_shorter "$MAPPAGE" 'maxDuration = 60' 'maxDuration = 55'
+plant full_read_not_said "$STORE" ' || rows.length === MAX_ROWS' ''
 echo "unit plants: $n planted, $bad not caught"
 [ $bad -eq 0 ]
