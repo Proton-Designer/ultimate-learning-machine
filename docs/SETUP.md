@@ -69,8 +69,9 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 3. `20261202000200_due_card_timer.sql` (the timer for the "cards are due" notifications, see section 5, and the database rule that one person can have at most 10 notification devices)
 4. `20261202000300_connector_session_guard.sql` (the AI connector's sign-in tables cannot be written by a connector session)
 5. `20261202000400_connector_session_guard_more.sql` (a connector session also cannot change a person's AI key, AI choice, settings, profile or notification devices, and cannot read the AI key rows or the notification addresses)
+6. `20261202000500_connector_function_guards.sql` (a connector session cannot call the database functions that delete, restore or finish things, restart book processing or use up allowances)
 
-**Already applied to the real project: files 1 to 5 (20261202000000, 20261202000100, 20261202000200, 20261202000300 and 20261202000400). Do not run those five again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them all, in order, for a new empty project (for example a practice one).
+**Already applied to the real project: files 1 to 6 (20261202000000, 20261202000100, 20261202000200, 20261202000300, 20261202000400 and 20261202000500). Do not run those six again.** They are meant for an empty project only; running the first one again on the real project is not safe. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers
