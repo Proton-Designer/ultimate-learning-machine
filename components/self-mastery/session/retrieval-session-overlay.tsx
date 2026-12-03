@@ -6,7 +6,7 @@ import { Mic, Sparkles, Target, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useDictation } from "@/components/shared/use-dictation";
-import { formatElapsedDuration } from "@/lib/business/format-elapsed";
+import { formatClock } from "@/lib/business/format-elapsed";
 import { startTimer, pauseTimer, resumeTimer, elapsedMs, type TimerState } from "@/lib/self-mastery/session/timer";
 import { getScheduler, toFsrsCard, computeNextState, toRpcNextState } from "@/lib/self-mastery/fsrs-scheduler";
 import {
@@ -103,7 +103,9 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
 
   // Set to a real start the moment a card shows (see the effects below); only read in handlers and timers.
   const timerRef = useRef<TimerState>(startTimer(0));
-  const [elapsedLabel, setElapsedLabel] = useState(() => formatElapsedDuration(0));
+  const [elapsedLabel, setElapsedLabel] = useState(() => formatClock(0));
+  /** Cards graded since this screen opened: the summary shows the larger of this and the database's count (a grade still waiting in the offline queue is not in the database yet). */
+  const [gradedThisOpen, setGradedThisOpen] = useState(0);
   const nextInterstitialAtRef = useRef(rollNextInterstitialGap());
   const cardsSinceInterstitialRef = useRef(0);
 
@@ -188,7 +190,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   }, [built]);
 
   function resetCardInputs() {
-    setElapsedLabel(formatElapsedDuration(0));
+    setElapsedLabel(formatClock(0));
     setAnsweredText("");
     dictation.reset();
     setConfidence(null);
@@ -253,6 +255,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
 
   function advanceToNextCardOrInterstitial() {
     cardsSinceInterstitialRef.current += 1;
+    setGradedThisOpen((n) => n + 1);
     resetCardInputs();
     const isLastCard = cardIndex + 1 >= sequence.length;
     // A self-explanation interstitial falls every 4-6 cards, right after grading one
@@ -422,7 +425,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   // A ticking clock for the label above the card: it reads the thinking timer once a second while a card is on screen.
   useEffect(() => {
     if (phase !== "card" && phase !== "revealed") return;
-    const id = setInterval(() => setElapsedLabel(formatElapsedDuration(thinkingMs(timerRef.current))), 1000);
+    const id = setInterval(() => setElapsedLabel(formatClock(thinkingMs(timerRef.current))), 1000);
     return () => clearInterval(id);
   }, [phase, cardIndex]);
 
@@ -446,7 +449,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
           </DialogPrimitive.Description>
 
           <div className="flex w-full items-center justify-between">
-            <span className="font-mono text-sm tabular-nums text-muted-foreground">
+            <span className="font-mono text-sm tabular-nums text-muted-foreground" title="Thinking time on this card" data-testid="card-clock">
               {phase === "card" || phase === "revealed" ? elapsedLabel : null}
             </span>
             <Button type="button" variant="ghost" size="icon" aria-label="Close session" onClick={onClose}>
@@ -534,7 +537,7 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
                       aria-label={dictation.dictating ? "Listening" : "Dictate"}
                       aria-pressed={dictation.dictating}
                       className={cn(
-                        "flex size-9 shrink-0 items-center justify-center rounded-full border border-input",
+                        "flex size-9 max-sm:size-11 shrink-0 items-center justify-center rounded-full border border-input",
                         dictation.dictating ? "bg-destructive/10 text-destructive" : "text-muted-foreground hover:text-foreground"
                       )}
                     >
@@ -662,6 +665,12 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
             {phase === "complete" && completion && (
               <div className="flex flex-col items-center gap-3 text-center">
                 <p className="text-lg font-medium">Session complete.</p>
+                <p className="text-sm text-foreground" data-testid="cards-reviewed">
+                  {(() => {
+                    const n = Math.max(completion.cardsReviewed, gradedThisOpen);
+                    return `You reviewed ${n} card${n === 1 ? "" : "s"}.`;
+                  })()}
+                </p>
                 <p className="font-mono text-4xl font-semibold tabular-nums">{completion.currentStreak}</p>
                 <p className="text-sm text-muted-foreground">day streak</p>
                 {completion.freezeConsumed && (

@@ -130,7 +130,8 @@ function DialogTitle({
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "font-heading text-base leading-none font-medium",
+        // pr-8 keeps the title clear of the close (X) button in the corner; a long title wraps (even one with no spaces) instead of running under it or off the screen
+        "font-heading text-base leading-snug font-medium pr-8 [overflow-wrap:anywhere]",
         className
       )}
       {...props}

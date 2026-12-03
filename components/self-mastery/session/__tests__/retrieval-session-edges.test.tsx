@@ -41,7 +41,7 @@ const session = (cards: SessionCard[]): BuiltSession => ({
   overflowDueCount: 0,
 });
 const completion = (over: Record<string, unknown> = {}) => ({
-  currentStreak: 3, longestStreak: 5, freezesAvailable: 1, totalReviews: 12, totalSessions: 4, freezeConsumed: null, effortfulWin: null, dueTomorrow: 7, studyMethods: [], ...over,
+  currentStreak: 3, longestStreak: 5, freezesAvailable: 1, totalReviews: 12, totalSessions: 4, freezeConsumed: null, effortfulWin: null, dueTomorrow: 7, cardsReviewed: 1, studyMethods: [], ...over,
 });
 
 async function reveal(user: ReturnType<typeof userEvent.setup>) {
