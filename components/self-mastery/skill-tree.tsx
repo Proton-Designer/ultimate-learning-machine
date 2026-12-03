@@ -70,7 +70,7 @@ export function ConceptStep({ concept, byLesson }: { concept: Concept; byLesson:
         {word}
         {p.lesson.note === "faded" ? <span className="font-normal text-muted-foreground">(faded)</span> : null}
       </p>
-      {concept.sources.length > 1 ? <p className="break-words text-xs text-muted-foreground">From your furthest lesson: “{p.source.title}” in {p.source.bookTitle}.</p> : null}
+      {concept.sources.length > 1 ? <p className="max-w-full text-xs text-muted-foreground [overflow-wrap:anywhere]">From your furthest lesson: “{p.source.title}” in {p.source.bookTitle}.</p> : null}
       <p className="break-words text-sm text-muted-foreground">{p.step === 4 ? next.text : `Next: ${next.text}`}</p>
       {next.to === "review" ? (
         <Link href="/review" aria-label={`Go to review for ${concept.name}`} className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">

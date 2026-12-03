@@ -103,6 +103,8 @@ plant word_gone "$T" '        <StepMark step={p.step} />
 plant active_filter_not_marked "$T" 'aria-current={filter === s.key ? "true" : undefined}' 'aria-current={undefined}'
 plant book_not_named "$T" '{concept.sources.length > 1 ? <p' '{false ? <p'
 plant faded_not_shown "$T" '{p.lesson.note === "faded" ? <span' '{false ? <span'
+plant long_title_link_cannot_wrap "$M" 'underline underline-offset-4 [overflow-wrap:anywhere]">' 'underline underline-offset-4 break-words">'
+plant long_title_line_cannot_wrap "$T" 'text-muted-foreground [overflow-wrap:anywhere]">From your furthest lesson:' 'text-muted-foreground break-words">From your furthest lesson:'
 plant link_to_wrong_lesson "$T" 'href={`/library/${p.source.bookId}#lesson-${p.source.lessonId}`}' 'href={`/library/${concept.sources[0]!.bookId}#lesson-${concept.sources[0]!.lessonId}`}'
 echo "unit plants: $n planted, $bad not caught"
 [ $bad -eq 0 ]

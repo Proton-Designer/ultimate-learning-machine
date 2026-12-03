@@ -52,6 +52,12 @@ describe("the skill tree on the map", () => {
     expect(within(other).getByTestId("concept-step")).not.toHaveTextContent("From your furthest lesson");
     expect(within(other).getByRole("link", { name: /Go to review for zz1x/ })).toHaveAttribute("href", "/review");
   });
+  it("a very long unbroken title can wrap on a phone: where it sits in a row or a start-aligned column, plain break-words would not shrink it", () => {
+    view();
+    const entry = screen.getAllByTestId("concept").find((e) => e.textContent!.includes("Space your practice"))!;
+    expect(within(entry).getByRole("link", { name: /Space your practice, lesson in/ })).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+    expect(within(entry).getByText(/From your furthest lesson/)).toHaveClass("[overflow-wrap:anywhere]");
+  });
   it("faded is said in words; the top step has nothing next", () => {
     view(null, { status: "ok", byLesson: new Map([["l1", p(2, { note: "faded" })], ["l2", p(0)], ["l3", p(4)]]) });
     expect(screen.getByText("(faded)")).toBeInTheDocument();

@@ -23,7 +23,7 @@ function Source({ source, name }: { source: ConceptSource; name: string }) {
   return (
     <li className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
       <p className="break-words text-xs font-medium text-muted-foreground">{source.bookTitle}</p>
-      <Link href={lessonHref(source)} className="inline-flex min-h-11 items-center break-words text-sm font-medium text-foreground underline underline-offset-4">
+      <Link href={lessonHref(source)} className="inline-flex min-h-11 min-w-0 items-center text-sm font-medium text-foreground underline underline-offset-4 [overflow-wrap:anywhere]">
         {source.title}
         <span className="sr-only">{`, lesson in ${source.bookTitle}`}</span>
       </Link>
