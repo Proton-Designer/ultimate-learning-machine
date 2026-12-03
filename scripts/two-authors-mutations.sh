@@ -89,7 +89,7 @@ plant failed_idea_read_as_missing "$BOOKS" '  if (error) throw error;
 plant sends_every_idea "$BOOKS" '.limit(IDEAS_PER_BOOK)' '.limit(1000)'
 plant sends_archived_ideas "$BOOKS" '.eq("book_id", bookId)
     .eq("status", "active")' '.eq("book_id", bookId)'
-plant book_order_lost "$BOOKS" '    .order("rank", { ascending: true, nullsFirst: false })
+plant book_page_order_lost "$BOOKS" '    .order("rank", { ascending: true, nullsFirst: false })
 ' ''
 plant total_is_what_was_sent "$BOOKS" 'total: count ?? data.length' 'total: data.length'
 plant nul_kept "$RULES" '.replace(/\u0000/g, "")' ''
@@ -147,5 +147,6 @@ plant signed_out_without_a_way "$FORM" '      setSignedOut(out.failure === "sign
 plant link_with_one_book "$MAP" '{map.bookCount > 1 ? (
         <Link href="/library/concepts/two-authors"' '{map.bookCount > 0 ? (
         <Link href="/library/concepts/two-authors"'
+plant claims_the_books_own_order "$RULES" ', which need not be the book'\''s own order' ''
 echo "plants: $n planted, $bad not caught"
 [ $bad -eq 0 ]

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadBookIdeas, loadFinishedBooks } from "../books";
-import { asAsked, IDEAS_PER_BOOK } from "../rules";
+import { asAsked, IDEAS_PER_BOOK, SENT_WORDS } from "../rules";
 
 type Row = Record<string, unknown>;
 interface Request {
@@ -87,7 +87,7 @@ describe("the finished books to pick from", () => {
 });
 
 describe("one book's ideas to send", () => {
-  it("the active ones in the book's order, with how many the book has", async () => {
+  it("the active ones by rank, unranked last, as the book's page lists them, with how many the book has", async () => {
     expect(await loadBookIdeas(fake(world()).client, "u", "b")).toEqual({
       bookId: "b",
       title: "Book b",
@@ -109,6 +109,14 @@ describe("one book's ideas to send", () => {
   });
   it.each(["theirs", "binned", "busy", "old", "empty", "nothing"])("nothing for a book that is %s", async (id) => {
     expect(await loadBookIdeas(fake(world()).client, "u", id)).toBeNull();
+  });
+});
+
+describe("what is said about which ideas go", () => {
+  // lessons.rank is the order ULM put the lessons in, not their place in the book
+  it("names the order of the book's page here, and claims no place in the book", () => {
+    expect(SENT_WORDS).toContain(`up to ${IDEAS_PER_BOOK} of its ideas (if it has more, the first ${IDEAS_PER_BOOK} as that book's page here lists them, which need not be the book's own order)`);
+    expect(SENT_WORDS).not.toContain("in the book's order");
   });
 });
 
