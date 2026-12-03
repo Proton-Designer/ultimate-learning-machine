@@ -1092,13 +1092,15 @@ async function verifyGroundingStage(ctx: StageContext): Promise<StageWorkResult>
   // rank-ordered "lessons merging selected" sequence.
   const { data: lessons, error } = await ctx.supabase
     .from("lessons")
-    .select("id, core_claim, provenance_quote")
+    .select("id, rank, core_claim, provenance_quote")
     .eq("book_id", ctx.job.book_id)
     .not("rank", "is", null)
     .order("rank", { ascending: true });
   if (error) throw error;
 
-  const lesson = lessons?.[chunkIndex];
+  // The cursor is a RANK, not a position in this list: a rejected lesson loses its rank, so the list gets shorter while it is walked. By position,
+  // the lesson after every rejected one would never be checked and would still get cards. Merging ranks 0, 1, 2, ... so both start at 0.
+  const lesson = lessons?.find((l) => l.rank !== null && l.rank >= chunkIndex);
   if (!lesson) {
     // No more lessons to verify at this book -- MAP phase for this stage
     // is exhausted. Advance to the next whole-book stage (chunk_index null).
@@ -1188,7 +1190,7 @@ async function verifyGroundingStage(ctx: StageContext): Promise<StageWorkResult>
 
   return {
     nextStage: "verifying_grounding",
-    nextChunkIndex: chunkIndex + 1,
+    nextChunkIndex: (lesson.rank ?? chunkIndex) + 1,
     tokensIn: provider.lastUsage?.promptTokens,
     tokensOut: provider.lastUsage?.completionTokens,
   };

@@ -90,6 +90,8 @@ function makeMockSupabase(opts: {
   rpcResults?: Record<string, { data: unknown; error: unknown }>;
   /** Keyed by table name ("source_chunks" | "lessons") -- fetchStageTotal's count query result. Defaults to `{count: null, error: null}` for any table not configured, which makes estimateBookProgressPct fall back to its static curve, same as before this file's own tests were updated for the 2026-09-15 fix. */
   countResults?: Record<string, { count: number | null; error: unknown }>;
+  /** When set, every write to lessons answers with this error. */
+  lessonsWriteError?: { message: string };
   /** When set, a write that marks a book failed (books.status = 'failed') answers with this error: the second of the two writes of failing a book (card 7c). */
   failBookWriteError?: { message: string };
 }) {
@@ -102,16 +104,29 @@ function makeMockSupabase(opts: {
     return Promise.resolve(result ?? { data: null, error: null });
   });
   const updateCalls: { table: string; values: unknown }[] = [];
+  const lessonWrites: { values: unknown; where: [string, unknown][]; afterRpc: string[] }[] = [];
   const ltCalls: { table: string; column: string; value: unknown }[] = [];
   const from = vi.fn((table: string) => ({
     update: (values: unknown) => {
       updateCalls.push({ table, values });
+      if (table === "lessons") {
+        const write = { values, where: [] as [string, unknown][], afterRpc: rpcCalls.map((c) => c.fn) };
+        lessonWrites.push(write);
+        const chain = {
+          eq: (column: string, value: unknown) => {
+            write.where.push([column, value]);
+            return chain;
+          },
+          then: (resolve: (value: { error: unknown }) => void) => resolve({ error: opts.lessonsWriteError ?? null }),
+        };
+        return chain as never;
+      }
       const breaks = table === "books" && (values as { status?: string }).status === "failed" && opts.failBookWriteError;
       return terminal({ error: breaks ? opts.failBookWriteError : null }, (column, value) => ltCalls.push({ table, column, value }));
     },
     select: () => terminal(opts.countResults?.[table] ?? { count: null, error: null }),
   }));
-  return { rpc, rpcCalls, from, updateCalls, ltCalls };
+  return { rpc, rpcCalls, from, updateCalls, ltCalls, lessonWrites };
 }
 
 describe("POST /api/self-mastery/ingestion/step", () => {
@@ -585,6 +600,44 @@ describe("POST /api/self-mastery/ingestion/step", () => {
       // books.stage/progress_pct still synced, same as a genuine advance.
       const booksUpdate = mock.updateCalls.find((c) => c.table === "books");
       expect(booksUpdate?.values).toMatchObject({ stage: "extracting_lessons" });
+    });
+
+    async function skipAt(stage: "verifying_grounding" | "generating_cards", lessonsWriteError?: { message: string }) {
+      const GatewayCallFailedError = await loadGatewayCallFailedError();
+      vi.doMock("@/lib/self-mastery/ingestion/worker-stages", () => ({
+        STAGE_HANDLERS: { [stage]: vi.fn().mockRejectedValue(new GatewayCallFailedError("gateway call failed -- timeout", "timeout")) },
+      }));
+      const { createServiceRoleClient } = await import("@/lib/supabase/service-role");
+      const mock = makeMockSupabase({
+        claimedJob: { id: "job-1", stage, cursor_chunk_index: 2, cursor_attempt: 3, max_attempts: 3, book_id: "book-1" },
+        rpcResults: { skip_ingestion_cursor_position: { data: { skipped_positions: 1, consecutive_skipped_positions: 1 }, error: null } },
+        lessonsWriteError,
+      });
+      vi.mocked(createServiceRoleClient).mockReturnValue(mock as never);
+      const { POST } = await import("../route");
+      const res = await POST(new Request("http://x", { method: "POST", headers: { authorization: `Bearer ${SECRET}` } }));
+      return { mock, res, body: await res.json() };
+    }
+
+    it("a check that never finished takes its idea out of the ranked list BEFORE the skip, only that one and only while archived", async () => {
+      const { mock, body } = await skipAt("verifying_grounding");
+      expect(body.reason).toBe("chunk_skipped_after_exhausted_attempts");
+      expect(mock.lessonWrites).toEqual([
+        { values: { rank: null }, where: [["book_id", "book-1"], ["rank", 2], ["status", "archived"]], afterRpc: expect.not.arrayContaining(["skip_ingestion_cursor_position"]) },
+      ]);
+    });
+
+    it("if that write fails, nothing is skipped and the book is marked failed", async () => {
+      const { mock, res, body } = await skipAt("verifying_grounding", { message: "write refused" });
+      expect(res.status).toBe(500);
+      expect(body.reason).toBe("unchecked_idea_not_taken_out");
+      expect(mock.rpcCalls.some((c) => c.fn === "skip_ingestion_cursor_position")).toBe(false);
+      expect(mock.updateCalls.some((c) => c.table === "books" && (c.values as { status?: string }).status === "failed")).toBe(true);
+    });
+
+    it("a skipped idea at the card step keeps its rank (it was checked)", async () => {
+      const { mock } = await skipAt("generating_cards");
+      expect(mock.lessonWrites).toEqual([]);
     });
 
     it("exhausted AUTH failure -> NOT silently skipped past -- book fails with the true (infrastructure) reason", async () => {

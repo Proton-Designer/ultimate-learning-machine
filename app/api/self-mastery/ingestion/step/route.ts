@@ -145,6 +145,29 @@ async function runStep(supabase: ReturnType<typeof createServiceRoleClient>): Pr
         const nextChunkIndex = expectedChunkIndex + 1;
         const skipReason = `${expectedStage} (chunk ${expectedChunkIndex}): SKIPPED after exhausting ${job.max_attempts} attempts -- content-shaped failure (${e.errorKind}): ${errorMessage}`;
 
+        // An idea whose check never finished must not count as checked: it loses its rank (as a rejected one does), so no cards are made for it.
+        // It stays saved as "archived". Before the skip, so a failed write cannot let it through (the error below then fails the book).
+        if (expectedStage === "verifying_grounding") {
+          const { error: dropError } = await supabase
+            .from("lessons")
+            .update({ rank: null })
+            .eq("book_id", job.book_id)
+            .eq("rank", expectedChunkIndex)
+            .eq("status", "archived");
+          if (dropError) {
+            const failed = await failBook(supabase, {
+              jobId: job.id,
+              bookId: job.book_id,
+              jobErrorMessage: `${skipReason} -- AND taking the unchecked idea out failed: ${dropError.message}`,
+              bookErrorMessage: "Something went wrong while processing this book. Please try uploading it again.",
+            });
+            return halt(
+              { ok: false, reason: "unchecked_idea_not_taken_out", stage: expectedStage, chunkIndex: expectedChunkIndex, error: errorMessage, bookMarkedFailed: failed.ok && failed.bookMarked },
+              { status: 500 },
+            );
+          }
+        }
+
         const { data: skipped, error: skipError } = await untypedRpc<{
           skipped_positions: number;
           consecutive_skipped_positions: number;
