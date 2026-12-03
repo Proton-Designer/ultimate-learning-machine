@@ -5,7 +5,6 @@ import { CLOSE_VECTOR, CLOSE_WORDS } from "@/lib/self-mastery/concepts/ask";
 import { cosine, overlap, prepare } from "@/lib/self-mastery/concepts/similarity";
 import { pairKey } from "@/lib/self-mastery/concepts/verdicts";
 import { MAX_REASON_CHARS, quotesAreSent } from "@/lib/self-mastery/compare/rules";
-import { MAX_LESSON_FIELD_CHARS } from "@/lib/self-mastery/own-context/example";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 
 /** The most pairs one press looks at: one request. */
@@ -67,12 +66,6 @@ export interface Side {
   idea: string;
   why: string;
   quote: string;
-}
-
-/** What is sent about one idea. */
-export function sideOf(l: { bookTitle: string; title: string; idea: string | null; why: string | null; quote: string }): Side {
-  const cut = (text: string | null) => cutWhole(storable(text ?? ""), MAX_LESSON_FIELD_CHARS);
-  return { book: cut(l.bookTitle), title: cut(l.title), idea: cut(l.idea), why: cut(l.why), quote: cut(l.quote) };
 }
 
 export const SYSTEM_PROMPT = `You compare pairs of ideas from different books.

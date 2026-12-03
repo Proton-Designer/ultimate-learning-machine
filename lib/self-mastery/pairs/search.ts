@@ -8,8 +8,8 @@ import { buildConcepts, type Concept } from "@/lib/self-mastery/concepts/build-c
 import { fetchConceptLibrary } from "@/lib/self-mastery/concepts/fetch-concepts";
 import { loadVerdicts } from "@/lib/self-mastery/concepts/matches";
 import { pairKey } from "@/lib/self-mastery/concepts/verdicts";
-import { printOf } from "./print";
-import { SYSTEM_PROMPT, candidatePairs, pickPairs, questionFor, readAnswer, sideOf, type Side } from "./rules";
+import { printOf, sideOf } from "./print";
+import { SYSTEM_PROMPT, candidatePairs, pickPairs, questionFor, readAnswer, type Side } from "./rules";
 import { claimSearch, loadPairs, releaseSearch, savePairs, type SavedPair } from "./store";
 
 type TypedClient = SupabaseClient<Database>;

@@ -2,8 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { buildConcepts, type LessonIdea } from "@/lib/self-mastery/concepts/build-concepts";
 import { MAX_REASON_CHARS } from "@/lib/self-mastery/compare/rules";
-import { printOf } from "../print";
-import { PAIRS_PER_PRESS, candidatePairs, pickPairs, questionFor, readAnswer, sideOf } from "../rules";
+import { printOf, sideOf } from "../print";
+import { PAIRS_PER_PRESS, candidatePairs, pickPairs, questionFor, readAnswer } from "../rules";
 
 const lesson = (id: string, bookId: string, title: string, claim: string, vector: number[] | null = null): LessonIdea => ({ lessonId: id, bookId, bookTitle: `Book ${bookId}`, title, claim, quote: "q", page: null, rank: 1, vector, vectorModel: vector ? "m" : null });
 
