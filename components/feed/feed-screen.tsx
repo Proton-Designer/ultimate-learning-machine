@@ -44,6 +44,9 @@ function elapsedSince(shownAt: number | null): number {
   return Math.max(0, Math.min(MAX_ELAPSED_MS, now - (shownAt ?? now)));
 }
 
+/** An answer to tap: it wraps and grows. max-sm:h-auto because the shared button has a fixed height on phones. */
+const WRAPS = "h-auto max-sm:h-auto min-h-11 max-w-full justify-start whitespace-normal py-2 text-left [overflow-wrap:anywhere]";
+
 /** The feed: one idea per full-screen card, a question from a due card every few cards. Moving between cards does nothing but move; only an answer to a question is saved. */
 export const RANKINGS_FAILED = "Your AI rankings couldn't be loaded just now: ideas are in the usual order.";
 
@@ -354,7 +357,7 @@ function QuizCard({ quiz, otherCards, active, online, getSessionId, onNext, isLa
           {Array.isArray(choices) ? (
             <div role="group" aria-label="Choose one answer" className="flex flex-col gap-2">
               {choices.map((c) => (
-                <Button key={c} type="button" variant="outline" disabled={!online || phase === "revealing"} onClick={() => tap(c)} className="h-auto min-h-11 justify-start whitespace-normal py-2 text-left">
+                <Button key={c} type="button" variant="outline" disabled={!online || phase === "revealing"} onClick={() => tap(c)} className={WRAPS}>
                   {c}
                 </Button>
               ))}

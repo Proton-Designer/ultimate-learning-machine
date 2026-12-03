@@ -539,6 +539,10 @@ describe("one-tap choices", () => {
     expect(gradeCard).not.toHaveBeenCalled();
     expect(within(quizCard(0)).getByRole("button", { name: /^Got it/ })).toBeEnabled();
   });
+  it("an answer to tap wraps and grows, also on a phone, where buttons have a fixed height", async () => {
+    const group = await ask();
+    for (const name of ["Wrong one", RIGHT, "Wrong two"]) expect(group.getByRole("button", { name }).className.split(" ")).toEqual(expect.arrayContaining(["whitespace-normal", "h-auto", "max-sm:h-auto"]));
+  });
   it("a wrong tap says so and keeps what was chosen", async () => {
     const group = await ask();
     fireEvent.click(group.getByRole("button", { name: "Wrong one" }));
