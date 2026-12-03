@@ -126,7 +126,7 @@ The first file creates a private bucket called `books`, where each person can on
 
 ## 8. What the app sends with every page
 
-Safety headers on every response: no showing the app inside another site's frame, no guessing file types, other sites see only the app's address (not the full page address), the camera, microphone and location are switched off, and the "X-Powered-By" label is removed.
+Safety headers on every response: no showing the app inside another site's frame, no guessing file types, other sites see only the app's address (not the full page address), the camera and location are switched off, the microphone works only on the app's own pages (for the Speak button; it starts only when pressed), and the "X-Powered-By" label is removed.
 A content security policy is sent, but **only the three safe parts of it** (no framing, no `<base>` tricks, no plug-in objects). The part that would limit which scripts may run is **left out on purpose**: it needs a fresh one-time code on every request, and it has not been shown in a real browser that the app still works with it. So injected scripts are not blocked by it yet.
 `Strict-Transport-Security` is left to the hosting service (it only matters over https).
 

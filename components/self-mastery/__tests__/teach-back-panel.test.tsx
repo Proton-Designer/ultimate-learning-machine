@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { TeachBackPanel } from "../teach-back-panel";
+import { FakeRecognizer, heard } from "@/components/shared/__tests__/fake-recognizer";
 import type { TeachableLesson, SubmitTeachBackResult } from "@/app/(app)/personal/teach-back-actions";
 
 const getTeachableLessonsMock = vi.fn(async (..._args: unknown[]): Promise<TeachableLesson[]> => []);
@@ -247,6 +248,65 @@ describe("TeachBackPanel", () => {
       await user.type(screen.getByLabelText("Your explanation"), "My own words about the second lesson, in two sentences. Here is the second one.");
       await user.click(screen.getByRole("button", { name: "Submit" }));
       expect(await screen.findByText(/Gap feedback about B/)).toBeInTheDocument();
+    });
+  });
+
+  describe("speaking the explanation", () => {
+    const lessons = [{ id: "l1", title: "Spaced repetition", coreClaim: null }, { id: "l2", title: "Testing", coreClaim: null }];
+    const openLesson = async () => {
+      getTeachableLessonsMock.mockResolvedValue(lessons);
+      const user = userEvent.setup();
+      render(<TeachBackPanel books={[{ id: "b1", title: "Atomic Habits" }]} />);
+      await user.click(screen.getByRole("button", { name: "Atomic Habits" }));
+      await user.click(await screen.findByRole("button", { name: "Spaced repetition" }));
+      return user;
+    };
+    const box = () => screen.getByRole("textbox", { name: "Your explanation" }) as HTMLTextAreaElement;
+    beforeEach(() => {
+      FakeRecognizer.made = [];
+      vi.stubGlobal("webkitSpeechRecognition", FakeRecognizer);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("words go into the same box; nothing is sent until Submit, which cuts the microphone", async () => {
+      const user = await openLesson();
+      expect(FakeRecognizer.made).toHaveLength(0);
+      await user.type(box(), "It means");
+      await user.click(screen.getByRole("button", { name: "Speak" }));
+      act(() => heard().hear("reviewing later, not all at once"));
+      expect(box().value).toBe("It means reviewing later, not all at once");
+      expect(submitTeachBackMock).not.toHaveBeenCalled();
+      let done: (v: SubmitTeachBackResult) => void = () => {};
+      submitTeachBackMock.mockReturnValueOnce(new Promise((r) => (done = r)));
+      await user.click(screen.getByRole("button", { name: "Submit" }));
+      expect(heard().log).toEqual(["start", "abort"]);
+      expect(screen.getByRole("button", { name: "Speak" })).toBeDisabled();
+      await act(async () => done({ outcome: "too_short" }));
+      expect(submitTeachBackMock).toHaveBeenCalledWith("l1", "It means reviewing later, not all at once");
+    });
+
+    it("picking another lesson cuts the microphone, and nothing heard later lands in its box", async () => {
+      const user = await openLesson();
+      await user.click(screen.getByRole("button", { name: "Speak" }));
+      await user.click(screen.getByRole("button", { name: "Testing" }));
+      expect(heard().log).toEqual(["start", "abort"]);
+      act(() => heard().hear("late"));
+      expect(box().value).toBe("");
+    });
+
+    it("the limit holds: a phrase that does not fit is said and not cut; a longer typed text is not sent", async () => {
+      const user = await openLesson();
+      fireEvent.change(box(), { target: { value: "a".repeat(3995) } });
+      await user.click(screen.getByRole("button", { name: "Speak" }));
+      act(() => heard().hear("too much"));
+      expect(box().value).toHaveLength(3995);
+      expect(screen.getByTestId("speak-status")).toHaveTextContent("The box holds 4000 characters, so this wasn't added: “too much”");
+      fireEvent.change(box(), { target: { value: "a".repeat(4000) } });
+      expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+      expect(screen.queryByTestId("explanation-over")).toBeNull();
+      fireEvent.change(box(), { target: { value: `${"a".repeat(4000)}bc` } });
+      expect(screen.getByTestId("explanation-over")).toHaveTextContent("2 characters more than can be sent (4000). Shorten it; nothing is cut off by itself.");
+      expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
     });
   });
 });

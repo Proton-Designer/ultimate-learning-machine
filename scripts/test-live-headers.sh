@@ -24,7 +24,7 @@ check() { # name, condition result
 expect_headers() { # path, label
   local h; h=$(curl -s -D - -o /dev/null "http://127.0.0.1:$PORT$1" | tr -d '\r' | tr 'A-Z' 'a-z')
   for want in "x-frame-options: deny" "x-content-type-options: nosniff" "referrer-policy: strict-origin-when-cross-origin" \
-              "permissions-policy: camera=(), microphone=(), geolocation=()" "content-security-policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'"; do
+              "permissions-policy: camera=(), microphone=(self), geolocation=()" "content-security-policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'"; do
     case "$h" in *"$want"*) check "$2 sends $want" ok ;; *) check "$2 sends $want" bad ;; esac
   done
   case "$h" in *"x-powered-by"*) check "$2 does not send x-powered-by" bad ;; *) check "$2 does not send x-powered-by" ok ;; esac

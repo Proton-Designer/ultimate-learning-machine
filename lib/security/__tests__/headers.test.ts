@@ -13,7 +13,7 @@ describe("the safety headers", () => {
       "X-Frame-Options": "DENY",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
-      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+      "Permissions-Policy": "camera=(), microphone=(self), geolocation=()",
       "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
     });
   });
@@ -24,6 +24,12 @@ describe("the safety headers", () => {
     expect(rules[0].source).toBe(SECURITY_HEADERS_SOURCE);
     expect(SECURITY_HEADERS_SOURCE).toBe("/:path*");
     expect(rules[0].headers).toEqual(SECURITY_HEADERS);
+  });
+
+  it("the microphone is for the app's own pages only (the Speak button); no other site, and no camera or location at all", () => {
+    const policy = SECURITY_HEADERS.find((h) => h.key === "Permissions-Policy")!.value;
+    const rules = Object.fromEntries(policy.split(",").map((p) => p.trim().split("=")));
+    expect(rules).toEqual({ camera: "()", microphone: "(self)", geolocation: "()" });
   });
 
   it("do not name a header twice", () => {
