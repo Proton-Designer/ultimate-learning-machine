@@ -41,6 +41,7 @@ const session = (cards: SessionCard[]): BuiltSession => ({
   session: { id: "sess-1", userId: "u", localDate: "2026-09-01", startedAt: "2026-09-01T12:00:00Z", endedAt: null, cardsReviewed: 0, newCardsIntroduced: 0 },
   plan: { warmUp: [], due: cards, fresh: [], closer: null },
   settings: { sessionTargetMinutes: 8, dailyNewLimit: 5, aiGradingEnabled: true, desiredRetention: 0.9 },
+  fsrsWeights: null,
   overflowDueCount: 0,
 });
 const never = () => new Promise<never>(() => undefined);

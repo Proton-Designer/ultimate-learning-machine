@@ -59,6 +59,8 @@ export interface BuiltSession {
   session: RawSession;
   plan: SessionPlan;
   settings: SessionSettings;
+  /** The person's own fitted FSRS weights, null for the library's. The screen schedules with them, as the server does; without them it gives other dates. */
+  fsrsWeights: number[] | null;
   /** Due cards that exist but didn't fit this session's time budget — they remain due for tomorrow untouched, never silently dropped. */
   overflowDueCount: number;
 }
