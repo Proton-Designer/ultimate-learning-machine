@@ -763,7 +763,7 @@ describe("buildTodaysSession: session capacity and the per-day new-card cap", ()
    */
   function makeSessionClient(
     sessionTargetMinutes: number,
-    opts: { dailyNewLimit?: number; newIntroducedToday?: number; ranges?: unknown[][] } = {}
+    opts: { dailyNewLimit?: number; newIntroducedToday?: number; ranges?: unknown[][]; due?: number; waiting?: number } = {}
   ) {
     const queueCalls: { p_limit_due: number; p_limit_new: number }[] = [];
     const makeThenableChain = (table: string) => {
@@ -784,6 +784,10 @@ describe("buildTodaysSession: session capacity and the per-day new-card cap", ()
           return { data: null, error: null };
         },
         then: (res: (v: { data: unknown[]; count: number; error: null }) => unknown) => {
+          // the two counts of waiting cards: new ones are asked for with state = 'new', due ones are not
+          if (table === "card_states" && (opts.due !== undefined || opts.waiting !== undefined)) {
+            return Promise.resolve(res({ data: [], count: (eqs.state === "new" ? opts.waiting : opts.due) ?? 0, error: null }));
+          }
           // reviews that introduced a new card within the local day (count query: state_before = 'new').
           if (table === "reviews" && eqs.state_before === "new") {
             return Promise.resolve(res({ data: [], count: opts.newIntroducedToday ?? 0, error: null }));
@@ -864,6 +868,19 @@ describe("buildTodaysSession: session capacity and the per-day new-card cap", ()
       vi.mocked(getUserFsrsWeights).mockRejectedValueOnce(new Error("weights unreadable"));
       await expect(build(makeSessionClient(10).client)).rejects.toThrow("weights unreadable");
     });
+  });
+
+  it.each([
+    ["new cards waiting: 3 places are kept for them", { due: 200, waiting: 40, dailyNewLimit: 5 }, [27, 3]],
+    ["no new card waiting: due cards take every place", { due: 200, waiting: 0, dailyNewLimit: 5 }, [30, 0]],
+    ["today's allowance already used: due cards take every place", { due: 200, waiting: 40, dailyNewLimit: 5, newIntroducedToday: 5 }, [30, 0]],
+    ["a limit of 1: one place", { due: 200, waiting: 40, dailyNewLimit: 1 }, [29, 1]],
+    ["a light day is as before", { due: 4, waiting: 40, dailyNewLimit: 5 }, [4, 5]],
+  ])("a heavy day, %s", async (_, opts, [due, fresh]) => {
+    const { client, queueCalls } = makeSessionClient(10, opts);
+    await buildTodaysSession(client, { userId: "u1", localDate: "2026-09-14", timezone: "UTC", now: new Date("2026-09-14T12:00:00Z") });
+    // the new-card number sent may include room for scenario questions that still wait (level-up.ts): none do here
+    expect(queueCalls[0]).toEqual({ p_limit_due: due, p_limit_new: fresh });
   });
 
   // The database has no CHECK on session_target_minutes and users can edit their own settings row, so only this ceiling
