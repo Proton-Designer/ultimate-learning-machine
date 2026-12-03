@@ -11,7 +11,7 @@ ORIG=$(mktemp)
 if [ -n "${ULM_CN_DB_CONTAINER:-}" ]; then MODE=stack; else MODE=unit; fi
 
 run_tests() {
-  if [ "$MODE" = stack ]; then npx vitest run --config vitest.connector.config.ts 2>&1
+  if [ "$MODE" = stack ]; then npx vitest run --config vitest.connector.config.ts ${PLANT_FILES:-} 2>&1
   else npx vitest run __tests__ lib/mcp app/api/mcp app/.well-known lib/auth lib/supabase __tests__/proxy.test.ts 2>&1; fi
 }
 
@@ -64,6 +64,8 @@ PY
 
 MIG2=supabase/migrations/20261202000400_connector_session_guard_more.sql
 MIG3=supabase/migrations/20261202000500_connector_function_guards.sql
+MIG4=supabase/migrations/20261202000600_connector_session_guard_study.sql
+sqlplant4() { local keep=$MIG; MIG=$MIG4; sqlplant "$@"; MIG=$keep; } # the same, for the 14c1c file (its plants run only its own test file: PLANT_FILES)
 sqlplant3() { local keep=$MIG; MIG=$MIG3; sqlplant "$@"; MIG=$keep; } # the same, for the 14c1b file
 sqlplant2() { local keep=$MIG; MIG=$MIG2; sqlplant "$@"; MIG=$keep; } # the same, for the 14c1 file
 O=lib/mcp/oauth.ts; T=lib/mcp/tokens.ts; AU=lib/mcp/active-user.ts; AA=lib/mcp/act-as.ts; S=lib/mcp/session.ts
@@ -142,6 +144,22 @@ if [ "$MODE" = stack ]; then
   sqlplant3 st_fn_complete_session_made_definer '(complete_session\(p_session_id uuid, p_book_strengths jsonb DEFAULT .\{\}.::jsonb\) RETURNS jsonb\n    LANGUAGE plpgsql)' '\1 SECURITY DEFINER'
   sqlplant3 st_fn_body_changed_delete_book "hard_deleted := true;" "hard_deleted := false;"
   # (a changed body that no behaviour test looks at, e.g. the key-check limit, is caught by the text comparison: unit plant fnfile_body_changed_consume_key_check)
+  # 14c1c: the study tables (supabase/migrations/20261202000600_connector_session_guard_study.sql): every policy made permissive, then the other mistakes
+  PLANT_FILES=integration-connector/guard-study.itest.ts
+  for pol in $(grep -oE 'create policy [a-z_]+_no_connector_(insert|update|delete) on public\.[a-z_]+' "$MIG4" | sed -E 's/create policy ([a-z_]+)_no_connector_(insert|update|delete) on public\.([a-z_]+)/\3:\2/'); do
+    t=${pol%%:*}; c=${pol##*:}
+    sqlplant4 "st_study_${t}_${c}_permissive" "(create policy ${t}_no_connector_${c} on public\\.${t} as) restrictive" '\1 permissive'
+  done
+  sqlplant4 st_study_no_trigger_exception " or pg_trigger_depth\\(\\) > 0" ""
+  sqlplant4 st_study_trigger_exception_always "pg_trigger_depth\\(\\) > 0" "true"
+  sqlplant4 st_study_verdicts_update_blocks_insert_too '(create policy lesson_verdicts_no_connector_update on public\.lesson_verdicts as restrictive for) update' '\1 all'
+  sqlplant4 st_study_reflections_delete_blocks_insert_too '(create policy self_explanations_no_connector_delete on public\.self_explanations as restrictive for) delete' '\1 all'
+  sqlplant4 st_study_promotions_delete_blocks_insert_too '(create policy lesson_promotions_no_connector_delete on public\.lesson_promotions as restrictive for) delete' '\1 all'
+  sqlplant4 st_study_books_update_blocks_reads '(create policy books_no_connector_update on public\.books as restrictive for) update' '\1 all'
+  sqlplant4 st_study_claim_name_differs "'ulm_connector'" "'ulm_connect'"
+  sqlplant4 st_study_claim_value_differs "<> 'true'" "<> 'yes'"
+  sqlplant4 st_study_everyone_refused "<> 'true'\)" "<> 'true' and false)"
+  PLANT_FILES=
   echo "stack plants: $n planted, $bad not caught"
   [ $bad -eq 0 ]; exit $?
 fi
