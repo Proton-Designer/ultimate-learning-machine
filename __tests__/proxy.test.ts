@@ -185,7 +185,7 @@ describe("the auth service or database is down (P9): closed, and honest about it
 
   it("never lets a private path through while the service is down, whatever the path", async () => {
     getClaims.mockResolvedValue(outages[0][1]);
-    for (const path of ["/home", "/settings", "/library/abc", "/read/x", "/reset-password", "/api/x", "/api/mcp", "/.well-known/other", "/anything-else"]) {
+    for (const path of ["/home", "/settings", "/library/abc", "/read/x", "/reset-password", "/api/x", "/api/mcpx", "/.well-known/other", "/anything-else"]) {
       const res = await proxy(req(path));
       expect(res.status, path).toBe(503);
     }
