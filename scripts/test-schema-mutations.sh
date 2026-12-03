@@ -10,7 +10,10 @@ IMAGE="${ULM_PG_IMAGE:-supabase/postgres:17.6.1.066}"
 MIG=$(ls supabase/migrations/*.sql | head -1)
 KC=supabase/migrations/20261202000100_key_check_limit.sql   # the second migration (key check limit); applied after the schema file in every run that runs the tests
 DT=supabase/migrations/20261202000200_due_card_timer.sql    # the third migration (the "cards are due" timer); applied after the second in every run that runs the tests
-LATER=$(ls supabase/migrations/*.sql | tail -n +4)          # every later file, applied unchanged after the third: the tests expect the whole database
+# Later files the tests need, applied unchanged after the third (the new table of the concept map). NOT every later file: 20261202000500 replaces functions
+# of the first two files, which would put the unchanged copy back over a mistake planted there (its own test holds those copies equal to the originals).
+# If the tests come to need another file, the clean run below fails until it is listed here.
+LATER="supabase/migrations/20261203000100_concept_matches.sql"
 WORK=$(mktemp -d)
 RUNID=$$
 trap 'rm -rf "$WORK"; for c in $(docker ps -aq --filter "name=ulm-mut-$RUNID-"); do docker rm -f "$c" >/dev/null 2>&1; done' EXIT
