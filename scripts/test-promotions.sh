@@ -28,6 +28,9 @@ export ULM_PR_DB_CONTAINER="$DB" ULM_PR_REST_PORT="$PORT" ULM_PR_JWT_SECRET="$SE
 if [ -n "${ULM_PR_CONCEPT_MUTATIONS:-}" ]; then
   scripts/concept-mutations.sh
   r=$?
+elif [ -n "${ULM_PR_FEED_MUTATIONS:-}" ]; then
+  scripts/feed-mutations.sh
+  r=$?
 elif [ -n "${ULM_PR_MUTATIONS:-}" ]; then
   scripts/promotions-mutations.sh
   r=$?
