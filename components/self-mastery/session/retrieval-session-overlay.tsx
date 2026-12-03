@@ -569,8 +569,8 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
 
             {phase === "empty" && (
               <div className="flex flex-col items-center gap-2 text-center">
-                <p className="text-lg font-medium">{drill ? "No weak spots to drill right now." : "Nothing due today."}</p>
-                <p className="text-sm text-muted-foreground">You&apos;re caught up.</p>
+                <p className="text-lg font-medium">{drill ? "No weak spots to drill right now." : "No cards due today."}</p>
+                <p className="text-sm text-muted-foreground">{drill ? "You're caught up." : "You're caught up on cards."}</p>
                 <Button type="button" variant="outline" className="mt-4" onClick={onClose}>
                   Close
                 </Button>
@@ -724,12 +724,11 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
                     return `You reviewed ${n} card${n === 1 ? "" : "s"}.`;
                   })()}
                 </p>
-                <p className="font-mono text-4xl font-semibold tabular-nums">{completion.currentStreak}</p>
-                <p className="text-sm text-muted-foreground">day streak</p>
-                {completion.freezeConsumed && (
-                  <p className="text-sm text-muted-foreground">
-                    A freeze covered the gap. {completion.freezeConsumed.freezesRemaining} left.
-                  </p>
+                {completion.streakDays !== null && (
+                  <>
+                    <p className="font-mono text-4xl font-semibold tabular-nums">{completion.streakDays}</p>
+                    <p className="text-sm text-muted-foreground">day streak</p>
+                  </>
                 )}
                 {completion.effortfulWin && <EffortfulWinCallout win={completion.effortfulWin} />}
                 {completion.studyMethods.length > 0 && (
@@ -738,7 +737,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
                 <p className="text-sm text-muted-foreground">
                   {completion.dueTomorrow > 0
                     ? `${completion.dueTomorrow} card${completion.dueTomorrow === 1 ? "" : "s"} due tomorrow.`
-                    : "Nothing due tomorrow yet."}
+                    : "No cards due tomorrow yet."}
                 </p>
                 <Button type="button" className="mt-4" onClick={onClose}>
                   Done

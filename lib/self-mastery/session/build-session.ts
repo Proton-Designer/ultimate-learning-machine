@@ -89,7 +89,7 @@ export async function countDueCards(client: TypedClient, userId: string, now: Da
  * brand-new account with a freshly seeded/ingested deck has zero due cards
  * by this definition, not because there's nothing to study but because
  * nothing has been touched yet — the distinction the Home affordance's
- * copy needs so day one doesn't read as "Nothing due today" (which sounds
+ * copy needs so day one doesn't read as "No cards due today" (which sounds
  * like caught-up-and-done) when the honest state is "ready to start."
  */
 export async function countNewCards(client: TypedClient, userId: string): Promise<number> {

@@ -94,6 +94,15 @@ describe("Session actions", () => {
       expect(fromMock).not.toHaveBeenCalledWith("user_settings");
     });
 
+    it("a book count that can't be read is not 'no books' (the card counts were read, so 'no cards due' stays true)", async () => {
+      const cards = makeChain({ data: null, error: null, count: 0 });
+      const booksChain = makeChain({ data: null, error: { message: "db down" }, count: null });
+      fromImpl = (table) => (table === "books" ? booksChain : cards);
+      const { getDueSummary } = await import("../self-mastery-session-actions");
+
+      await expect(getDueSummary()).resolves.toMatchObject({ dueCount: 0, newCount: 0, hasBooks: true });
+    });
+
     it("hasBooks:true when nothing is due/new but the user has at least one book -- a genuinely caught-up deck, not an empty library", async () => {
       const dueChain = makeChain({ data: null, error: null, count: 0 });
       const newChain = makeChain({ data: null, error: null, count: 0 });

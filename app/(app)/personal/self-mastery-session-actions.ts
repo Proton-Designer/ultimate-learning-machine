@@ -1,5 +1,6 @@
 "use server";
 
+import { loadStreak } from "@/lib/self-mastery/streak/get-streak";
 import { revalidatePath } from "next/cache";
 import { requireUser, getAuthedUser, getProfile } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -166,6 +167,8 @@ export async function revalidateAfterReview(): Promise<void> {
 }
 
 export interface FinishSessionResult extends SessionCompletionResult {
+  /** Days in a row with an answer, by the rule of lib/self-mastery/streak; null when it couldn't be read. */
+  streakDays: number | null;
   dueTomorrow: number;
   /** Whichever named study techniques this session actually recorded (lib/self-mastery/study-methods.ts). Empty for a session that touched nothing. */
   studyMethods: StudyMethodId[];
@@ -199,8 +202,10 @@ export async function finishSession(sessionId: string): Promise<FinishSessionRes
     fetchSessionStudyMethods(supabase, sessionId),
     countSessionReviews(supabase, userId, sessionId),
   ]);
+  // the streak of the Review page (one rule for both); when it can't be read none is shown, the session is complete all the same
+  const streakDays = await loadStreak(supabase, userId, timezone).then((s) => s.days, () => null);
   refreshStudyPages();
-  return { ...result, dueTomorrow, studyMethods, cardsReviewed };
+  return { ...result, dueTomorrow, studyMethods, cardsReviewed, streakDays };
 }
 
 export interface LogSelfExplanationInput {
@@ -240,7 +245,7 @@ export interface DueSummary {
    * A brand-new account with a freshly seeded deck has dueCount=0 not
    * because they're caught up, but because nothing's been touched yet --
    * this field is what lets the entry card tell those two states apart
-   * ("Nothing due today" on day one reads as broken, not as "not started").
+   * ("No cards due today" on day one reads as broken, not as "not started").
    */
   newCount: number;
   /**
@@ -251,14 +256,14 @@ export interface DueSummary {
    */
   sessionDueCount: number;
   sessionNewCount: number;
-  /** The day's new-card allowance is used up and new cards are still waiting: Home says "Done for today", not "Nothing due". */
+  /** The day's new-card allowance is used up and new cards are still waiting: Home says "Cards done for today", not "No cards due". */
   newAllowanceSpent: boolean;
   estimatedMinutes: number;
   /**
    * Whether the account has at least one book at all. Distinguishes a
    * genuinely empty library (never added a book -- show a real "add a
    * book" prompt) from a caught-up one (an existing book with nothing
-   * currently due/new -- show "Nothing due today") when dueCount and
+   * currently due/new -- show "No cards due today") when dueCount and
    * newCount are both zero. See session-entry-card.tsx for the distinct
    * copy this drives.
    *
@@ -278,8 +283,9 @@ export async function getDueSummary(): Promise<DueSummary | null> {
   if (dueCount === 0 && newCount === 0) {
     // Reader-only books (ingestion_mode 'reader') have no lessons or cards, so they don't make this a "caught up"
     // review account: only ingested books count.
-    const { count } = await supabase.from("books").select("id", { count: "exact", head: true }).eq("user_id", user.id).neq("ingestion_mode", "reader");
-    return { dueCount: 0, newCount: 0, sessionDueCount: 0, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 0, hasBooks: (count ?? 0) > 0 };
+    const { count, error } = await supabase.from("books").select("id", { count: "exact", head: true }).eq("user_id", user.id).neq("ingestion_mode", "reader");
+    // a count that couldn't be read is not "no books": both card counts above WERE read, so "no cards due" stays true
+    return { dueCount: 0, newCount: 0, sessionDueCount: 0, sessionNewCount: 0, newAllowanceSpent: false, estimatedMinutes: 0, hasBooks: error ? true : (count ?? 0) > 0 };
   }
   const { localDate, timezone } = await resolveLocalDate();
   const [{ data }, recentElapsedMs, newIntroducedToday] = await Promise.all([

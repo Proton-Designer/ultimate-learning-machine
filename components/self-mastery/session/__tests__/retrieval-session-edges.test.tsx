@@ -42,7 +42,7 @@ const session = (cards: SessionCard[]): BuiltSession => ({
   overflowDueCount: 0,
 });
 const completion = (over: Record<string, unknown> = {}) => ({
-  currentStreak: 3, longestStreak: 5, freezesAvailable: 1, totalReviews: 12, totalSessions: 4, freezeConsumed: null, effortfulWin: null, dueTomorrow: 7, cardsReviewed: 1, studyMethods: [], ...over,
+  currentStreak: 3, streakDays: 3, longestStreak: 5, freezesAvailable: 1, totalReviews: 12, totalSessions: 4, freezeConsumed: null, effortfulWin: null, dueTomorrow: 7, cardsReviewed: 1, studyMethods: [], ...over,
 });
 
 async function reveal(user: ReturnType<typeof userEvent.setup>) {
@@ -111,6 +111,19 @@ describe("a failed save", () => {
 });
 
 describe("a finished session", () => {
+  it("a streak that couldn't be read is not shown, and the session is complete all the same", async () => {
+    loadTodaysSessionMock.mockResolvedValue(session([card("c1", "Only prompt")]));
+    finishSessionMock.mockResolvedValue({ ...completion(), streakDays: null });
+    replayPendingReviewsMock.mockResolvedValue({ succeeded: ["queued-1"], failures: [] });
+    const user = userEvent.setup();
+    render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+    await reveal(user);
+    await user.click(screen.getByRole("button", { name: "Easy" }));
+    await waitFor(() => expect(screen.getByText("Session complete.")).toBeInTheDocument());
+    expect(screen.queryByText("day streak")).not.toBeInTheDocument();
+  });
+
   it("shows the summary (streak, cards due tomorrow), refreshes the pages once, and Done closes it", async () => {
     loadTodaysSessionMock.mockResolvedValue(session([card("c1", "Only prompt")]));
     finishSessionMock.mockResolvedValue(completion());
@@ -131,7 +144,7 @@ describe("a finished session", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("says 'Nothing due tomorrow yet.' and uses the singular for one card", async () => {
+  it("uses the singular for one card due tomorrow", async () => {
     loadTodaysSessionMock.mockResolvedValue(session([card("c1", "Only prompt")]));
     finishSessionMock.mockResolvedValue(completion({ dueTomorrow: 1 }));
     const user = userEvent.setup();
@@ -140,6 +153,17 @@ describe("a finished session", () => {
     await reveal(user);
     await user.click(screen.getByRole("button", { name: "Good" }));
     await waitFor(() => expect(screen.getByText("1 card due tomorrow.")).toBeInTheDocument());
+  });
+
+  it("says no CARDS are due tomorrow (a check-in may be)", async () => {
+    loadTodaysSessionMock.mockResolvedValue(session([card("c1", "Only prompt")]));
+    finishSessionMock.mockResolvedValue(completion({ dueTomorrow: 0 }));
+    const user = userEvent.setup();
+    render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
+    await reveal(user);
+    await user.click(screen.getByRole("button", { name: "Good" }));
+    await waitFor(() => expect(screen.getByText("No cards due tomorrow yet.")).toBeInTheDocument());
   });
 
   it("when the summary cannot be loaded, says the progress is safe and offers Close", async () => {

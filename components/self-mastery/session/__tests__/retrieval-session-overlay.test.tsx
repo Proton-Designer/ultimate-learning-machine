@@ -89,11 +89,12 @@ describe("RetrievalSessionOverlay", () => {
     expect(loadTodaysSessionMock).not.toHaveBeenCalled();
   });
 
-  it("shows the empty ('nothing due today') success state for a plan with no cards at all", async () => {
+  it("shows the empty ('no cards due today') success state for a plan with no cards at all", async () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([]));
     render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
 
-    await waitFor(() => expect(screen.getByText("Nothing due today.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("No cards due today.")).toBeInTheDocument());
+    expect(screen.getByText("You're caught up on cards.")).toBeInTheDocument();
   });
 
   it("shows an error state and never crashes when loading fails", async () => {
@@ -221,7 +222,7 @@ describe("RetrievalSessionOverlay", () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
     revealCardAnswerMock.mockResolvedValue("Answer text");
     finishSessionMock.mockResolvedValue({
-      currentStreak: 1,
+      currentStreak: 1, streakDays: 1,
       longestStreak: 1,
       freezesAvailable: 0,
       totalReviews: 1,
@@ -256,7 +257,7 @@ describe("RetrievalSessionOverlay", () => {
     try {
       loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
       revealCardAnswerMock.mockResolvedValue("Answer text");
-      finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 1, studyMethods: [] });
+      finishSessionMock.mockResolvedValue({ currentStreak: 1, streakDays: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 1, studyMethods: [] });
       const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
       render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
       await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
@@ -279,7 +280,7 @@ describe("RetrievalSessionOverlay", () => {
   it("15e P6: the summary shows the database's count when it is larger (a session opened again later), and never fewer than the cards graded on this screen", async () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
     revealCardAnswerMock.mockResolvedValue("Answer text");
-    finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 9, totalSessions: 2, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 8, studyMethods: [] });
+    finishSessionMock.mockResolvedValue({ currentStreak: 1, streakDays: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 9, totalSessions: 2, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 8, studyMethods: [] });
     const user = userEvent.setup();
     render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
     await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
@@ -293,7 +294,7 @@ describe("RetrievalSessionOverlay", () => {
   it("15e P6: when the database count is 0 (its count failed, or the grade is still queued) the screen's own count shows", async () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
     revealCardAnswerMock.mockResolvedValue("Answer text");
-    finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 0, studyMethods: [] });
+    finishSessionMock.mockResolvedValue({ currentStreak: 1, streakDays: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 0, studyMethods: [] });
     const user = userEvent.setup();
     render(<RetrievalSessionOverlay open onClose={vi.fn()} />);
     await waitFor(() => expect(screen.getByText("Only prompt")).toBeInTheDocument());
@@ -307,7 +308,7 @@ describe("RetrievalSessionOverlay", () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
     revealCardAnswerMock.mockResolvedValue("Answer text");
     finishSessionMock.mockResolvedValue({
-      currentStreak: 1,
+      currentStreak: 1, streakDays: 1,
       longestStreak: 1,
       freezesAvailable: 0,
       totalReviews: 1,
@@ -333,7 +334,7 @@ describe("RetrievalSessionOverlay", () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
     revealCardAnswerMock.mockResolvedValue("Answer text");
     finishSessionMock.mockResolvedValue({
-      currentStreak: 4,
+      currentStreak: 4, streakDays: 4,
       longestStreak: 4,
       freezesAvailable: 2,
       totalReviews: 20,
@@ -362,7 +363,7 @@ describe("RetrievalSessionOverlay", () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
     revealCardAnswerMock.mockResolvedValue("Answer text");
     finishSessionMock.mockResolvedValue({
-      currentStreak: 1,
+      currentStreak: 1, streakDays: 1,
       longestStreak: 1,
       freezesAvailable: 0,
       totalReviews: 1,
@@ -389,7 +390,7 @@ describe("RetrievalSessionOverlay", () => {
     loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt")]));
     revealCardAnswerMock.mockResolvedValue("Answer text");
     finishSessionMock.mockResolvedValue({
-      currentStreak: 1,
+      currentStreak: 1, streakDays: 1,
       longestStreak: 1,
       freezesAvailable: 0,
       totalReviews: 1,
@@ -629,7 +630,7 @@ describe("RetrievalSessionOverlay", () => {
         failures: [{ id: "queued-1", cardId: "c1", error: "Failed to fetch", classification: "transient-retrying" }],
       });
       finishSessionMock.mockResolvedValue({
-        currentStreak: 1,
+        currentStreak: 1, streakDays: 1,
         longestStreak: 1,
         freezesAvailable: 0,
         totalReviews: 0,
@@ -682,7 +683,7 @@ describe("RetrievalSessionOverlay", () => {
       async function gradeThrough(passes: { succeeded: string[]; failures: Failure[] }[], prompts = ["Only prompt", "Second"]) {
         loadTodaysSessionMock.mockResolvedValue(builtSession(prompts.map((p, i) => card(`c${i + 1}`, p))));
         revealCardAnswerMock.mockResolvedValue("Answer text");
-        finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 0, studyMethods: [] });
+        finishSessionMock.mockResolvedValue({ currentStreak: 1, streakDays: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 0, studyMethods: [] });
         replayPendingReviewsMock.mockReset();
         // call 1 is the mount flush; then one pass per grade
         replayPendingReviewsMock.mockResolvedValueOnce({ succeeded: [], failures: [] });
@@ -795,7 +796,7 @@ describe("RetrievalSessionOverlay", () => {
       async function twoCardSession(firstPass: { succeeded: string[]; failures: { id: string; cardId: string; error: string; classification: string }[] }) {
         loadTodaysSessionMock.mockResolvedValue(builtSession([card("c1", "Only prompt"), card("c2", "Second")]));
         revealCardAnswerMock.mockResolvedValue("Answer text");
-        finishSessionMock.mockResolvedValue({ currentStreak: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 0, studyMethods: [] });
+        finishSessionMock.mockResolvedValue({ currentStreak: 1, streakDays: 1, longestStreak: 1, freezesAvailable: 0, totalReviews: 1, totalSessions: 1, freezeConsumed: null, effortfulWin: null, dueTomorrow: 0, cardsReviewed: 0, studyMethods: [] });
         // call 1: the mount flush; call 2: the first grade; call 3: the second grade (fine)
         replayPendingReviewsMock.mockReset().mockResolvedValueOnce({ succeeded: [], failures: [] }).mockResolvedValueOnce(firstPass).mockResolvedValue({ succeeded: ["x"], failures: [] });
         const user = userEvent.setup();
