@@ -79,7 +79,7 @@ export function NotificationSettings({ initial }: { initial: NotificationState }
 
   return (
     <div className="flex flex-col gap-2" data-testid="notification-settings">
-      <p className="text-xs text-muted-foreground">Get a message when a book is ready, and when cards are due (at most one a day, and none when nothing is due). Messages never include book text.</p>
+      <p className="text-xs text-muted-foreground">Get a message when a book is ready, and when cards or check-ins are due (at most one a day, and none when nothing is due). Messages never include book text or what you wrote.</p>
       <label className="flex items-center justify-between gap-3 max-sm:min-h-11">
         <span className="text-sm">Notifications on this device</span>
         <Switch checked={thisDevice === true} disabled={pending || thisDevice === null} onCheckedChange={toggle} aria-label="Notifications on this device" />

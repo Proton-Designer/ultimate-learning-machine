@@ -42,6 +42,17 @@ export interface DuePromotion {
   startedLabel: string;
   /** How many times the person already said "still testing". */
   timesDeferred: number;
+  /** How many answers this one already has: it says which answer the card on screen is for, so that one is saved once. */
+  answered: number;
+}
+
+/** One time a lesson was tried that has at least one answer, as the lesson shows it. Dates are in the person's own time zone. */
+export interface LessonTry {
+  id: string;
+  acceptedText: string;
+  startedLabel: string;
+  /** Oldest first. */
+  answers: { verdict: Verdict; dateLabel: string; whatHappened: string | null }[];
 }
 
 /** Every action returns this shape: a failure is a value with a message a person can act on, never a thrown error. */

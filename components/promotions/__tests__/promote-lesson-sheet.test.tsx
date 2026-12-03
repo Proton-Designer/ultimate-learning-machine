@@ -16,6 +16,10 @@ beforeEach(() => {
   promoteLessonMock.mockResolvedValue({ ok: true, promotionId: "p1" });
 });
 
+const cue = () => screen.getByLabelText("If this happens");
+const action = () => screen.getByLabelText("I’ll");
+const findCue = () => screen.findByLabelText("If this happens");
+
 function renderSheet(over: Partial<React.ComponentProps<typeof PromoteLessonSheet>> = {}) {
   return render(<PromoteLessonSheet lessonId={L1} lessonTitle="Spacing" actionTemplate="Review a card after lunch." existingPromotion={null} {...over} />);
 }
@@ -28,35 +32,68 @@ describe("PromoteLessonSheet", () => {
     expect(blank.container).toBeEmptyDOMElement();
   });
 
-  it("offers the button in plain words, opens a form filled with the book's wording, and has no area picker", async () => {
+  it("offers the button in plain words, opens a form of two parts filled from the book as far as it goes, and has no area picker", async () => {
     const user = userEvent.setup();
     renderSheet();
     await user.click(screen.getByRole("button", { name: "Try this for a few days" }));
-    expect(await screen.findByLabelText(/What you.ll actually do/)).toHaveValue("Review a card after lunch.");
+    expect(await findCue()).toHaveValue("");
+    expect(action()).toHaveValue("review a card after lunch.");
+    expect(screen.getByTestId("promote-plan")).toHaveTextContent("Write both parts to see your plan.");
     expect(screen.getByText(/In a few days we.ll ask you whether it worked/)).toBeInTheDocument();
     expect(screen.queryByText(/area/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/thirty|30 days|month/i)).not.toBeInTheDocument();
   });
 
-  it("saves the person's own wording for this lesson, closes, and refreshes the page", async () => {
+  it("a book action that says when: both parts are filled and the plan is shown as it will be saved", async () => {
     const user = userEvent.setup();
-    renderSheet();
+    renderSheet({ actionTemplate: "When a meeting ends, write down the next step." });
     await user.click(screen.getByTestId("promote-lesson-trigger"));
-    const box = await screen.findByLabelText(/What you.ll actually do/);
-    await user.clear(box);
-    await user.type(box, "Ten minutes of recall every morning");
-    await user.click(screen.getByTestId("promote-submit"));
-    await waitFor(() => expect(promoteLessonMock).toHaveBeenCalledWith({ lessonId: L1, acceptedText: "Ten minutes of recall every morning" }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-    expect(screen.queryByLabelText(/What you.ll actually do/)).not.toBeInTheDocument();
+    expect(await findCue()).toHaveValue("a meeting ends");
+    expect(action()).toHaveValue("write down the next step.");
+    expect(screen.getByTestId("promote-plan")).toHaveTextContent("Your plan: If a meeting ends, I'll write down the next step.");
+    expect(screen.getByTestId("promote-submit")).toBeEnabled();
   });
 
-  it("the save button is off while the text is empty", async () => {
+  it("saves the person's own two parts for this lesson, closes, and refreshes the page", async () => {
     const user = userEvent.setup();
     renderSheet();
     await user.click(screen.getByTestId("promote-lesson-trigger"));
-    await user.clear(await screen.findByLabelText(/What you.ll actually do/));
+    await user.type(await findCue(), "my alarm rings");
+    await user.clear(action());
+    await user.type(action(), "recall for ten minutes");
+    await user.click(screen.getByTestId("promote-submit"));
+    await waitFor(() => expect(promoteLessonMock).toHaveBeenCalledWith({ lessonId: L1, cue: "my alarm rings", action: "recall for ten minutes" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(screen.queryByLabelText("I’ll")).not.toBeInTheDocument();
+  });
+
+  it("the save button is off while either part is empty, or only the words the form already says", async () => {
+    const user = userEvent.setup();
+    renderSheet();
+    await user.click(screen.getByTestId("promote-lesson-trigger"));
+    await findCue();
+    const off = () => expect(screen.getByTestId("promote-submit")).toBeDisabled();
+    off();
+    await user.type(cue(), "If ");
+    off();
+    await user.type(cue(), "it rains");
+    expect(screen.getByTestId("promote-submit")).toBeEnabled();
+    await user.clear(action());
+    off();
+    await user.type(action(), "I'll ");
+    off();
+  });
+
+  it("a part that is too long is said and not saved: nothing is cut behind the person's back", async () => {
+    const user = userEvent.setup();
+    renderSheet({ actionTemplate: `When a meeting ends, ${"x".repeat(705)}` });
+    await user.click(screen.getByTestId("promote-lesson-trigger"));
+    await findCue();
+    expect(screen.getByText("5 characters too long.")).toBeInTheDocument();
     expect(screen.getByTestId("promote-submit")).toBeDisabled();
+    await user.click(cue());
+    await user.paste("y".repeat(300));
+    expect(screen.getAllByText(/characters too long/)).toHaveLength(2);
   });
 
   it("A FAILED SAVE keeps what was typed and says why, in the server's own plain sentence", async () => {
@@ -64,12 +101,13 @@ describe("PromoteLessonSheet", () => {
     promoteLessonMock.mockResolvedValue({ ok: false, message: "That book is hidden, so its lessons can't be tried. Restore the book first." });
     renderSheet();
     await user.click(screen.getByTestId("promote-lesson-trigger"));
-    const box = await screen.findByLabelText(/What you.ll actually do/);
+    await user.type(await findCue(), "lunch ends");
+    const box = action();
     await user.clear(box);
     await user.type(box, "my own words");
     await user.click(screen.getByTestId("promote-submit"));
     expect(await screen.findByTestId("promote-error")).toHaveTextContent("That book is hidden");
-    expect(screen.getByLabelText(/What you.ll actually do/)).toHaveValue("my own words");
+    expect(screen.getByLabelText("I’ll")).toHaveValue("my own words");
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -78,9 +116,11 @@ describe("PromoteLessonSheet", () => {
     promoteLessonMock.mockRejectedValue(new Error("network"));
     renderSheet();
     await user.click(screen.getByTestId("promote-lesson-trigger"));
-    await user.click(await screen.findByTestId("promote-submit"));
+    await user.type(await findCue(), "lunch ends");
+    await user.click(screen.getByTestId("promote-submit"));
     expect(await screen.findByTestId("promote-error")).toHaveTextContent("That didn't go through. What you wrote is still here");
-    expect(screen.getByLabelText(/What you.ll actually do/)).toHaveValue("Review a card after lunch.");
+    expect(action()).toHaveValue("review a card after lunch.");
+    expect(cue()).toHaveValue("lunch ends");
   });
 
   it("closing and opening again after a failed save still shows what was typed", async () => {
@@ -88,15 +128,16 @@ describe("PromoteLessonSheet", () => {
     promoteLessonMock.mockResolvedValue({ ok: false, message: "Something went wrong. Nothing was saved. Please try again." });
     renderSheet();
     await user.click(screen.getByTestId("promote-lesson-trigger"));
-    const box = await screen.findByLabelText(/What you.ll actually do/);
+    await user.type(await findCue(), "lunch ends");
+    const box = action();
     await user.clear(box);
     await user.type(box, "keep this");
     await user.click(screen.getByTestId("promote-submit"));
     await screen.findByTestId("promote-error");
     await user.click(screen.getByRole("button", { name: "Not now" }));
-    await waitFor(() => expect(screen.queryByLabelText(/What you.ll actually do/)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByLabelText("I’ll")).not.toBeInTheDocument());
     await user.click(screen.getByTestId("promote-lesson-trigger"));
-    expect(await screen.findByLabelText(/What you.ll actually do/)).toHaveValue("keep this");
+    expect(await screen.findByLabelText("I’ll")).toHaveValue("keep this");
     expect(screen.queryByTestId("promote-error")).not.toBeInTheDocument();
   });
 
@@ -115,8 +156,8 @@ describe("PromoteLessonSheet", () => {
     );
     render(
       <>
-        <div data-testid="a"><PromoteLessonSheet lessonId={L1} lessonTitle="Lesson A" actionTemplate="Do A" existingPromotion={null} /></div>
-        <div data-testid="b"><PromoteLessonSheet lessonId={L2} lessonTitle="Lesson B" actionTemplate="Do B" existingPromotion={null} /></div>
+        <div data-testid="a"><PromoteLessonSheet lessonId={L1} lessonTitle="Lesson A" actionTemplate="When it is A, do A" existingPromotion={null} /></div>
+        <div data-testid="b"><PromoteLessonSheet lessonId={L2} lessonTitle="Lesson B" actionTemplate="When it is B, do B" existingPromotion={null} /></div>
       </>,
     );
     await user.click(screen.getAllByTestId("promote-lesson-trigger")[0]!);
@@ -126,7 +167,7 @@ describe("PromoteLessonSheet", () => {
     // lesson B's own form never shows A's message
     await user.click(screen.getByRole("button", { name: "Not now" }));
     await user.click(screen.getAllByTestId("promote-lesson-trigger")[1]!);
-    expect(await screen.findByLabelText(/What you.ll actually do/)).toHaveValue("Do B");
+    expect(await screen.findByLabelText("I’ll")).toHaveValue("do B");
     expect(screen.queryByText("Message that belongs to lesson A only")).not.toBeInTheDocument();
   });
 
@@ -135,18 +176,18 @@ describe("PromoteLessonSheet", () => {
       const user = userEvent.setup();
       let resolveA!: (v: { ok: boolean; message?: string; promotionId?: string }) => void;
       promoteLessonMock.mockImplementation(() => new Promise((r) => { resolveA = r as typeof resolveA; }));
-      const { rerender } = render(<PromoteLessonSheet lessonId={L1} lessonTitle="Lesson A" actionTemplate="Do A" existingPromotion={null} />);
+      const { rerender } = render(<PromoteLessonSheet lessonId={L1} lessonTitle="Lesson A" actionTemplate="When it is A, do A" existingPromotion={null} />);
       await user.click(screen.getByTestId("promote-lesson-trigger"));
       await user.click(await screen.findByTestId("promote-submit")); // A is saving
-      rerender(<PromoteLessonSheet lessonId={L2} lessonTitle="Lesson B" actionTemplate="Do B" existingPromotion={null} />);
+      rerender(<PromoteLessonSheet lessonId={L2} lessonTitle="Lesson B" actionTemplate="When it is B, do B" existingPromotion={null} />);
       // B starts clean: closed, and with B's own wording when opened
-      await waitFor(() => expect(screen.queryByLabelText(/What you.ll actually do/)).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByLabelText("I’ll")).not.toBeInTheDocument());
       resolveA({ ok: false, message: "Message that belongs to lesson A only" });
       await new Promise((r) => setTimeout(r, 20));
       expect(screen.queryByText("Message that belongs to lesson A only")).not.toBeInTheDocument();
       expect(refresh).not.toHaveBeenCalled(); // a failure of A changes nothing anywhere
       await user.click(screen.getByTestId("promote-lesson-trigger"));
-      expect(await screen.findByLabelText(/What you.ll actually do/)).toHaveValue("Do B");
+      expect(await screen.findByLabelText("I’ll")).toHaveValue("do B");
       expect(screen.queryByTestId("promote-error")).not.toBeInTheDocument();
     });
 
@@ -154,27 +195,27 @@ describe("PromoteLessonSheet", () => {
       const user = userEvent.setup();
       let resolveA!: (v: { ok: true; promotionId: string }) => void;
       promoteLessonMock.mockImplementation(() => new Promise((r) => { resolveA = r as typeof resolveA; }));
-      const { rerender } = render(<PromoteLessonSheet lessonId={L1} lessonTitle="Lesson A" actionTemplate="Do A" existingPromotion={null} />);
+      const { rerender } = render(<PromoteLessonSheet lessonId={L1} lessonTitle="Lesson A" actionTemplate="When it is A, do A" existingPromotion={null} />);
       await user.click(screen.getByTestId("promote-lesson-trigger"));
       await user.click(await screen.findByTestId("promote-submit"));
-      rerender(<PromoteLessonSheet lessonId={L2} lessonTitle="Lesson B" actionTemplate="Do B" existingPromotion={null} />);
+      rerender(<PromoteLessonSheet lessonId={L2} lessonTitle="Lesson B" actionTemplate="When it is B, do B" existingPromotion={null} />);
       await user.click(screen.getByTestId("promote-lesson-trigger"));
-      await screen.findByLabelText(/What you.ll actually do/);
+      await screen.findByLabelText("I’ll");
       resolveA({ ok: true, promotionId: "pA" });
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-      expect(screen.getByLabelText(/What you.ll actually do/)).toHaveValue("Do B"); // still open, still B
+      expect(screen.getByLabelText("I’ll")).toHaveValue("do B"); // still open, still B
     });
 
     it("a late failure of the call itself (network) for lesson A is not shown for lesson B either", async () => {
       const user = userEvent.setup();
       let rejectA!: (e: Error) => void;
       promoteLessonMock.mockImplementation(() => new Promise((_r, rej) => { rejectA = rej; }));
-      const { rerender } = render(<PromoteLessonSheet lessonId={L1} lessonTitle="Lesson A" actionTemplate="Do A" existingPromotion={null} />);
+      const { rerender } = render(<PromoteLessonSheet lessonId={L1} lessonTitle="Lesson A" actionTemplate="When it is A, do A" existingPromotion={null} />);
       await user.click(screen.getByTestId("promote-lesson-trigger"));
       await user.click(await screen.findByTestId("promote-submit"));
-      rerender(<PromoteLessonSheet lessonId={L2} lessonTitle="Lesson B" actionTemplate="Do B" existingPromotion={null} />);
+      rerender(<PromoteLessonSheet lessonId={L2} lessonTitle="Lesson B" actionTemplate="When it is B, do B" existingPromotion={null} />);
       await user.click(screen.getByTestId("promote-lesson-trigger"));
-      await screen.findByLabelText(/What you.ll actually do/);
+      await screen.findByLabelText("I’ll");
       rejectA(new Error("network"));
       await new Promise((r) => setTimeout(r, 20));
       expect(screen.queryByTestId("promote-error")).not.toBeInTheDocument();

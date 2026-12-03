@@ -5,7 +5,10 @@ import { render, screen } from "@testing-library/react";
 let detail: Record<string, unknown> = {};
 vi.mock("@/lib/self-mastery/get-book-detail", () => ({ getBookDetail: async () => detail }));
 vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing: () => null }));
-vi.mock("../lesson-card", () => ({ LessonCard: ({ lesson, readerHref }: { lesson: { id: string }; readerHref: string | null }) => <div data-testid={`lesson-${lesson.id}`} data-reader-href={readerHref ?? ""} /> }));
+const promotionsRead = vi.fn(async (_ids: string[]): Promise<Record<string, unknown>> => ({}));
+const triesRead = vi.fn(async (_ids: string[]): Promise<Record<string, unknown>> => ({}));
+vi.mock("@/lib/promotions/read", () => ({ getActivePromotionsForLessons: (ids: string[]) => promotionsRead(ids), getTriesForLessons: (ids: string[]) => triesRead(ids) }));
+vi.mock("../lesson-card", () => ({ LessonCard: ({ lesson, readerHref, promotion, tries }: { lesson: { id: string }; readerHref: string | null; promotion: unknown; tries: unknown }) => <div data-testid={`lesson-${lesson.id}`} data-reader-href={readerHref ?? ""} data-promotion={JSON.stringify(promotion)} data-tries={JSON.stringify(tries)} /> }));
 const { BookDetailView } = await import("../book-detail-view");
 
 const base = {
@@ -16,6 +19,36 @@ const base = {
 describe("BookDetailView reading", () => {
   beforeEach(() => {
     detail = { ...base };
+    promotionsRead.mockReset().mockResolvedValue({});
+    triesRead.mockReset().mockResolvedValue({});
+  });
+
+  it("each lesson gets what is being tried and what happened before", async () => {
+    promotionsRead.mockResolvedValue({ l1: { id: "p1" } });
+    triesRead.mockResolvedValue({ l1: [{ id: "p0" }] });
+    render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
+    expect(screen.getByTestId("lesson-l1")).toHaveAttribute("data-promotion", '{"id":"p1"}');
+    expect(screen.getByTestId("lesson-l1")).toHaveAttribute("data-tries", '[{"id":"p0"}]');
+    expect(promotionsRead).toHaveBeenCalledWith(["l1"]);
+    expect(triesRead).toHaveBeenCalledWith(["l1"]);
+    expect(screen.queryByTestId("trying-failed")).toBeNull();
+    expect(screen.queryByTestId("tries-failed")).toBeNull();
+  });
+
+  it("what is being tried cannot be read: said, and no lesson is shown as untried", async () => {
+    promotionsRead.mockRejectedValue(new Error("down"));
+    render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
+    expect(screen.getByTestId("trying-failed")).toHaveTextContent("couldn't be loaded just now");
+    expect(screen.getByTestId("lesson-l1")).toHaveAttribute("data-promotion", '"unknown"');
+    expect(screen.queryByTestId("tries-failed")).toBeNull();
+  });
+
+  it("the earlier answers cannot be read: said, and the rest stays", async () => {
+    triesRead.mockRejectedValue(new Error("down"));
+    render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
+    expect(screen.getByTestId("tries-failed")).toHaveTextContent("Your earlier check-in answers couldn't be loaded just now.");
+    expect(screen.getByTestId("lesson-l1")).toHaveAttribute("data-promotion", "null");
+    expect(screen.queryByTestId("trying-failed")).toBeNull();
   });
 
   it("a readable book has a Read button to /read/<id> and its lessons link into the reader", async () => {

@@ -201,7 +201,7 @@ describe("SelfMasteryLibrary", () => {
     it("shows the check-in cards that are due, above the books", async () => {
       getLibrary.mockResolvedValue([book({})]);
       getDueSummary.mockResolvedValue(summary);
-      getDueCheckIns.mockResolvedValue([{ id: "p1", lessonId: "l1", lessonTitle: "Spacing", acceptedText: "Review a card after lunch", startedLabel: "Tuesday, December 1", timesDeferred: 0 }]);
+      getDueCheckIns.mockResolvedValue([{ id: "p1", lessonId: "l1", lessonTitle: "Spacing", acceptedText: "Review a card after lunch", startedLabel: "Tuesday, December 1", timesDeferred: 0, answered: 0 }]);
       render(await SelfMasteryLibrary());
       expect(screen.getByTestId("verdict-due-list")).toHaveTextContent("Review a card after lunch");
       expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
@@ -214,13 +214,14 @@ describe("SelfMasteryLibrary", () => {
       expect(screen.queryByTestId("verdict-due-list")).not.toBeInTheDocument();
     });
 
-    it("a failed read of the check-ins does not take the library down", async () => {
+    it("a failed read of the check-ins does not take the library down, and is said: never shown as nothing due", async () => {
       getLibrary.mockResolvedValue([book({})]);
       getDueSummary.mockResolvedValue(summary);
       getDueCheckIns.mockRejectedValue(new Error("db down"));
       render(await SelfMasteryLibrary());
       expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
       expect(screen.queryByTestId("verdict-due-list")).not.toBeInTheDocument();
+      expect(screen.getByTestId("check-ins-failed")).toHaveTextContent("Check-ins couldn't be loaded just now. Reload to try again.");
     });
   });
 

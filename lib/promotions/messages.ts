@@ -12,3 +12,6 @@ export class PromotionMessage extends Error {
 
 /** The sentence for everything that is not a planned message. */
 export const GENERIC_MESSAGE = "Something went wrong. Nothing was saved. Please try again.";
+
+/** Both parts of a plan are needed. */
+export const BOTH_PARTS_MESSAGE = "Write both parts: when it happens, and what you'll do.";

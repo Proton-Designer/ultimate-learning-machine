@@ -27,4 +27,24 @@ describe("LessonCard: Try this", () => {
     expect(screen.getByTestId("promotion-active")).toHaveTextContent("Check in on Friday, December 4");
     expect(screen.queryByTestId("promote-lesson-trigger")).not.toBeInTheDocument();
   });
+  it("when what is being tried is not known, nothing is offered", () => {
+    render(<LessonCard lesson={lesson()} promotion="unknown" />);
+    expect(screen.queryByTestId("promote-lesson-trigger")).toBeNull();
+    expect(screen.queryByTestId("promotion-active")).toBeNull();
+  });
+
+  it("past answers and their dates are on the lesson", () => {
+    render(<LessonCard lesson={lesson()} tries={[{ id: "t1", acceptedText: "If lunch ends, I'll walk.", startedLabel: "December 1, 2026", answers: [{ verdict: "still_testing", dateLabel: "December 4, 2026", whatHappened: "Twice so far" }, { verdict: "abandoned", dateLabel: "December 8, 2026", whatHappened: null }] }]} />);
+    const box = screen.getByTestId("lesson-tries");
+    expect(box.querySelector("summary")).toHaveTextContent("What happened when you tried it (2 answers)");
+    expect(box).toHaveTextContent("If lunch ends, I'll walk.Started December 1, 2026");
+    expect(box).toHaveTextContent("December 4, 2026: Still testingTwice so far");
+    expect(box).toHaveTextContent("December 8, 2026: Didn't stick");
+    expect(screen.getByTestId("promote-lesson-trigger")).toBeInTheDocument();
+  });
+
+  it("a lesson never answered shows no history", () => {
+    render(<LessonCard lesson={lesson()} />);
+    expect(screen.queryByTestId("lesson-tries")).toBeNull();
+  });
 });

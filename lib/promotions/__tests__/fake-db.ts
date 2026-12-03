@@ -31,7 +31,14 @@ export function fakeDb(answer: (q: Query) => Answer) {
       q.select = cols;
       return chain;
     };
-    chain.order = () => chain;
+    chain.order = (column: string, options?: { ascending?: boolean }) => {
+      q.filters.push(["order", column, options?.ascending !== false]);
+      return chain;
+    };
+    chain.range = (from: number, to: number) => {
+      q.filters.push(["range", String(from), to]);
+      return chain;
+    };
     chain.limit = () => chain;
     chain.insert = (row: Record<string, unknown>) => {
       q.op = "insert";

@@ -53,8 +53,8 @@ export async function SelfMasteryLibrary() {
   const marks = await loadMasteredMarks(books.filter((b) => b.status === "ready").map((b) => b.id));
   const canAddBooks = await isIngestionAvailable();
   const recap = books.length > 0 ? await getWeeklyRecapForCaller() : null;
-  // The check-ins that are due. A failed read must not take the library down: it only means no check-in card this time.
-  const checkIns = await getDueCheckIns().catch(() => []);
+  // The check-ins that are due. A failed read must not take the library down: it is said in their place.
+  const checkIns = await getDueCheckIns().catch(() => null);
 
   return (
     <PageContainer>

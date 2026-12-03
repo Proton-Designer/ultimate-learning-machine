@@ -10,7 +10,7 @@ vi.mock("@/lib/self-mastery/get-book-detail", () => ({
     agentWork: null, canRead: false, readProgress: null, lessons: [], memoryStrength: 0, errorMessage: null, ingestionMode: "lessons",
   }),
 }));
-vi.mock("@/lib/promotions/read", () => ({ getActivePromotionsForLessons: async () => ({}), getDueCheckIns: async () => [] }));
+vi.mock("@/lib/promotions/read", () => ({ getActivePromotionsForLessons: async () => ({}), getTriesForLessons: async () => ({}), getDueCheckIns: async () => [] }));
 vi.mock("@/app/(app)/personal/promotion-actions", () => ({ promoteLesson: vi.fn(), recordVerdict: vi.fn() }));
 vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing: () => null }));
 

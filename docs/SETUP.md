@@ -96,7 +96,7 @@ select vault.create_secret('<the ingestion secret>', 'self_mastery_ingestion_sec
 **What happens without them: nothing runs.** The timer quietly does nothing, no error is shown, and uploaded books wait forever. If the app's setting is missing the app answers the timer with "not configured" (503); if the two texts differ it answers 401; in both cases books also wait. A secret that already exists cannot be created a second time: change it on the Vault page of the dashboard instead.
 The app must be reachable from the internet at `app_url` for the timer to reach it.
 
-**The second timer ("cards are due" notifications) comes from the third database file, 20261202000200 (applied to the real project).** Every 15 minutes it calls `<your app address>/api/notifications/due` and proves who it is with a third secret, in the vault under exactly this name:
+**The second timer ("cards are due" notifications) comes from the third database file, 20261202000200 (applied to the real project). The same message also counts check-ins that are due ("try a lesson").** Every 15 minutes it calls `<your app address>/api/notifications/due` and proves who it is with a third secret, in the vault under exactly this name:
 
 - `cron_secret`: **exactly the same text** as the app's `CRON_SECRET` setting. At least 32 characters, and **not the same** as `SELF_MASTERY_INGESTION_SECRET` or `API_KEY_ENCRYPTION_SECRET`. (`app_url` is the same one as above.)
 
