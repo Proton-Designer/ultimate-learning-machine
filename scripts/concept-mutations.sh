@@ -174,7 +174,7 @@ plant core_share_wide "$BUILD" 'export const CORE_SHARE = 0.2;' 'export const CO
 plant order_ignores_books "$BUILD" 'b.bookCount - a.bookCount || ' ''
 plant order_ignores_place "$BUILD" ' || a.bestPlace - b.bestPlace' ''
 plant position_from_stored_rank "$BUILD" 'position: i + 1, of: list.length' 'position: lesson.rank + 1, of: list.length'
-plant joined_by_always_words "$BUILD" 'joinedBy: bookCount > 1 ? (g.meaning ? "meaning" : "words") : null,' 'joinedBy: bookCount > 1 ? "words" : null,'
+plant joined_by_always_words "$BUILD" 'joinedBy: bookCount > 1 ? (g.ai ? "ai" : g.meaning ? "meaning" : "words") : null,' 'joinedBy: bookCount > 1 ? "words" : null,'
 plant wordless_lessons_never_compared "$BUILD" '  if (content.size === 0) return wordless.get(m.prepared.exact) ?? [];' '  if (content.size === 0) return [];'
 plant candidates_need_too_many_words "$BUILD" 'Math.ceil(VECTOR_WORD_FLOOR * content.size)' 'Math.ceil(0.5 * content.size)'
 # ---- unit: reading -------------------------------------------------------------------------------------------------------------------

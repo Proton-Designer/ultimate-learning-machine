@@ -150,6 +150,11 @@ function fakeText(json) {
   if (typeof system === "string" && /teach-back/i.test(system)) {
     return JSON.stringify({ followUpQuestions: ["Local fake question: what would you do on a day you skip it?"], gapFeedback: "Local fake feedback: this is a made-up answer and no real AI service was used." });
   }
+  // the concept map's "same idea?" question: yes to the first pair, no to the rest, so both outcomes can be seen
+  if (typeof system === "string" && /compare ideas that come from different books/i.test(system)) {
+    const asked = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/"pair":(\d+)/g) ?? [];
+    return JSON.stringify({ answers: asked.map((_, i) => ({ pair: i + 1, same: i === 0 })) });
+  }
   return json.response_format?.type === "json_object" ? JSON.stringify({ result: FAKE_TEXT }) : FAKE_TEXT;
 }
 

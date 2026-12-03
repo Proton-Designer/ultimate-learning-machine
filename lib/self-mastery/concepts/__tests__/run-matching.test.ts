@@ -116,6 +116,11 @@ describe("a run", () => {
     expect(getUserEmbeddings.mock.calls.every((c) => (c[2] as string[]).length <= VECTORS_PER_REQUEST)).toBe(true);
     expect(gatewayChat).toHaveBeenCalledTimes(MAX_PAIRS_PER_RUN / PAIRS_PER_REQUEST);
   });
+  it("more close pairs than one run asks: says there is more, even when every vector was there already", async () => {
+    fetchConceptLibrary.mockResolvedValue({ lessons: [idea("x", "a", { vector: same, vectorModel: "openai:m" }), ...Array.from({ length: MAX_PAIRS_PER_RUN + 1 }, (_, i) => idea(`${i}`, "b", { vector: same, vectorModel: "openai:m" }))], truncated: false });
+    gatewayChat.mockResolvedValue(yes(PAIRS_PER_REQUEST));
+    expect(await runMatching(client, "u")).toMatchObject({ status: "done", vectorsAdded: 0, asked: MAX_PAIRS_PER_RUN, more: true });
+  });
   it("the budget on the vectors: stops, says so, asks nothing", async () => {
     getUserEmbeddings.mockResolvedValue({ status: "unavailable", message: "You've reached your AI budget this month ($5.00 of $5.00 spent)." });
     expect(await runMatching(client, "u")).toMatchObject({ status: "limit", asked: 0, matched: 0, message: expect.stringMatching(/budget/) });

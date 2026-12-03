@@ -10,6 +10,7 @@ IMAGE="${ULM_PG_IMAGE:-supabase/postgres:17.6.1.066}"
 MIG=$(ls supabase/migrations/*.sql | head -1)
 KC=supabase/migrations/20261202000100_key_check_limit.sql   # the second migration (key check limit); applied after the schema file in every run that runs the tests
 DT=supabase/migrations/20261202000200_due_card_timer.sql    # the third migration (the "cards are due" timer); applied after the second in every run that runs the tests
+LATER=$(ls supabase/migrations/*.sql | tail -n +4)          # every later file, applied unchanged after the third: the tests expect the whole database
 WORK=$(mktemp -d)
 RUNID=$$
 trap 'rm -rf "$WORK"; for c in $(docker ps -aq --filter "name=ulm-mut-$RUNID-"); do docker rm -f "$c" >/dev/null 2>&1; done' EXIT
@@ -80,6 +81,11 @@ PY
        if ! docker exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$third" >"$out.3" 2>&1; then
          echo "MUTATION $m: UNEXPECTED SETUP ERROR: $(grep -m1 '^ERROR' "$out.3" | sed 's/^ERROR:  //') (expected: it to apply)"; docker rm -f "$name" >/dev/null; return 0
        fi
+       for later in $LATER; do
+         if ! docker exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$later" >"$out.4" 2>&1; then
+           echo "MUTATION $m: UNEXPECTED SETUP ERROR: $(grep -m1 '^ERROR' "$out.4" | sed 's/^ERROR:  //') (expected: $later to apply)"; docker rm -f "$name" >/dev/null; return 0
+         fi
+       done
        # the warning about OTHER rules on storage.objects: none on an empty database; on a database that has one, it is named, and ours are not
        if [ "$mode" = A ] && grep -q "storage.objects has another rule" "$out"; then
          echo "MUTATION $m: caught -> a warning about other storage rules on an empty database"; docker rm -f "$name" >/dev/null; return 0
@@ -104,7 +110,21 @@ PY
   echo "MUTATION $m: caught -> $(grep -m1 -E '^ERROR' "$out" | cut -c1-170)"
   docker rm -f "$name" >/dev/null; return 0
 }
-export -f run_one; export MIG KC DT WORK IMAGE RUNID
+# the control: with NOTHING planted the tests must pass, applied the same way; otherwise every mistake would look "caught" for the wrong reason
+control() {
+  local name="ulm-mut-$RUNID-control" out="$WORK/control.log" f
+  docker run -d --name "$name" -e POSTGRES_PASSWORD=test-only "$IMAGE" >/dev/null
+  for _ in $(seq 1 90); do docker exec "$name" pg_isready -U postgres -q 2>/dev/null && break; sleep 2; done
+  sleep 8
+  docker exec -i -e PGPASSWORD=test-only "$name" psql -h localhost -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1 < supabase/tests/local-stubs.sql >"$out" 2>&1 || return 1
+  for f in "$MIG" "$KC" "$DT" $LATER supabase/tests/ulm_schema.test.sql; do
+    docker exec -i "$name" psql -U postgres -X -q -v ON_ERROR_STOP=1 < "$f" >"$out" 2>&1 || { echo "control: $f: $(grep -m1 ERROR "$out" | cut -c1-200)"; docker rm -f "$name" >/dev/null; return 1; }
+  done
+  docker rm -f "$name" >/dev/null
+}
+control || { echo "MUTATION RUN FAILED: the clean run (nothing planted) does not pass"; exit 1; }
+echo "clean run (nothing planted): passes"
+export -f run_one; export MIG KC DT LATER WORK IMAGE RUNID
 # (ULM_ONLY="name1 name2" runs just those, for a quick local try)
 { if [ -n "${ULM_ONLY:-}" ]; then printf '%s\n' $ULM_ONLY; else python3 scripts/schema-mutations.py list; fi; } > "$WORK/names.txt"
 xargs -P4 -I{} bash -c 'run_one {}' < "$WORK/names.txt" | sort | tee "$WORK/summary.txt"
