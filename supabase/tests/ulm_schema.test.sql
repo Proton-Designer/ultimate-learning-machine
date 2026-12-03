@@ -330,6 +330,10 @@ insert into public.book_recall_ideas (user_id, recall_id, lesson_id, mark) value
 insert into public.book_rankings (user_id, book_id, ranked_at, ideas) values (:A, 'a1000000-0000-0000-0000-000000000001', now(), 1);
 insert into public.lesson_importance (user_id, book_id, lesson_id, tier, reason) values (:A, 'a1000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'core', 'the rest hangs on it');
 insert into public.book_goals (user_id, book_id, goal) values (:A, 'a1000000-0000-0000-0000-000000000001', 'Charisma');
+insert into public.study_groups (id, owner_id, name, code) values ('ad000000-0000-0000-0000-000000000001', :A, 'Readers', 'AAAAAAAAAAAAAAAAAAAA');
+insert into public.group_members (group_id, user_id, shown_name) values ('ad000000-0000-0000-0000-000000000001', :A, 'A');
+insert into public.group_books (group_id, user_id, book_id, title, ideas) values ('ad000000-0000-0000-0000-000000000001', :A, 'a1000000-0000-0000-0000-000000000001', 'Book A', '[]');
+insert into public.group_join_tries (user_id) values (:A);
 insert into public.ingestion_jobs (book_id, user_id) values ('a1000000-0000-0000-0000-000000000001', :A);
 insert into public.ingestion_job_stage_attempts (job_id, user_id, stage) select id, user_id, 'queued' from public.ingestion_jobs where user_id = :A;
 insert into public.mcp_oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at)
@@ -1028,6 +1032,54 @@ begin
   perform ulm_test.expect_err($q$insert into public.book_goals (user_id, book_id, goal) values (auth.uid(), 'f1000000-0000-0000-0000-0000000000f1', 'x')$q$, '42501'); -- a connector session set a goal
 end $$;
 commit;
+select public.purge_user_data('ffffffff-0000-0000-0000-00000000000f');
+
+\echo == 5l. shared library (file 20261203001200): an outsider and a connector session see no group; every write goes through a function; leaving ends it
+insert into auth.users (id, aud, role, email) values ('ffffffff-0000-0000-0000-00000000000f', 'authenticated', 'authenticated', 'group@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"ffffffff-0000-0000-0000-00000000000f","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'ffffffff-0000-0000-0000-00000000000f', true);
+insert into public.books (id, title, status) values ('f1000000-0000-0000-0000-0000000000f1', 'Book to share', 'ready');
+insert into public.lessons (book_id, title, provenance_quote) values ('f1000000-0000-0000-0000-0000000000f1', 'L', 'q');
+do $$
+declare g uuid; code text;
+begin
+  if exists (select id from public.study_groups) or exists (select 1 from public.group_members) or exists (select 1 from public.group_books) then raise exception 'an outsider sees a group'; end if;
+  perform ulm_test.expect_err($q$select code from public.study_groups$q$, '42501');
+  perform ulm_test.expect_err($q$select * from public.group_join_tries$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.group_members (group_id, user_id, shown_name) values ('ad000000-0000-0000-0000-000000000001', auth.uid(), 'x')$q$, '42501'); -- joining without the code
+  perform ulm_test.expect_err($q$select public.new_group_code()$q$, '42501');
+  perform ulm_test.expect_err($q$select public.group_caller()$q$, '42501');
+  perform ulm_test.expect_err($q$select public.share_group_book('ad000000-0000-0000-0000-000000000001', 'f1000000-0000-0000-0000-0000000000f1')$q$, '42501'); -- into a group of others
+  if public.group_code('ad000000-0000-0000-0000-000000000001') is not null then raise exception 'an outsider reads a code'; end if;
+  if public.join_group('nothing', 'F') is not null then raise exception 'joined with a wrong code'; end if;
+  g := public.make_group('Mine', 'F');
+  code := public.change_group_code(g);
+  if code !~ '^[0-9A-HJKMNP-TV-Z]{20}$' or public.group_code(g) <> code then raise exception 'groups: wrong code %', code; end if;
+  perform public.set_group_points(g, true, 5, 1);
+  perform public.refresh_group_points(6, 2);
+  if public.share_group_book(g, 'f1000000-0000-0000-0000-0000000000f1') <> 1 then raise exception 'groups: one idea expected'; end if;
+  perform ulm_test.expect_err(format($q$select public.share_group_book(%L, 'a1000000-0000-0000-0000-000000000001')$q$, g), '42501'); -- another person's book
+  if not exists (select 1 from public.group_members where points = 6 and points_week = 2) or (select count(*) from public.group_books) <> 1 then raise exception 'groups: own rows not seen'; end if;
+  update public.books set deleted_at = now() where id = 'f1000000-0000-0000-0000-0000000000f1';
+  if exists (select 1 from public.group_books) then raise exception 'a book in the bin is still shared'; end if;
+  perform public.unshare_group_book(g, 'f1000000-0000-0000-0000-0000000000f1');
+  perform public.remove_group_member(g, 'aaaaaaaa-0000-0000-0000-00000000000a');
+  perform public.leave_group(g);
+  if exists (select id from public.study_groups) then raise exception 'groups: still there after leaving'; end if;
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated","ulm_connector":true}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  if exists (select id from public.study_groups) or exists (select 1 from public.group_members) or exists (select 1 from public.group_books) then raise exception 'a connector session sees a group'; end if;
+  perform ulm_test.expect_err($q$select public.make_group('x', 'x')$q$, '42501');
+  perform ulm_test.expect_err($q$select public.leave_group('ad000000-0000-0000-0000-000000000001')$q$, '42501');
+end $$;
+commit;
+do $$ begin if (select count(*) from public.group_members where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 1 or (select count(*) from public.group_books where user_id = 'aaaaaaaa-0000-0000-0000-00000000000a') <> 1 then raise exception 'groups: user A lost rows'; end if; end $$;
 select public.purge_user_data('ffffffff-0000-0000-0000-00000000000f');
 
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
