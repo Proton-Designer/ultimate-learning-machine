@@ -242,7 +242,14 @@ plant end_remembers_last_word "$PLAYER" '    onFinish: () => {
       resume.current = null;' '    onFinish: () => {'
 plant voice_error_silent "$PLAYER" '{error ? "The browser' '{false ? "The browser'
 plant next_on_past_end "$PLAYER" 'disabled={here >= parts.length - 1}' 'disabled={here > parts.length - 1}'
-plant short_lines_after_limit "$SCRIPT" 'if (words > MAX_WORDS || chars > MAX_SCRIPT_CHARS) break;' 'if (words > MAX_WORDS || chars > MAX_SCRIPT_CHARS) continue;'
+# ("break" turned into "continue" alone changes nothing: both counts have already passed their limit. This one counts only what is kept, so shorter lines slip in.)
+plant short_lines_slipped_in "$SCRIPT" '    words += wordCount([line]);
+    chars += said.length + 4; // "A: " and the line break
+    if (words > MAX_WORDS || chars > MAX_SCRIPT_CHARS) break;
+    lines.push(line);' '    if (words + wordCount([line]) > MAX_WORDS || chars + said.length + 4 > MAX_SCRIPT_CHARS) continue;
+    words += wordCount([line]);
+    chars += said.length + 4;
+    lines.push(line);'
 plant remove_words_gone "$PLAYER" '        {REMOVE_WORDS}
 ' ''
 plant remove_not_described "$PLAYER" ' aria-describedby="remove-words"' ''
