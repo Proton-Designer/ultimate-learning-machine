@@ -217,9 +217,37 @@ describe("ranking a book", () => {
     }
   });
 
+  // the row rules hide another person's and a binned book from the caller; the functions and the app's own read hold the rule themselves, shown where no row rule applies
+  it("holds the book rules itself, not only through the row rules", async () => {
+    const binned = book(A, 1);
+    psql(`update public.books set deleted_at = now() where id = '${binned.id}'`);
+    const unfinished = book(A, 1);
+    psql(`update public.books set status = 'processing' where id = '${unfinished.id}'`);
+    const theirs = book(B, 1);
+    const fine = book(A, 1);
+    const withoutRowRules = (call: string) => () => psql(`begin; select set_config('request.jwt.claims', '{"sub":"${A}","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '${A}', true); select ${call}; rollback;`);
+    const claim = (id: string) => withoutRowRules(`public.claim_ranking('${id}', '${randomUUID()}')`);
+    const save = (id: string) => withoutRowRules(`public.save_ranking('${id}', '${randomUUID()}', '[]'::jsonb, 0)`);
+    for (const wrong of [binned, unfinished, theirs]) {
+      expect(claim(wrong.id)).toThrow(/claim_ranking: book not available/);
+      expect(save(wrong.id)).toThrow(/save_ranking: book not available/);
+    }
+    expect(claim(fine.id)()).toContain("claimed");
+    expect(save(fine.id)()).toContain("lost");
+    // the server key passes every row rule: the app's read still asks for the named person's own book
+    await expect(ranking.rankBook(server, B, fine.id)).resolves.toEqual({ status: "failed", message: ranking.WORDS.no_book });
+    expect(sent).toHaveLength(0);
+  });
+
   it("changes no lesson, card or review date", async () => {
     const b = book(A, 3);
-    const snapshot = () => psql(`select string_agg(id || title || coalesce(rank::text, '') || status || coalesce(updated_at::text, ''), ',' order by id) from public.lessons where book_id = '${b.id}'`);
+    // whole rows, so no column of a lesson, a card, its review state or a review can have moved
+    const snapshot = () => psql(`select (select string_agg(l::text, ',' order by l.id) from public.lessons l where l.book_id = '${b.id}') || ' | ' ||
+      coalesce((select string_agg(c::text, ',' order by c.id) from public.cards c where c.book_id = '${b.id}'), '') || ' | ' ||
+      coalesce((select string_agg(s::text, ',' order by s.card_id) from public.card_states s where s.book_id = '${b.id}'), '') || ' | ' ||
+      (select count(*) from public.reviews r where r.book_id = '${b.id}')`);
+    psqlAs(A, `insert into public.cards (id, lesson_id, book_id, prompt_type, prompt, answer) values (gen_random_uuid(), '${b.lessons[0]}', '${b.id}', 'free_recall', 'Q?', 'A.');
+      insert into public.card_states (card_id, book_id, state) select id, book_id, 'new' from public.cards where book_id = '${b.id}'`);
     const before = snapshot();
     await ranking.rankBook(dbA, A, b.id);
     expect(snapshot()).toBe(before);

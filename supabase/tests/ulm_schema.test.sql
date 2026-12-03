@@ -983,6 +983,15 @@ delete from public.lessons where id = 'f4000000-0000-0000-0000-0000000000a6';
 do $$ begin if (select count(*) from public.lesson_importance where user_id = 'f0000000-0000-0000-0000-00000000000f') <> 5 then raise exception 'ranking: a deleted idea kept its group'; end if; end $$;
 -- a book in the bin is not ranked
 update public.books set deleted_at = now() where id = 'f1000000-0000-0000-0000-0000000000b1';
+-- the functions hold that rule themselves, shown where no row rule applies (the row rule on books already hides a binned book from its owner)
+begin;
+select set_config('request.jwt.claims', '{"sub":"f0000000-0000-0000-0000-00000000000f","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'f0000000-0000-0000-0000-00000000000f', true);
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.claim_ranking('f1000000-0000-0000-0000-0000000000b1', 'f6000000-0000-0000-0000-0000000000c5')$q$, '%book not available%');
+  perform ulm_test.expect_err($q$select public.save_ranking('f1000000-0000-0000-0000-0000000000b1', 'f6000000-0000-0000-0000-0000000000c5', '[]'::jsonb, 0)$q$, '%book not available%');
+end $$;
+commit;
 begin;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"f0000000-0000-0000-0000-00000000000f","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'f0000000-0000-0000-0000-00000000000f', true);

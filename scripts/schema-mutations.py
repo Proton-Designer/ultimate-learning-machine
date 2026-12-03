@@ -125,8 +125,10 @@ M = {
                     ("    raise exception 'at most % notification devices per person', v_max using errcode = '53400';\n  end if;\n  return new;", "    raise exception 'at most % notification devices per person', v_max using errcode = '53400';\n  end if;\n  perform pg_sleep(0.3);\n  return new;")],
  'dt_no_bearer': ("'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')),", "'X-Other', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret')),"),
  # --- names starting rk_ are planted in the importance ranking file (20261203000700)
- 'rk_rls_off':          ("alter table public.lesson_importance enable row level security;", ""),
- 'rk_anon_not_revoked': ("revoke all on public.book_rankings from anon, authenticated;", "revoke all on public.book_rankings from authenticated;"),
+ # (leaving the "enable" line out changes nothing: the first file's event trigger turns row security on for every new table; so it is turned off outright)
+ 'rk_rls_off':          ("alter table public.lesson_importance enable row level security;", "alter table public.lesson_importance disable row level security;"),
+ # (leaving anon out of the revoke changes nothing: the first file closes the default rights of anon on new tables; so a right is handed to it outright)
+ 'rk_anon_reads':       ("revoke all on public.book_rankings from anon, authenticated;", "revoke all on public.book_rankings from anon, authenticated;\ngrant select on public.book_rankings to anon;"),
  'rk_rankings_open':    ("create policy book_rankings_own_row on public.book_rankings to authenticated\n  using (user_id = auth.uid())", "create policy book_rankings_own_row on public.book_rankings to authenticated\n  using (true)"),
  'rk_ideas_open':       ("create policy lesson_importance_own_row on public.lesson_importance to authenticated\n  using (user_id = auth.uid())", "create policy lesson_importance_own_row on public.lesson_importance to authenticated\n  using (true)"),
  'rk_connector_claims': ("create policy book_rankings_no_connector on public.book_rankings as restrictive", "create policy book_rankings_no_connector on public.book_rankings as permissive"),
