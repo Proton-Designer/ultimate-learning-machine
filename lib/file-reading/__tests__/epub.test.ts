@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { importEpub, resolveZipPath } from "../epub";
 import { ReaderImportError } from "../errors";
-import { makeEpub } from "./helpers";
+import { makeEpub, zipOfCopies } from "./helpers";
 
 const ch1 = `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><h1 id="top">The Start</h1><p>It was a <em>bright</em> day.</p><p>Second paragraph here.</p></body></html>`;
 const ch2 = `<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Middle</h1><p>Words in the middle.</p><h2 id="late">Late Section</h2><p>Final words arrive.</p></body></html>`;
@@ -79,24 +79,32 @@ describe("importEpub", () => {
       expect(() => importEpub(zip)).toThrowError(/file that is too large/);
     });
 
+    const parts = (n: number) => Array.from({ length: n }, (_, i) => `OEBPS/part${i}.xhtml`);
+
+    it("the repeated-entry zip of these tests is an ordinary zip holding the data under every name", () => {
+      const data = strToU8("the same words ".repeat(1000));
+      const zip = zipOfCopies(parts(3), data);
+      expect(zip.length).toBeLessThan(data.length);
+      expect(unzipSync(zip)).toEqual({ "OEBPS/part0.xhtml": data, "OEBPS/part1.xhtml": data, "OEBPS/part2.xhtml": data });
+    });
+
     it("rejects an EPUB whose text entries total over 120 MB when unpacked", () => {
-      const files: Record<string, Uint8Array> = {};
-      for (let i = 0; i < 6; i++) files[`OEBPS/part${i}.xhtml`] = zeros(21); // 126 MB, each under the per-entry cap
-      expect(() => importEpub(zipSync(files))).toThrowError(/too large once unpacked/);
+      const zip = zipOfCopies(parts(6), zeros(21)); // 126 MB, each under the per-entry cap
+      expect(zip.length).toBeLessThan(1024 * 1024);
+      expect(() => importEpub(zip)).toThrowError(/too large once unpacked/);
     });
 
     // Positive control: the same shapes just under the caps are NOT reported as too large (they fail later, as non-EPUBs).
     it("under both caps the failure is the ordinary 'not a valid EPUB', not a size error", () => {
-      const files: Record<string, Uint8Array> = {};
-      for (let i = 0; i < 4; i++) files[`OEBPS/part${i}.xhtml`] = zeros(20); // 80 MB total, 20 MB each
+      const zip = zipOfCopies(parts(4), zeros(20)); // 80 MB total, 20 MB each
       let message = "";
       try {
-        importEpub(zipSync(files));
+        importEpub(zip);
       } catch (err) {
         message = (err as Error).message;
       }
       expect(message).not.toMatch(/too large/);
-      expect(message).not.toBe("");
+      expect(message).toMatch(/no container\.xml/); // it was unpacked and read as far as the missing package list
     });
   });
 });

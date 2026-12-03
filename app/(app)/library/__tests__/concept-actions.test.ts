@@ -36,6 +36,7 @@ describe("the concept map's actions", () => {
   it("act with the session's own client and id; a run refreshes the page", async () => {
     expect(await planConceptMatching()).toBe("plan");
     expect(planMatching).toHaveBeenCalledWith("client", "user-1");
+    expect(runMatching).not.toHaveBeenCalled(); // looking at what it would use never runs it
     expect(revalidatePath).not.toHaveBeenCalled();
     expect(await findMatchingIdeas()).toBe("result");
     expect(runMatching).toHaveBeenCalledWith("client", "user-1");
