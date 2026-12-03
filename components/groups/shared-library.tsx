@@ -9,8 +9,8 @@ import { leaderboard, type Group, type GroupBook } from "@/lib/groups/rules";
 import { ABOUT, CODE_WORDS, COPY_WORDS, CUT, FAILURE_WORDS, LEAVE, LEAVE_OWNER, NAME_MAX, NO_SUCH_CODE, NOT_SAVED, POINTS_AS_OF, POINTS_FAILED, REMOVED_WORDS, SHOWN_MAX } from "@/lib/groups/words";
 
 const field = "h-11 w-full min-w-0 rounded-md border border-input bg-transparent px-3 text-base";
-/** A button whose words hold a name or a title: it wraps on a small phone. */
-const wraps = "h-auto min-h-11 max-w-full whitespace-normal text-left [overflow-wrap:anywhere]";
+/** A button whose words hold a name or a title: it wraps and grows. max-sm:h-auto because the shared button has a fixed height on phones. */
+const wraps = "h-auto max-sm:h-auto min-h-11 max-w-full py-2 whitespace-normal text-left [overflow-wrap:anywhere]";
 const card = "flex min-w-0 flex-col gap-3 rounded-2xl border border-border/40 bg-card p-4 [overflow-wrap:anywhere]";
 
 /** One press at a time on the whole screen; what went wrong is said where it was pressed. */
