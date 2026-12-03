@@ -49,6 +49,12 @@ beforeEach(() => {
 });
 
 describe("passages", () => {
+  it("a passage of a transcript is cited with its time instead of 'no page number'", async () => {
+    rows = [chunk("c1", { page_start: null, page_end: null, text: "[2:05] Spacing helps memory. [3:40] Come back later." })];
+    wordHits = { spacing: ["c1"] };
+    const out = await findPassages(client(), "u1", "Why does spacing help?");
+    expect(out.status === "found" && out.sources.map((s) => s.place)).toEqual(["from 2:05"]);
+  });
   it("meaning first, words beside it, only own rows of books not hidden, with a link to each place", async () => {
     const out = await findPassages(client(), "u1", "Why does spacing help memory?");
     expect(out).toMatchObject({ status: "found", found: "both" });

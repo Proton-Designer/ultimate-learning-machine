@@ -198,7 +198,7 @@ function fakeText(json) {
   }
   if (typeof system === "string" && /short spoken story/i.test(system)) {
     const n = ++fakeStories;
-    return JSON.stringify({ title: `Local fake story ${n}`, story: "Maya runs a small bakery and tries this lesson on a quiet morning. ".repeat(4) + "\n\n" + "By the end of the week she can see the difference it makes. No real AI service was used." });
+    return JSON.stringify({ title: `Local fake story ${n}`, story: "Maya runs a small bakery and tries this lesson on a quiet morning. ".repeat(14) + "\n\n" + "By the end of the week she can see the difference it makes. No real AI service was used." });
   }
   // free recall's "suggest the groups": the first idea remembered, the second missed, the others not mentioned
   if (typeof system === "string" && /wrote from memory/i.test(system)) {

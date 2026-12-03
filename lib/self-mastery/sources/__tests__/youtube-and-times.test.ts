@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { extractTextDocument } from "@/lib/self-mastery/ingestion/documents";
 import { textFileName } from "../rules";
-import { markTranscriptTimes, placeInTranscript } from "../timestamps";
+import { markTranscriptTimes, passageTime, placeInTranscript } from "../timestamps";
 import { captionTrack, clock, transcriptFrom, videoIdOf, videoTitle } from "../youtube";
 
 describe("YouTube's page and caption file", () => {
@@ -63,5 +63,18 @@ describe("times in a transcript", () => {
     const { pages } = extractTextDocument(new TextEncoder().encode(markTranscriptTimes(pasted)), "txt");
     const holding = pages.find((p) => p.text.includes("sentence number 7 of"))!;
     expect(placeInTranscript(holding.text, "sentence number 7 of the made-up talk")).toBe("3:30");
+  });
+});
+
+describe("where a passage of a transcript is", () => {
+  const passage = "[2:05] spacing helps\n\n[3:40] come back later";
+  it("'from' its first time when it begins with one, 'around' when words come before it", () => {
+    expect(passageTime(passage)).toBe("from 2:05");
+    expect(passageTime(`and so on. ${passage}`)).toBe("around 2:05");
+  });
+  it("no time for text that is not a transcript, or when the part used holds none", () => {
+    expect(passageTime("We met at [10:30] sharp.")).toBeNull();
+    expect(passageTime("[3:40] later [2:05] earlier")).toBeNull();
+    expect(passageTime(`${"words ".repeat(20)}${passage}`, "words words")).toBeNull();
   });
 });

@@ -33,7 +33,7 @@ function Source({ source, name }: { source: ConceptSource; name: string }) {
       {source.claim && source.title !== name ? <p className="break-words text-sm text-muted-foreground">{source.claim}</p> : null}
       <details className="text-sm">
         <summary className="flex min-h-11 cursor-pointer items-center text-muted-foreground">
-          Quote{source.page ? `, page ${source.page}` : ""}
+          Quote{source.page ? `, page ${source.page}` : source.time ? `, at ${source.time}` : ""}
           <span className="sr-only">{` from ${source.bookTitle}`}</span>
         </summary>
         <blockquote className="break-words pb-1 italic text-foreground">“{source.quote}”</blockquote>

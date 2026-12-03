@@ -16,13 +16,16 @@ type TypedClient = SupabaseClient<Database>;
  */
 
 export const FEATURE = "self-mastery-story";
+/** The pace of the browser's voice at its normal speed, roughly: voices differ. */
+export const SPOKEN_WORDS_PER_MINUTE = 150;
 /** About three minutes read aloud. */
-export const MAX_STORY_WORDS = 450;
+export const MAX_STORY_WORDS = 3 * SPOKEN_WORDS_PER_MINUTE;
 export const MAX_STORY_CHARS = 4000;
-export const MIN_STORY_WORDS = 40;
+/** About one minute read aloud: a new story shorter than this isn't saved (stories already saved stay). */
+export const MIN_STORY_WORDS = SPOKEN_WORDS_PER_MINUTE;
 export const MAX_TITLE_CHARS = 120;
 
-export const SYSTEM_PROMPT = `You write a short spoken story, 150 to 350 words, that teaches one lesson to someone who is only listening.
+export const SYSTEM_PROMPT = `You write a short spoken story, 180 to 350 words, that teaches one lesson to someone who is only listening.
 The story must show the idea, why it works, and how the listener could use it, and end with one plain sentence that says the idea.
 The story is invented. Give invented characters first names only. Say nothing about real people, real companies or real events, not even the book's author,
 and do not present any number or study as fact unless the lesson itself states it.
@@ -58,8 +61,9 @@ function fit(text: string): string {
   return (sentence && sentence.length > head.length / 2 ? sentence : head).trimEnd();
 }
 
-/** The story in the AI's answer, or null when there is none worth reading aloud (unreadable, or only a few words). */
-export function readStory(content: string, lessonTitle: string): Story | null {
+type Reading = { story: Story } | { short: number } | null;
+
+function reading(content: string, lessonTitle: string): Reading {
   const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
   let json: unknown;
   try {
@@ -70,10 +74,17 @@ export function readStory(content: string, lessonTitle: string): Story | null {
   const parsed = Answer.safeParse(json);
   if (!parsed.success) return null;
   const story = fit(clean(parsed.data.story));
-  if (wordCount(story) < MIN_STORY_WORDS) return null;
+  const count = wordCount(story);
+  if (count < MIN_STORY_WORDS) return count > 0 ? { short: count } : null;
   const named = (clean(parsed.data.title ?? "") || clean(lessonTitle) || "A story").replace(/\s+/g, " ");
   const title = cutWhole(named, MAX_TITLE_CHARS).trim();
-  return { title, story };
+  return { story: { title, story } };
+}
+
+/** The story in the AI's answer, or null when there is none worth saving (unreadable, or under about a minute read aloud). */
+export function readStory(content: string, lessonTitle: string): Story | null {
+  const read = reading(content, lessonTitle);
+  return read && "story" in read ? read.story : null;
 }
 
 export type StoryBlocker = "not_set_up" | "no_lesson" | "no_key";
@@ -103,8 +114,12 @@ export async function makeStory(client: TypedClient, userId: string, lessonId: s
     if (notSent(reply)) return { status: "failed", message: `${NOT_SENT} Nothing was changed.` };
     return { status: "failed", message: "Your AI provider didn't answer. Nothing was changed." };
   }
-  const story = reply.content ? readStory(reply.content, lesson.title) : null;
-  if (!story) return { status: "failed", message: "Your AI's answer couldn't be used as a story. Nothing was changed." };
+  const read = reply.content ? reading(reply.content, lesson.title) : null;
+  if (!read) return { status: "failed", message: "Your AI's answer couldn't be used as a story. Nothing was changed." };
+  if ("short" in read) {
+    return { status: "failed", message: `Your AI's story was only ${read.short} ${read.short === 1 ? "word" : "words"}, under about a minute read aloud (${MIN_STORY_WORDS} words), so it wasn't saved. Nothing was changed.` };
+  }
+  const story = read.story;
   try {
     await saveStory(client, userId, lessonId, story);
   } catch {

@@ -24,6 +24,17 @@ export function placeInTranscript(passage: string, quote: string): string | null
 }
 
 /**
+ * Where a passage of a transcript is in the recording, as the words of a citation; `shown` is the part of it that was used. "from 2:05" when that part begins
+ * with a time, "around 2:05" when words come before its first time. Null: the passage is not a transcript (the rule above), or the part used holds no time.
+ */
+export function passageTime(passage: string, shown: string = passage): string | null {
+  const marks = [...flat(passage).matchAll(BRACKETED)];
+  if (marks.length < 2 || !rising(marks.map((m) => m[1]!))) return null;
+  const first = [...flat(shown).matchAll(BRACKETED)][0];
+  return first ? `${first.index === 0 ? "from" : "around"} ${first[1]}` : null;
+}
+
+/**
  * A pasted transcript, with the times that begin its lines written as "[2:05]" at the start of a paragraph of their own, so that they are still found after
  * the text is cut into passages. Only when at least three lines begin with a time and the times never go backwards; otherwise the text is returned as it was.
  * No word is dropped.

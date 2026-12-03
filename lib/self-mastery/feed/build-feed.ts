@@ -4,6 +4,8 @@ import { coreFirst, type Tier } from "@/lib/self-mastery/ranking/rules";
 import { NO_RANKINGS, type AllRankings } from "@/lib/self-mastery/ranking/store";
 import { foundationsFirst } from "@/lib/self-mastery/foundations/rules";
 import type { Needs } from "@/lib/self-mastery/foundations/store";
+import { pickIdeas } from "./pick";
+import { shortIdea } from "./short";
 
 type TypedClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -15,6 +17,9 @@ export interface FeedLesson {
   why: string | null;
   action: string | null;
   bookTitle: string;
+  bookId?: string;
+  /** `why` or `action` is cut at a sentence so the card reads in about a minute; the book's page has the whole idea. */
+  shortened?: boolean;
 }
 
 /** A question from a card that is due now. It carries the prompt only, never the answer (the answer is fetched after the person has tried: revealCardAnswer). */
@@ -54,10 +59,29 @@ export function interleaveFeed(lessons: FeedLesson[], quizzes: FeedQuiz[], every
 
 interface LessonRow {
   id: string;
+  book_id?: string;
   title: string;
   mechanism: string | null;
   action_template: string | null;
   books: { title: string } | { title: string }[] | null;
+}
+
+/** The person's own lessons that are selected (rank is set) and active, in books that are ready and not hidden. */
+const ownIdeas = (client: TypedClient, userId: string, columns: string) =>
+  client
+    .from("lessons")
+    .select(columns)
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .not("rank", "is", null)
+    .is("books.deleted_at", null)
+    .eq("books.status", "ready");
+
+const LESSON_COLUMNS = "id, book_id, title, mechanism, action_template, books!inner(title, deleted_at, status)";
+
+function toFeedLesson(row: LessonRow): FeedLesson {
+  const book = Array.isArray(row.books) ? row.books[0] : row.books;
+  return { kind: "lesson", id: row.id, title: row.title, why: row.mechanism, action: row.action_template, bookTitle: book?.title ?? "", bookId: row.book_id };
 }
 
 /**
@@ -66,15 +90,7 @@ interface LessonRow {
  * signed-in person; `user_id` is asked for as well so a mistake in a row rule could never show someone else's lesson here.
  */
 export async function fetchFeedLessons(client: TypedClient, userId: string, rankings: AllRankings = NO_RANKINGS, needs: Needs = new Map()): Promise<FeedLesson[]> {
-  const select = () =>
-    client
-      .from("lessons")
-      .select("id, title, mechanism, action_template, books!inner(title, deleted_at, status)")
-      .eq("user_id", userId)
-      .eq("status", "active")
-      .not("rank", "is", null)
-      .is("books.deleted_at", null)
-      .eq("books.status", "ready");
+  const select = () => ownIdeas(client, userId, LESSON_COLUMNS);
   const read = async (query: ReturnType<typeof select>) => {
     const { data, error } = await query.order("rank", { ascending: true }).limit(FEED_MAX_LESSONS);
     if (error) throw error;
@@ -89,10 +105,7 @@ export async function fetchFeedLessons(client: TypedClient, userId: string, rank
   }
   const ordered = rankings.tiers.size > 0 ? coreFirst(rows, (r) => feedPlace(rankings.tiers.get(r.id))) : rows;
   // foundations before the ideas that build on them (card F20), among the ideas read here; before the cut, so an idea brought forward stays
-  return foundationsFirst(ordered, (r) => r.id, needs).slice(0, FEED_MAX_LESSONS).map((row) => {
-    const book = Array.isArray(row.books) ? row.books[0] : row.books;
-    return { kind: "lesson", id: row.id, title: row.title, why: row.mechanism, action: row.action_template, bookTitle: book?.title ?? "" };
-  });
+  return foundationsFirst(ordered, (r) => r.id, needs).slice(0, FEED_MAX_LESSONS).map(toFeedLesson);
 }
 
 /** In the feed a lesson with no group goes with the useful ones: after core, before nice to know. */
@@ -110,7 +123,51 @@ export async function fetchFeedQuizzes(client: TypedClient): Promise<FeedQuiz[]>
   return cards.map((c) => ({ kind: "quiz", cardId: c.id, lessonId: c.lessonId, prompt: c.prompt }));
 }
 
+const PAGE = 1000;
+/** At most this many ideas (and answered cards) are looked through. */
+const LOOKED_AT = 10_000;
+
+async function allRows<T>(read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; from < LOOKED_AT; from += PAGE) {
+    const { data, error } = await read(from, from + PAGE - 1);
+    if (error) throw error;
+    const got = (data ?? []) as T[];
+    out.push(...got);
+    if (got.length < PAGE) break;
+  }
+  return out;
+}
+
+/** The ideas of one visit of the swipe feed (see pickIdeas): chosen from all of the person's ideas, then read, and cut to about a minute's reading. */
+export async function fetchSwipeLessons(client: TypedClient, userId: string, rankings: AllRankings = NO_RANKINGS, needs: Needs = new Map(), random: () => number = Math.random): Promise<FeedLesson[]> {
+  const [ideas, answers] = await Promise.all([
+    allRows<{ id: string }>((from, to) => ownIdeas(client, userId, "id, books!inner(deleted_at, status)").order("rank", { ascending: true }).order("id", { ascending: true }).range(from, to)),
+    allRows<{ last_review_at: string; cards: { lesson_id: string } | { lesson_id: string }[] | null }>((from, to) =>
+      client.from("card_states").select("last_review_at, cards!inner(lesson_id)").eq("user_id", userId).not("last_review_at", "is", null).order("id", { ascending: true }).range(from, to),
+    ),
+  ]);
+  const answered = new Map<string, string>();
+  for (const row of answers) {
+    const lesson = (Array.isArray(row.cards) ? row.cards[0] : row.cards)?.lesson_id;
+    const before = lesson ? answered.get(lesson) : undefined;
+    if (lesson && (!before || Date.parse(row.last_review_at) > Date.parse(before))) answered.set(lesson, row.last_review_at);
+  }
+  const ids = pickIdeas(ideas.map((i) => ({ id: i.id, tier: feedPlace(rankings.tiers.get(i.id)), answeredAt: answered.get(i.id) ?? null })), needs, FEED_MAX_LESSONS, random);
+  if (ids.length === 0) return [];
+  const { data, error } = await ownIdeas(client, userId, LESSON_COLUMNS).in("id", ids);
+  if (error) throw error;
+  const rows = new Map(((data ?? []) as unknown as LessonRow[]).map((r) => [r.id, r]));
+  return ids.flatMap((id) => {
+    const row = rows.get(id);
+    if (!row) return [];
+    const lesson = toFeedLesson(row);
+    const { shortened, ...cut } = shortIdea(lesson);
+    return [shortened ? { ...lesson, ...cut, shortened } : lesson];
+  });
+}
+
 export async function buildFeed(client: TypedClient, userId: string, rankings: AllRankings = NO_RANKINGS, needs: Needs = new Map()): Promise<FeedItem[]> {
-  const [lessons, quizzes] = await Promise.all([fetchFeedLessons(client, userId, rankings, needs), fetchFeedQuizzes(client)]);
+  const [lessons, quizzes] = await Promise.all([fetchSwipeLessons(client, userId, rankings, needs), fetchFeedQuizzes(client)]);
   return interleaveFeed(lessons, quizzes);
 }
