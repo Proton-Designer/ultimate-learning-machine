@@ -724,12 +724,11 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
                     return `You reviewed ${n} card${n === 1 ? "" : "s"}.`;
                   })()}
                 </p>
-                <p className="font-mono text-4xl font-semibold tabular-nums">{completion.currentStreak}</p>
-                <p className="text-sm text-muted-foreground">day streak</p>
-                {completion.freezeConsumed && (
-                  <p className="text-sm text-muted-foreground">
-                    A freeze covered the gap. {completion.freezeConsumed.freezesRemaining} left.
-                  </p>
+                {completion.streakDays !== null && (
+                  <>
+                    <p className="font-mono text-4xl font-semibold tabular-nums">{completion.streakDays}</p>
+                    <p className="text-sm text-muted-foreground">day streak</p>
+                  </>
                 )}
                 {completion.effortfulWin && <EffortfulWinCallout win={completion.effortfulWin} />}
                 {completion.studyMethods.length > 0 && (

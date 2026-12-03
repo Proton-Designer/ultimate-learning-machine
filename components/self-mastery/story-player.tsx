@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNarration } from "@/components/reader/use-narration";
+import { useLockScreen } from "@/components/shared/use-lock-screen";
+import { WatchCaptions } from "./watch-captions";
 import { playlist, storyAt } from "@/lib/self-mastery/stories/playlist";
 import type { ListedStory } from "@/lib/self-mastery/stories/store";
 import { StoryText } from "./lesson-story";
@@ -21,6 +23,9 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
   const [current, setCurrent] = useState(0);
   const [rate, setRate] = useState<number>(1);
   const [ended, setEnded] = useState(false);
+  const [watch, setWatch] = useState(false);
+  /** The word being read, for the picture's caption. */
+  const [word, setWord] = useState(0);
   /** The word to go on from. */
   const at = useRef(0);
 
@@ -30,10 +35,12 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
     voiceUri: null,
     onWord: (word) => {
       at.current = word;
+      setWord(word);
       setCurrent(storyAt(starts, word));
     },
     onFinish: () => {
       at.current = 0;
+      setWord(0);
       setCurrent(0);
       setEnded(true);
     },
@@ -70,6 +77,7 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
   const playFrom = (word: number) => {
     setEnded(false);
     at.current = word;
+    setWord(word);
     setCurrent(storyAt(starts, word));
     start(word);
   };
@@ -77,11 +85,23 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
   const go = (index: number) => {
     setEnded(false);
     at.current = starts[index]!;
+    setWord(starts[index]!);
     setCurrent(index);
     if (speaking) start(starts[index]!);
   };
 
   const here = Math.min(current, stories.length - 1);
+  useLockScreen({
+    speaking,
+    title: stories[here]?.title ?? "Stories",
+    album: stories[here]?.bookTitle ?? "",
+    onPlay: () => playFrom(at.current),
+    onPause: () => {
+      at.current = pause();
+    },
+    onNext: here < stories.length - 1 ? () => go(here + 1) : null,
+    onPrevious: here > 0 ? () => go(here - 1) : null,
+  });
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -106,6 +126,9 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
             <Button type="button" variant="outline" className="min-h-11" disabled={here >= stories.length - 1} onClick={() => go(here + 1)}>
               Next <SkipForward aria-hidden className="size-4" />
             </Button>
+            <Button type="button" variant="outline" className="min-h-11" aria-pressed={watch} onClick={() => setWatch(!watch)}>
+              {watch ? "Hide the picture" : "Watch"}
+            </Button>
             <label className="flex min-h-11 items-center gap-2 text-sm">
               Speed
               <select value={rate} onChange={(e) => setRate(Number(e.target.value))} className="h-11 rounded-md border bg-background px-2">
@@ -117,7 +140,8 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
               </select>
             </label>
           </div>
-          <p className="text-xs text-muted-foreground">One story follows another. Keep this page open; some phones stop reading when the screen locks.</p>
+          {watch ? <WatchCaptions doc={words} word={word} title={stories[here]?.title ?? ""} moving={speaking} /> : null}
+          <p className="text-xs text-muted-foreground">One story follows another. Keep this page open; some phones stop reading when the screen locks. Where your phone offers it, the lock screen and headphone buttons work too.</p>
           <p aria-live="polite" className="text-sm empty:hidden" data-testid="story-status">
             {error ? "The browser's voice stopped. Press Play to try again, or read the story below." : ended ? "That was the last story." : null}
           </p>
