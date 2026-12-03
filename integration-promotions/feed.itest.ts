@@ -157,3 +157,16 @@ describe("which ideas come first, on the real tables", () => {
     expect(titles(await feed.buildFeed(dbB as never, B))).toEqual(["Visible lesson b"]);
   });
 });
+
+describe("ideas moved on from, on the real tables", () => {
+  it("an idea moved on from goes behind one not seen; the other person can't mark it", async () => {
+    const seen = await import("@/lib/self-mastery/feed/seen-store");
+    psql(`select set_config('request.jwt.claim.sub', '${A}', true); insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote, rank) values ('${id("a", 41)}', '${id("a", 1)}', '${id("a", 4)}', '${id("a", 5)}', 'Also never a', 'q', 4)`);
+    expect(titles(await feed.buildFeed(dbA as never, A))).toEqual(["Never answered a", "Also never a", "Visible lesson a"]);
+    expect(await seen.saveSeen(dbB as never, { lessons: [id("a", 40)] })).toEqual({ ok: true }); // passed over: not B's
+    expect(psql(`select count(*) from public.feed_seen`)).toBe("0");
+    expect(await seen.saveSeen(dbA as never, { lessons: [id("a", 40)] })).toEqual({ ok: true });
+    expect(titles(await feed.buildFeed(dbA as never, A))).toEqual(["Also never a", "Visible lesson a", "Never answered a"]); // answered long ago comes before the one just moved on from
+    expect((await seen.loadSeen(dbB as never, A)).seen.size).toBe(0);
+  });
+});

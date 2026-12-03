@@ -48,6 +48,24 @@ afterEach(() => {
 const quizCard = (n: number) => screen.getAllByTestId("feed-quiz")[n];
 
 describe("what the feed shows", () => {
+  it("an idea moved on from is noted once, quietly; the one still on screen and a question are not", async () => {
+    const fetch = vi.fn().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", fetch);
+    render(<FeedScreen items={items} />);
+    expect(fetch).not.toHaveBeenCalled();
+    const next = screen.getByRole("button", { name: "Next card" });
+    fireEvent.click(next); // leaves l1
+    fireEvent.click(screen.getByRole("button", { name: "Previous card" })); // leaves l2
+    fireEvent.click(next); // leaves l1 again: already noted
+    fireEvent.click(next); // leaves l2 again
+    fireEvent.click(next); // leaves a question
+    expect(fetch.mock.calls.map((c) => [c[0], c[1].body])).toEqual([
+      ["/api/feed/seen", '{"lessons":["l1"]}'],
+      ["/api/feed/seen", '{"lessons":["l2"]}'],
+    ]);
+    expect(screen.getByTestId("feed-position")).toHaveTextContent("4 / 4");
+    vi.unstubAllGlobals();
+  });
   it("a shortened idea says so and links to the whole one", () => {
     render(<FeedScreen items={[{ kind: "lesson", id: "l9", title: "T", why: "First.", action: null, bookTitle: "B", bookId: "b9", shortened: true }, items[1]]} />);
     expect(screen.getByTestId("feed-lesson-short")).toHaveTextContent("Shortened for the feed.");

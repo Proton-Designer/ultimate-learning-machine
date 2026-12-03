@@ -391,6 +391,40 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"feature_opens": {
+                  Row: {
+                    "day": string,"feature": string,"opens": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "day": string,"feature": string,"opens"?: number,"user_id": string
+                  }
+                  Update: {
+                    "day"?: string,"feature"?: string,"opens"?: number,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"feed_seen": {
+                  Row: {
+                    "lesson_id": string,"seen_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "lesson_id": string,"seen_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "lesson_id"?: string,"seen_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "feed_seen_lesson_fkey"
+      columns: ["user_id","lesson_id"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"ingestion_driver_heartbeats": {
                   Row: {
                     "id": number,"last_kicked_at": string | null,"last_polled_at": string
@@ -1234,6 +1268,9 @@ isOneToOne: false
 "consume_agent_job":
 { Args: { "p_id": string }; Returns: number
                            },
+"count_feature_open":
+{ Args: { "p_day": string,"p_feature": string }; Returns: undefined
+                           },
 "delete_book":
 { Args: { "p_book_id": string }; Returns: Json
                            },
@@ -1266,6 +1303,9 @@ isOneToOne: false
 { Args: { "p_embedding_model": string,"p_match_count"?: number,"p_query_embedding": string }; Returns: {
               "book_id": string,"book_title": string,"id": string,"page_end": number,"page_start": number,"similarity": number,"text": string
             }[]
+                           },
+"note_feed_seen":
+{ Args: { "p_lessons": (string)[] }; Returns: number
                            },
 "mcp_oauth_prune_stale_clients":
 { Args: Record<PropertyKey, never>; Returns: number

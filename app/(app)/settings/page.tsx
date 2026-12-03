@@ -18,6 +18,9 @@ import { getReviewSettings } from "@/app/(app)/settings/review-settings-actions"
 import { getNotificationState } from "@/app/(app)/settings/notification-actions";
 import { PROVIDERS, PROVIDER_IDS } from "@/lib/ai/providers";
 import { isKeyStorageConfigured } from "@/lib/ai/encryption";
+import { OpenedTable } from "@/components/usage/opened-table";
+import { createClient } from "@/lib/supabase/server";
+import { loadOpened, type Opened } from "@/lib/usage/store";
 
 export const metadata = { title: "Settings · ULM" };
 
@@ -33,6 +36,15 @@ function Section({ id, title, children, anchor }: { id: string; title: string; c
 }
 
 /** Account, review options, "About you", notifications, AI keys and connected AI apps. Every section reads only the signed-in person's own data. */
+async function loadOpenedHere(userId: string): Promise<Opened> {
+  try {
+    const profile = await getProfile();
+    return await loadOpened(await createClient(), userId, (profile as { timezone?: string } | null)?.timezone || "UTC", new Date());
+  } catch {
+    return { status: "failed" };
+  }
+}
+
 /** The connections with their dates said on the server, in the person's own time zone. */
 async function loadConnections(): Promise<ConnectionsInitial> {
   const [state, profile] = await Promise.all([Promise.resolve().then(() => getMyConnections()).catch(() => ({ ok: false as const })), Promise.resolve().then(() => getProfile()).catch(() => null)]);
@@ -57,6 +69,7 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
   const user = await requirePageUser();
   const params = (await searchParams) ?? {};
   const [keyStatuses, reviewSettings, notificationState, connections, about] = await Promise.all([getApiKeyStatuses(), getReviewSettings(), getNotificationState(), loadConnections(), getAboutYou()]);
+  const opened = await loadOpenedHere(user.id);
   const providers = PROVIDER_IDS.map((id) => ({ id, label: PROVIDERS[id].label, consoleUrl: PROVIDERS[id].consoleUrl, unlocks: PROVIDERS[id].unlocks }));
 
   return (
@@ -84,6 +97,9 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
       </Section>
       <Section id="connections-heading" anchor="connected-apps" title="Connected AI apps">
         <ConnectedApps initial={connections} connectorOn={connectorEnabled()} passwordNotice={params.connections === "failed"} sessionsNotice={params.sessions === "failed"} />
+      </Section>
+      <Section id="opened-heading" title="What you opened in the last 14 days">
+        <OpenedTable opened={opened} />
       </Section>
       <Section id="delete-heading" title="Delete account">
         <DeleteAccount />

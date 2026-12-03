@@ -1270,6 +1270,72 @@ end $$;
 commit;
 select public.purge_user_data('9b000000-0000-0000-0000-00000000000a');
 
+\echo == 5o. seen ideas and opened features (file 20261203001500): a person marks only their own ideas and counts; a connector session and a signed-out caller can do nothing
+insert into auth.users (id, aud, role, email) values ('9c000000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'seen@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9c000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '9c000000-0000-0000-0000-00000000000a', true);
+insert into public.books (id, title, status) values ('9c100000-0000-0000-0000-0000000000a1', 'Seen', 'ready');
+insert into public.book_sections (id, book_id, title) values ('9c200000-0000-0000-0000-0000000000a1', '9c100000-0000-0000-0000-0000000000a1', 'S');
+insert into public.source_chunks (id, book_id, section_id, text) values ('9c300000-0000-0000-0000-0000000000a1', '9c100000-0000-0000-0000-0000000000a1', '9c200000-0000-0000-0000-0000000000a1', 'chunk');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('9c400000-0000-0000-0000-0000000000a1', '9c100000-0000-0000-0000-0000000000a1', '9c200000-0000-0000-0000-0000000000a1', '9c300000-0000-0000-0000-0000000000a1', 'L', 'q');
+do $$
+declare other uuid;
+begin
+  if public.note_feed_seen(array['9c400000-0000-0000-0000-0000000000a1']::uuid[]) <> 1 or public.note_feed_seen(array['9c400000-0000-0000-0000-0000000000a1']::uuid[]) <> 1 then raise exception 'seen: own idea not marked'; end if;
+  perform public.count_feature_open('feed', current_date);
+  perform public.count_feature_open('feed', current_date);
+  if (select opens from public.feature_opens where feature = 'feed') <> 2 or (select count(*) from public.feed_seen) <> 1 then raise exception 'seen: wrong rows'; end if;
+  perform ulm_test.expect_err($q$select public.count_feature_open('anything', current_date)$q$, '23514');
+  if public.note_feed_seen(array['a1000000-0000-0000-0000-000000000001', gen_random_uuid()]::uuid[]) <> 0 then raise exception 'seen: marked an idea that is not the person''s'; end if;
+  perform ulm_test.expect_err($q$insert into public.feed_seen (user_id, lesson_id) values ('aaaaaaaa-0000-0000-0000-00000000000a', '9c400000-0000-0000-0000-0000000000a1')$q$, '42501');
+  perform ulm_test.expect_err($q$insert into public.feature_opens (user_id, feature, day) values ('aaaaaaaa-0000-0000-0000-00000000000a', 'home', current_date)$q$, '42501');
+  perform ulm_test.expect_err($q$update public.feed_seen set user_id = 'aaaaaaaa-0000-0000-0000-00000000000a'$q$, '42501');
+  perform ulm_test.expect_err($q$update public.feature_opens set feature = 'home'$q$, '42501');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9c000000-0000-0000-0000-00000000000a","role":"authenticated","ulm_connector":true}', true), set_config('request.jwt.claim.sub', '9c000000-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  if exists (select 1 from public.feed_seen) or exists (select 1 from public.feature_opens) then raise exception 'seen: a connector session reads them'; end if;
+  perform ulm_test.expect_err($q$select public.note_feed_seen(array['9c400000-0000-0000-0000-0000000000a1']::uuid[])$q$, '42501');
+  perform ulm_test.expect_err($q$select public.count_feature_open('feed', current_date)$q$, '42501');
+end $$;
+commit;
+begin;
+set local role anon;
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.note_feed_seen(array[]::uuid[])$q$, '42501');
+  perform ulm_test.expect_err($q$select public.count_feature_open('feed', current_date)$q$, '42501');
+  perform ulm_test.expect_err($q$select 1 from public.feed_seen$q$, '42501');
+  perform ulm_test.expect_err($q$select 1 from public.feature_opens$q$, '42501');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9c000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '9c000000-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  perform public.delete_book('9c100000-0000-0000-0000-0000000000a1');
+  if exists (select 1 from public.feed_seen) then raise exception 'seen: a mark outlived its idea'; end if;
+end $$;
+commit;
+select public.purge_user_data('9c000000-0000-0000-0000-00000000000a');
+do $$ begin if exists (select 1 from public.feature_opens where user_id = '9c000000-0000-0000-0000-00000000000a') then raise exception 'seen: counts outlived the account'; end if; end $$;
+-- user A gets a row in both tables too, for the checks below
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  if public.note_feed_seen(array(select id from public.lessons where user_id = auth.uid() limit 2)) < 1 then raise exception 'seen: A has no idea to mark'; end if;
+  perform public.count_feature_open('library', current_date);
+end $$;
+commit;
+
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$
 declare r record; n bigint;

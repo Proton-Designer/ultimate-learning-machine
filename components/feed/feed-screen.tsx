@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { runSave } from "@/lib/client/run-save";
 import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import { SignInLink } from "@/components/ui/save-problem";
+import { sendQuietly } from "@/lib/client/send-quietly";
 import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
 import { revealCardAnswer, gradeCard } from "@/app/(app)/personal/self-mastery-session-actions";
@@ -47,7 +48,7 @@ function elapsedSince(shownAt: number | null): number {
 /** An answer to tap: it wraps and grows. max-sm:h-auto because the shared button has a fixed height on phones. */
 const WRAPS = "h-auto max-sm:h-auto min-h-11 max-w-full justify-start whitespace-normal py-2 text-left [overflow-wrap:anywhere]";
 
-/** The feed: one idea per full-screen card, a question from a due card every few cards. Moving between cards does nothing but move; only an answer to a question is saved. */
+/** The feed: one idea per full-screen card, a question from a due card every few cards. Moving on from an idea is noted, quietly, so a later visit starts with others; nothing else is saved but an answer to a question. */
 export const RANKINGS_FAILED = "Your AI rankings couldn't be loaded just now: ideas are in the usual order.";
 
 export const FOUNDATIONS_FAILED = "What builds on what couldn't be loaded just now: ideas may come before their foundations.";
@@ -60,6 +61,18 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
   const scroller = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   const sessionPromise = useRef<Promise<string> | null>(null);
+
+  // the idea that was on screen is noted once the person moves on from it (not the one still on screen when they leave)
+  const shown = useRef(0);
+  const noted = useRef(new Set<string>());
+  useEffect(() => {
+    const left = items[shown.current];
+    if (shown.current === index) return;
+    shown.current = index;
+    if (left?.kind !== "lesson" || noted.current.has(left.id)) return;
+    noted.current.add(left.id);
+    sendQuietly("/api/feed/seen", { lessons: [left.id] });
+  }, [index, items]);
 
   /** The study session answers belong to is opened on the first answer (not when the feed opens: looking alone leaves no trace). */
   const getSessionId = useCallback((): Promise<string> => {

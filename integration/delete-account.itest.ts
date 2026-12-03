@@ -96,6 +96,8 @@ insert into public.concept_matches (user_id, lesson_a, lesson_b, same, decided_b
 insert into public.user_context (user_id, role) values (auth.uid(), 'owner');
 insert into public.lesson_examples (user_id, lesson_id, example) values (auth.uid(), '${lesson}', 'for example');
 insert into public.lesson_stories (user_id, lesson_id, title, story) values (auth.uid(), '${lesson}', 'A story', 'Once.');
+insert into public.feed_seen (user_id, lesson_id) values (auth.uid(), '${lesson}');
+insert into public.feature_opens (user_id, feature, day) values (auth.uid(), 'feed', current_date);
 insert into public.podcast_episodes (user_id, lesson_id, lesson_ids, title, script) values (auth.uid(), '${lesson}', array['${lesson}']::uuid[], 'A part', 'A: Once.');
 insert into public.user_api_keys (user_id, provider, encrypted_key, key_last4) values (auth.uid(), 'openai', 'ciphertext', 'abcd');
 insert into public.push_subscriptions (endpoint, p256dh, auth_key) values ('https://push.invalid/${userId}', 'p', 'k');
