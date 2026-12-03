@@ -161,6 +161,8 @@ plant link_plays_by_itself "$PLAYER" '    setCurrent(linked);' '    setCurrent(l
     narration.start(starts[linked]!);'
 plant link_read_on_every_draw "$PLAYER" '    // eslint-disable-next-line react-hooks/exhaustive-deps -- once: a later redraw must not move the person back
   }, []);' '  });'
+plant link_left_below_the_screen "$PLAYER" '?.scrollIntoView?.({ block: "start" });' ';'
+plant link_shown_before_the_controls "$PLAYER" '    if (!known || !toShow.current) return;' '    if (!toShow.current) return;'
 plant story_wait_short "$CARDV" 'timeoutMs: SLOW_SAVE_TIMEOUT_MS, ' ''
 plant example_wait_short "$OWNV" 'timeoutMs: SLOW_SAVE_TIMEOUT_MS, ' ''
 plant story_limit_past_page "$STORY" 'timeoutMs: 45_000' 'timeoutMs: 56_000'

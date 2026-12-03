@@ -187,6 +187,26 @@ describe("coming from \"Listen in Stories\" on a lesson (the address names the s
   afterEach(() => window.history.replaceState(null, "", "/library/stories"));
   const at = (hash: string) => window.history.replaceState(null, "", `/library/stories${hash}`);
 
+  it("that story is brought onto the screen, once, after the controls that push it down are there", () => {
+    const shown: [string, boolean][] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push([this.id, screen.queryByTestId("story-controls") !== null]);
+    };
+    try {
+      at("#story-l2");
+      const { rerender, unmount } = render(<StoryPlayer stories={stories} />);
+      press(/^Next/);
+      rerender(<StoryPlayer stories={[...stories]} />);
+      expect(shown).toEqual([["story-l2", true]]);
+      unmount();
+      shown.length = 0;
+      at("");
+      render(<StoryPlayer stories={stories} />);
+      expect(shown).toEqual([]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
   it("nothing plays by itself; Play starts at that story", () => {
     at("#story-l2");
     render(<StoryPlayer stories={stories} />);

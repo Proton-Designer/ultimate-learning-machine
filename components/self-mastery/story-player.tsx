@@ -40,16 +40,27 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
   });
   const { restart, pause, start, speaking, known, supported, error } = narration;
 
+  /** The story named in the address, until it has been brought onto the screen. */
+  const toShow = useRef<string | null>(null);
+
   // "Listen in Stories" on a lesson names its story in the address: Play then starts there. Read once, after the page is in the browser; nothing plays by itself.
   useEffect(() => {
     const linked = stories.findIndex((s) => window.location.hash === `#story-${s.lessonId}`);
     if (linked < 0) return;
+    toShow.current = stories[linked]!.lessonId;
     at.current = starts[linked]!;
     // the address is only known in the browser: the server render cannot read it
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCurrent(linked);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once: a later redraw must not move the person back
   }, []);
+
+  // the controls and the buttons appear once the browser has been asked and push the stories down, so the named one is brought into view after that
+  useEffect(() => {
+    if (!known || !toShow.current) return;
+    document.getElementById(`story-${toShow.current}`)?.scrollIntoView?.({ block: "start" });
+    toShow.current = null;
+  }, [known]);
 
   // a new speed applies at once to what is being read
   useEffect(() => {
