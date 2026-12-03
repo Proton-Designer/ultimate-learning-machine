@@ -1,4 +1,5 @@
 import type { Chunk, DetectedSection } from "./types";
+import { storable } from "@/lib/self-mastery/storable-text";
 
 /**
  * the structural half: what to write to `book_sections`/
@@ -39,7 +40,8 @@ export function buildSectionInsertPlan(sections: DetectedSection[], chunks: Chun
 
   const sectionRows: BookSectionRowForInsert[] = sections.map((s, i) => ({
     id: sectionIds[i]!,
-    title: s.title,
+    // chapter names come straight from the file's bookmarks or contents page
+    title: storable(s.title),
     sort_order: s.sortOrder,
     page_start: s.pageStart,
     page_end: s.pageEnd,

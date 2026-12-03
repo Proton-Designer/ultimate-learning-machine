@@ -24,6 +24,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import { storable } from "@/lib/self-mastery/storable-text";
 
 type IngestStage = Database["public"]["Enums"]["ingest_stage"];
 
@@ -128,7 +129,8 @@ export async function finishStageAttempt(
       succeeded: result.succeeded,
       tokens_in: result.tokensIn ?? null,
       tokens_out: result.tokensOut ?? null,
-      error: result.error ?? null,
+      // an error's words can quote the file or the AI's reply
+      error: result.error ? storable(result.error) : null,
     })
     .eq("id", handle.attemptId);
   if (dbError) throw dbError;

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { untypedFrom } from "@/lib/self-mastery/untyped-from";
+import { storable } from "@/lib/self-mastery/storable-text";
 
 /**
  * Fail a book's processing for good: the job first, then the book.
@@ -22,7 +23,7 @@ export async function failBook(
 ): Promise<FailBookResult> {
   const { error: failError } = await supabase
     .from("ingestion_jobs")
-    .update({ stage: "failed", last_error: params.jobErrorMessage })
+    .update({ stage: "failed", last_error: storable(params.jobErrorMessage) })
     .eq("id", params.jobId);
   if (failError) {
     return { ok: false, failError: failError.message };
@@ -31,7 +32,7 @@ export async function failBook(
   let lastBookError = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const { error } = await untypedFrom(supabase, "books")
-      .update({ status: "failed", error_message: params.bookErrorMessage })
+      .update({ status: "failed", error_message: storable(params.bookErrorMessage) })
       .eq("id", params.bookId);
     if (!error) return { ok: true, bookMarked: true };
     lastBookError = error.message;

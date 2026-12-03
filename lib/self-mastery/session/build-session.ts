@@ -23,6 +23,7 @@ import type {
   SessionCompletionResult,
   SessionSettings,
 } from "./types";
+import { storable } from "@/lib/self-mastery/storable-text";
 
 type TypedClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -520,8 +521,9 @@ export async function submitCardReview(client: TypedClient, input: SubmitCardRev
     p_session_id: input.sessionId as unknown as string,
     p_rating: input.rating,
     p_elapsed_ms: input.elapsedMs,
-    p_answered_text: input.answeredText,
-    p_ai_feedback: input.aiFeedback as unknown as string,
+    // typed by the person, written by an AI: either may hold what the database refuses, and the review would be lost with it
+    p_answered_text: storable(input.answeredText),
+    p_ai_feedback: (input.aiFeedback === null ? null : storable(input.aiFeedback)) as unknown as string,
     p_ai_suggested_rating: input.aiSuggestedRating as unknown as number,
     p_next_state: nextState as unknown as never,
     p_confidence: input.confidence ?? undefined,
@@ -679,8 +681,8 @@ export async function submitSelfExplanation(
       user_id: input.userId,
       lesson_id: input.lessonId,
       session_id: input.sessionId,
-      prompt: input.prompt,
-      response: input.response,
+      prompt: storable(input.prompt),
+      response: input.response === null ? null : storable(input.response),
     })
     .select("id, created_at")
     .single();

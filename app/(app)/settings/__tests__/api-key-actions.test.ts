@@ -271,6 +271,13 @@ describe("a saved key is never shown or logged", () => {
     expect(row.label).toHaveLength(60);
   });
 
+  it("a label cut inside an emoji, or holding a NUL, is stored whole", async () => {
+    const { saveApiKey } = await import("../api-key-actions");
+    await saveApiKey(keyForm("deepseek", USER_KEY, `\u0000${"x".repeat(59)}\u{1F600}tail`));
+    const row = (currentChain.upsert as ReturnType<typeof vi.fn>).mock.calls[0]![0] as { label: string };
+    expect(row.label).toBe("x".repeat(59));
+  });
+
   it("a provider's error text that echoes the key (whole or masked) is scrubbed before it reaches the person, and nothing is logged", async () => {
     const spies = (["log", "error", "warn", "info"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
     verifyKeyMock.mockResolvedValueOnce({ ok: false, message: `Incorrect API key provided: ${USER_KEY}. Also seen as sk-the-users-own****2345.` } as never);

@@ -305,7 +305,7 @@ plant read_writes_something "$RD" '  const { data, error, count } = await query.
   const { data, error, count } = await query.range(offset, offset + pageSize - 1);'
 plant registry_book_text_open "$RG14" '        maxPageSize: 5,' '        maxPageSize: 500,'
 plant audit_args_unbounded "$AUD" '    args: boundAuditArgs(entry.args),' '    args: entry.args ?? {},'
-plant audit_long_text_kept "$AUD" 'return value.length > AUDIT_MAX_STRING_CHARS ? `<long text, ${value.length} characters>` : value;' 'return value;'
+plant audit_long_text_kept "$AUD" 'return value.length > AUDIT_MAX_STRING_CHARS ? `<long text, ${value.length} characters>` : storable(value);' 'return value;'
 plant audit_size_cap_off "$AUD" '  if (json.length <= AUDIT_MAX_ARGS_BYTES) return bounded;' '  return bounded;'
 plant entry_answers_cached "$ENT" '  for (const [name, value] of Object.entries(NO_STORE)) headers.set(name, value);' ''
 plant entry_get_gate_missing "$ENT" 'export async function GET() {

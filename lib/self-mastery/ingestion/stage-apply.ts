@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CandidateLesson, GeneratedCard, EntailmentCheckResult } from "./llm/types";
+import { storable } from "@/lib/self-mastery/storable-text";
 
 /**
  * The WRITES of the three model stages (extracting_lessons, generating_cards, verifying_grounding), shared by two callers so there is exactly
@@ -10,11 +11,17 @@ import type { CandidateLesson, GeneratedCard, EntailmentCheckResult } from "./ll
  * leaves the same rows. They take a service-role client: the unit ids come from the job, never from an agent.
  */
 
+const clean = <T extends string | null | undefined>(text: T) => (typeof text === "string" ? storable(text) : text) as T;
+
 export async function applyExtractedLessons(
   supabase: SupabaseClient,
   args: { bookId: string; chunk: { id: string; sectionId: string | null }; candidates: CandidateLesson[]; paged: boolean },
 ): Promise<void> {
-  const { bookId, chunk, candidates, paged } = args;
+  const { bookId, chunk, paged } = args;
+  // What an AI wrote may hold a NUL or half a character. Cleaning cannot spoil a quote that matched: the stored passage has neither.
+  const candidates = args.candidates
+    .map((c) => ({ ...c, title: storable(c.title), coreClaim: storable(c.coreClaim), mechanism: clean(c.mechanism), actionTemplate: clean(c.actionTemplate), provenanceQuote: storable(c.provenanceQuote) }))
+    .filter((c) => c.title.trim() && c.coreClaim.trim() && c.provenanceQuote.trim());
   const { error: deleteError } = await supabase
     .from("lessons")
     .delete()
@@ -54,7 +61,8 @@ export async function applyGeneratedCards(
   supabase: SupabaseClient,
   args: { userId: string; bookId: string; lessonId: string; cards: GeneratedCard[] },
 ): Promise<void> {
-  const { userId, bookId, lessonId, cards } = args;
+  const { userId, bookId, lessonId } = args;
+  const cards = args.cards.map((c) => ({ ...c, prompt: storable(c.prompt), answer: storable(c.answer) })).filter((c) => c.prompt.trim() && c.answer.trim());
   const { error: deleteError } = await supabase.from("cards").delete().eq("lesson_id", lessonId);
   if (deleteError) throw deleteError;
 

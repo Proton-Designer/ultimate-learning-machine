@@ -1,3 +1,5 @@
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
+
 /**
  * What a person reads when a book fails for a reason that is about THEIR FILE, not about us. Each is deterministic:
  * running the same file again fails the same way, so these fail the book on the first attempt (no retries burned) and
@@ -20,7 +22,7 @@ export const MONTHLY_CAP_MESSAGE = "You've used this month's AI budget, so this 
 export const AGENT_CANCELLED_MESSAGE = "You cancelled your agent's work on this book. Tap Try again to start it over.";
 export const AGENT_TIMEOUT_MESSAGE = "Your agent didn't finish a step of this book in time. Check that its scheduled task is running, then tap Try again.";
 export const agentUnitFailedMessage = (reason: string | null | undefined) =>
-  `Your agent couldn't finish a step of this book${reason ? ` (${reason.replace(/\s+/g, " ").trim().slice(0, 160)})` : ""}. Tap Try again.`;
+  `Your agent couldn't finish a step of this book${reason ? ` (${cutWhole(storable(reason).replace(/\s+/g, " ").trim(), 160)})` : ""}. Tap Try again.`;
 
 export const AI_BLOCK_MESSAGE = { no_key: NO_KEY_MESSAGE, monthly_cap: MONTHLY_CAP_MESSAGE } as const;
 

@@ -4,6 +4,8 @@ import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { BookCoverChip } from "./book-cover-chip";
 import { MemoryStrengthBar } from "./memory-strength-bar";
+import { formatDay } from "@/lib/self-mastery/book-test/dates";
+import { loadMasteredMarks } from "@/lib/self-mastery/book-test/for-book";
 import { RenameBookButton } from "./rename-book-button";
 import { DeleteBookButton } from "./delete-book-button";
 import { RetryBookButton } from "./retry-book-button";
@@ -48,6 +50,7 @@ export async function SelfMasteryLibrary() {
   const books = await getSelfMasteryLibrary();
   const dueSummary = await getDueSummary();
   const now = new Date();
+  const marks = await loadMasteredMarks(books.filter((b) => b.status === "ready").map((b) => b.id));
   const canAddBooks = await isIngestionAvailable();
   const recap = books.length > 0 ? await getWeeklyRecapForCaller() : null;
   // The check-ins that are due. A failed read must not take the library down: it only means no check-in card this time.
@@ -101,6 +104,12 @@ export async function SelfMasteryLibrary() {
 
       {books.length > 0 ? <WeeklyRecapCard recap={recap} /> : null}
 
+      {marks.failed ? (
+        <p className="text-sm text-muted-foreground" role="status" data-testid="mastered-marks-failed">
+          Mastered marks couldn&apos;t be loaded just now. Reload to try again.
+        </p>
+      ) : null}
+
       {books.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="library-empty">
           <BookOpen className="size-8 text-muted-foreground/50" strokeWidth={1.5} aria-hidden />
@@ -133,6 +142,11 @@ export async function SelfMasteryLibrary() {
                       {percentReadSuffix(book.readProgress?.pct)}
                     </span>
                     <MemoryStrengthBar value={book.memoryStrength} size="sm" />
+                    {marks.mastered.has(book.id) ? (
+                      <span className="text-xs font-medium text-foreground" data-testid="book-mastered-mark">
+                        Mastered · {formatDay(marks.mastered.get(book.id)!, marks.timeZone)}
+                      </span>
+                    ) : null}
                   </>
                 ) : (
                   <span className="text-xs text-muted-foreground">{statusLine(book, now)}</span>

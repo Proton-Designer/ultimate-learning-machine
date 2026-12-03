@@ -8,6 +8,7 @@ import { consumeKeyCheck } from "@/lib/ai/key-check-limit";
 import { alignAiPreferenceWithKeys } from "@/lib/ai/key-preference";
 import { redactKey } from "@/lib/ai/redact-key";
 import { isProviderId, validateKeyShape, PROVIDERS, type ProviderId, type ModelTier } from "@/lib/ai/providers";
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 
 /**
  * Which catalog model id to verify against. Defaults to "cheap" (the budget model) when the caller doesn't pick a tier,
@@ -116,7 +117,7 @@ export async function saveApiKey(form: FormData): Promise<KeyActionResult> {
       provider,
       encrypted_key: encryptSecret(key),
       key_last4: last4(key),
-      label: label.trim().slice(0, MAX_LABEL_LENGTH) || null,
+      label: cutWhole(storable(label).trim(), MAX_LABEL_LENGTH) || null,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "user_id,provider" },

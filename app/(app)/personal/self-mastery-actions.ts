@@ -22,6 +22,7 @@ import {
   mimeForExtension,
   sourceKindForExtension,
 } from "@/lib/self-mastery/upload-sources";
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 
 /**
  * The provenance drill-down's second block ("In context, from the book"): fetched when it is opened, never preloaded with the
@@ -125,7 +126,7 @@ export async function prepareBookUpload(
   // book at "processing" forever.
   if (!(await isIngestionAvailable())) return { ok: false, message: INGESTION_UNAVAILABLE_MESSAGE };
 
-  const trimmedTitle = typeof title === "string" ? title.trim() : "";
+  const trimmedTitle = typeof title === "string" ? storable(title).trim() : "";
   if (!trimmedTitle) return { ok: false, message: "Give this book a title." };
   if (trimmedTitle.length > 300) return { ok: false, message: "That title is too long." };
 
@@ -142,7 +143,7 @@ export async function prepareBookUpload(
       ...(wantedId ? { id: wantedId } : {}),
       user_id: userId,
       title: trimmedTitle,
-      author: typeof author === "string" ? author.trim().slice(0, 300) || null : null,
+      author: typeof author === "string" ? cutWhole(storable(author).trim(), 300) || null : null,
       status: "uploading",
       stage: "queued",
       progress_pct: 0,

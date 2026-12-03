@@ -1,4 +1,5 @@
 import type { ReaderSettings, ReaderTheme } from "@/lib/reader/types";
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 
 // Hand-rolled input validation for the reader server actions (the repo has no schema library).
 // Every validator either returns the cleaned value or throws ReaderInputError with a message that is
@@ -32,16 +33,16 @@ export function parseUuid(value: unknown, what = "book"): string {
 
 export function parseTitle(value: unknown): string {
   if (typeof value !== "string") throw new ReaderInputError("Give this book a title.");
-  const t = value.replace(/\s+/g, " ").trim();
+  const t = storable(value).replace(/\s+/g, " ").trim();
   if (!t) throw new ReaderInputError("Give this book a title.");
-  return t.slice(0, MAX_TITLE_CHARS);
+  return cutWhole(t, MAX_TITLE_CHARS);
 }
 
 export function parseAuthor(value: unknown): string | null {
   if (value == null) return null;
   if (typeof value !== "string") throw new ReaderInputError("That author isn't valid.");
-  const a = value.replace(/\s+/g, " ").trim();
-  return a ? a.slice(0, MAX_AUTHOR_CHARS) : null;
+  const a = storable(value).replace(/\s+/g, " ").trim();
+  return a ? cutWhole(a, MAX_AUTHOR_CHARS) : null;
 }
 
 function int(value: unknown, what: string, min: number, max: number): number {
@@ -101,12 +102,12 @@ export function parseHighlightInput(raw: unknown): HighlightInput {
   const endWord = parseWordIndex(o.endWord);
   if (endWord < startWord) throw new ReaderInputError("The highlight ends before it starts.");
   if (typeof o.text !== "string") throw new ReaderInputError("There's no text to highlight.");
-  const text = o.text.replace(/\s+/g, " ").trim().slice(0, MAX_HIGHLIGHT_CHARS);
+  const text = cutWhole(storable(o.text).replace(/\s+/g, " ").trim(), MAX_HIGHLIGHT_CHARS);
   if (!text) throw new ReaderInputError("There's no text to highlight.");
   let note: string | null = null;
   if (o.note != null) {
     if (typeof o.note !== "string") throw new ReaderInputError("That note isn't valid.");
-    note = o.note.trim().slice(0, MAX_NOTE_CHARS) || null;
+    note = cutWhole(storable(o.note).trim(), MAX_NOTE_CHARS) || null;
   }
   return { bookId: parseUuid(o.bookId), startWord, endWord, text, note };
 }
