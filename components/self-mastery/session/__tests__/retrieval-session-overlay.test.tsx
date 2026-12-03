@@ -208,6 +208,7 @@ describe("RetrievalSessionOverlay", () => {
       await user.click(screen.getByRole("button", { name: "Good" }));
       await waitFor(() => expect(screen.getByText("Session complete.")).toBeInTheDocument());
       expect(screen.getByTestId("cards-reviewed")).toHaveTextContent("You reviewed 1 card.");
+      expect(screen.getByTestId("cards-reviewed")).toBeVisible();
     } finally {
       vi.useRealTimers();
     }
@@ -224,6 +225,7 @@ describe("RetrievalSessionOverlay", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Easy" })).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Easy" }));
     await waitFor(() => expect(screen.getByTestId("cards-reviewed")).toHaveTextContent("You reviewed 8 cards."));
+    expect(screen.getByTestId("cards-reviewed")).toBeVisible();
   });
 
   it("15e P6: when the database count is 0 (its count failed, or the grade is still queued) the screen's own count shows", async () => {

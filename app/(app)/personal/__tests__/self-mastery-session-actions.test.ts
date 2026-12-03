@@ -288,21 +288,22 @@ describe("Session actions", () => {
     });
 
     it("15e P6: reports how many reviews this session holds (cardsReviewed), counted for THIS person and THIS session only", async () => {
-      const reviews = makeChain({ data: [], error: null, count: 7 });
+      // the first read of `reviews` is the book strengths; the second is the count, on its own chain so its filters can be told apart
+      const countChain = makeChain({ data: [], error: null, count: 7 });
       const tables: Record<string, ReturnType<typeof makeChain>> = {
         profiles: makeChain({ data: { timezone: "America/Chicago" }, error: null }),
         card_states: makeChain({ data: null, error: null, count: 0 }),
-        reviews,
         study_sessions: makeChain({ data: { study_methods: [] }, error: null }),
       };
-      fromImpl = (table) => tables[table];
+      let reviewReads = 0;
+      fromImpl = (table) => (table === "reviews" ? (++reviewReads === 1 ? makeChain({ data: [], error: null }) : countChain) : tables[table]);
       rpcMock.mockImplementationOnce(async () => ({ data: { current_streak: 1, longest_streak: 1, freezes_available: 0, total_reviews: 7, total_sessions: 1 }, error: null }));
       const { finishSession } = await import("../self-mastery-session-actions");
       const result = await finishSession("sess-1");
       expect(result.cardsReviewed).toBe(7);
-      expect(reviews.select).toHaveBeenCalledWith("id", { count: "exact", head: true });
-      expect(reviews.eq).toHaveBeenCalledWith("session_id", "sess-1");
-      expect(reviews.eq).toHaveBeenCalledWith("user_id", expect.any(String));
+      expect(countChain.select).toHaveBeenCalledWith("id", { count: "exact", head: true });
+      expect(countChain.eq).toHaveBeenCalledWith("session_id", "sess-1");
+      expect(countChain.eq).toHaveBeenCalledWith("user_id", expect.any(String));
     });
 
     it("15e P6: a failed count is 0 and does not fail the summary", async () => {
