@@ -70,11 +70,11 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 4. `20261202000300_connector_session_guard.sql` (the AI connector's sign-in tables cannot be written by a connector session)
 5. `20261202000400_connector_session_guard_more.sql` (a connector session also cannot change a person's AI key, AI choice, settings, profile or notification devices, and cannot read the AI key rows or the notification addresses)
 6. `20261202000500_connector_function_guards.sql` (a connector session cannot call the database functions that delete, restore or finish things, restart book processing or use up allowances)
-7. `20261203000100_concept_matches.sql` (**NEW, NOT applied to the real project yet**: the table that remembers which ideas of the concept map are or are not the same; until it is applied the concept map works and the "Find matching ideas" button is not offered; safe to run twice)
-8. `20261203000200_own_context.sql` (**NEW, NOT applied to the real project yet**: "About you" in Settings and the examples from the person's own world on lessons; until it is applied neither is offered and everything else works; safe to run twice)
-9. `20261203000300_lesson_stories.sql` (**NEW, NOT applied to the real project yet**: the stories made from lessons; until it is applied "Make a story" is not offered and everything else works; safe to run twice)
+7. `20261203000100_concept_matches.sql` (the table that remembers which ideas of the concept map are or are not the same; until it is applied the concept map works and the "Find matching ideas" button is not offered; safe to run twice)
+8. `20261203000200_own_context.sql` ("About you" in Settings and the examples from the person's own world on lessons; until it is applied neither is offered and everything else works; safe to run twice)
+9. `20261203000300_lesson_stories.sql` (the stories made from lessons; until it is applied "Make a story" is not offered and everything else works; safe to run twice)
 
-**Already applied to the real project: files 1 to 6 (20261202000000, 20261202000100, 20261202000200, 20261202000300, 20261202000400 and 20261202000500). Do not run those six again.** They are meant for an empty project only; running the first one again on the real project is not safe. Run only the files after the sixth there. You only need them all, in order, for a new empty project (for example a practice one).
+**Already applied to the real project: files 1 to 9 (the whole list above). Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers
