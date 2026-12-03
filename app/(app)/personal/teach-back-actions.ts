@@ -3,6 +3,7 @@
 import { requireUser, getProfile } from "@/lib/supabase/auth";
 import { localDateString } from "@/lib/date-utils";
 import { evaluateTeachBack, fetchTeachableLesson } from "@/lib/self-mastery/teach-back";
+import type { Grade } from "@/lib/self-mastery/teach-back-grade";
 import { routeAiRequest } from "@/lib/agent-jobs/route";
 import { enqueueAgentJobCore } from "@/lib/agent-jobs/core";
 import { hasLiveAgentJob } from "@/lib/agent-jobs/live-job";
@@ -35,7 +36,7 @@ export async function getTeachableLessons(bookId: string): Promise<TeachableLess
 }
 
 export type SubmitTeachBackResult =
-  | { outcome: "evaluated"; followUpQuestions: string[]; gapFeedback: string }
+  | { outcome: "evaluated"; followUpQuestions: string[]; gapFeedback: string; grade: Grade | null }
   /** No AI key but a connected agent: the explanation is saved and the agent's feedback attaches to the lesson when it arrives ("feedback later"). */
   | { outcome: "queued" }
   | { outcome: "too_short" }
@@ -83,7 +84,7 @@ export async function submitTeachBack(lessonId: string, explanation: string): Pr
   const timezone = profile?.timezone ?? "UTC";
   await recordTeachBackUsage(supabase, localDateString(new Date(), timezone));
 
-  return { outcome: "evaluated", followUpQuestions: result.followUpQuestions, gapFeedback: result.gapFeedback };
+  return { outcome: "evaluated", followUpQuestions: result.followUpQuestions, gapFeedback: result.gapFeedback, grade: result.grade };
 }
 
 /** Feedback an agent attached to earlier explanations of this lesson, and whether one is still on its way. Display-only. */

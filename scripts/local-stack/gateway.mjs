@@ -146,6 +146,7 @@ function logAi(line) {
 const FAKE_TEXT = "This is a local fake answer. No real AI service was used.";
 let fakeExamples = 0;
 let fakeStories = 0;
+let fakeParts = 0;
 /** Plain answers: the "explain it back" check wants a JSON object with follow-up questions and gap feedback; everything else gets the plain fake sentence. */
 function fakeText(json) {
   const system = (json.messages ?? []).find((m) => m.role === "system")?.content;
@@ -163,6 +164,17 @@ function fakeText(json) {
     let role = "";
     try { role = JSON.parse(about ?? "{}").role ?? ""; } catch { /* not JSON */ }
     return JSON.stringify({ example: `Local fake example ${++fakeExamples}: imagine, as ${role || "yourself"}, you try this on your next piece of work. No real AI service was used.` });
+  }
+  // a podcast part: two hosts taking turns, long enough to pass as a conversation; the lessons that were sent are named, so it can be seen what travelled
+  if (typeof system === "string" && /two-person conversation/i.test(system)) {
+    const sent = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/<lessons>\n(.*)\n<\/lessons>/)?.[1];
+    let titles = [];
+    try { titles = JSON.parse(sent ?? "[]").map((l) => l.title); } catch { /* not JSON */ }
+    const n = ++fakeParts;
+    const filler = "This is a made-up line for the local check, and no real AI service was used to write any of it today.";
+    const lines = (titles.length ? titles : ["the lesson"]).flatMap((t) => [{ speaker: "A", text: `Let us talk about ${t}. ${filler}` }, { speaker: "B", text: `I am not sure I would use it. ${filler}` }, { speaker: "A", text: `Try it once on a quiet day. ${filler}` }, { speaker: "B", text: `All right, I will. ${filler}` }]);
+    while (lines.length < 10) lines.push({ speaker: lines.length % 2 ? "B" : "A", text: filler });
+    return JSON.stringify({ title: `Local fake conversation ${n}`, lines });
   }
   if (typeof system === "string" && /short spoken story/i.test(system)) {
     const n = ++fakeStories;

@@ -25,7 +25,10 @@ for f in supabase/migrations/*.sql; do pg -q < "$f" >/dev/null 2>&1 || { echo "E
 docker run -d --name "$REST" --network "$NET" -p "127.0.0.1:$PORT:3000" -e PGRST_DB_URI="postgres://authenticator:local-only@$DB:5432/postgres" -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_JWT_SECRET="$SECRET" postgrest/postgrest:v12.2.3 >/dev/null || exit 2
 for _ in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 1; done
 export ULM_PR_DB_CONTAINER="$DB" ULM_PR_REST_PORT="$PORT" ULM_PR_JWT_SECRET="$SECRET"
-if [ -n "${ULM_PR_WEAK_MUTATIONS:-}" ]; then
+if [ -n "${ULM_PR_PODCAST_MUTATIONS:-}" ]; then
+  scripts/podcast-mutations.sh
+  r=$?
+elif [ -n "${ULM_PR_WEAK_MUTATIONS:-}" ]; then
   scripts/weak-spots-mutations.sh
   r=$?
 elif [ -n "${ULM_PR_WEIGHTS_MUTATIONS:-}" ]; then

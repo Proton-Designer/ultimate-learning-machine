@@ -20,9 +20,10 @@ export function createWebSpeechBackend(): SpeechBackend | null {
   // Chrome garbage-collects an utterance that nothing references and then never fires onend: keep it alive here.
   let _live: SpeechSynthesisUtterance | null = null;
   return {
-    speak(text, { rate, voiceUri }, handlers) {
+    speak(text, { rate, voiceUri, pitch }, handlers) {
       const u = new SpeechSynthesisUtterance(text);
       u.rate = Math.min(2.5, Math.max(0.5, rate));
+      if (pitch !== undefined) u.pitch = Math.min(2, Math.max(0, pitch));
       const voice = voiceUri ? synth.getVoices().find((v) => v.voiceURI === voiceUri) : undefined;
       if (voice) {
         u.voice = voice;
@@ -44,7 +45,7 @@ export function createWebSpeechBackend(): SpeechBackend | null {
 }
 
 function toInfo(v: SpeechSynthesisVoice): SpeechVoiceInfo {
-  return { uri: v.voiceURI, name: v.name, lang: v.lang, local: v.localService };
+  return { uri: v.voiceURI, name: v.name, lang: v.lang, local: v.localService, ...(v.default ? { isDefault: true } : {}) };
 }
 
 /** Voices in a useful order: the browser language first, on-device before network voices, then by name. */
