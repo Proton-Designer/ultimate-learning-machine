@@ -6,6 +6,7 @@ import { safeNextPath } from "@/lib/auth/safe-next";
 import { AUTH_MESSAGES } from "@/lib/auth/messages";
 import { emailSchema, formString, newPasswordSchema, signInPasswordSchema } from "@/lib/auth/validation";
 import { HOME_PATH } from "@/lib/auth/route-access";
+import { isServiceUnavailable } from "@/lib/supabase/availability";
 import type { AuthFormState } from "@/lib/auth/form-state";
 
 /** Is this the auth server telling us to slow down? Only that case gets its own text; everything else is one message. */
@@ -13,14 +14,30 @@ function isRateLimited(error: { status?: number; code?: string }): boolean {
   return error.status === 429 || error.code === "over_request_rate_limit" || error.code === "over_email_send_rate_limit";
 }
 
+/** What the person typed in the Email box, to hand back after a failed try (P2). Bounded; the password is never handed back. */
+function typedEmail(formData: FormData): string {
+  return formString(formData, "email").slice(0, 320);
+}
+
 export async function signIn(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
+  const typed = typedEmail(formData);
   const email = emailSchema.safeParse(formString(formData, "email"));
   const password = signInPasswordSchema.safeParse(formString(formData, "password"));
-  if (!email.success || !password.success) return { error: AUTH_MESSAGES.signInFailed };
+  if (!email.success || !password.success) return { error: AUTH_MESSAGES.signInFailed, email: typed };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email: email.data, password: password.data });
-  if (error) return { error: isRateLimited(error) ? AUTH_MESSAGES.tooManyAttempts : AUTH_MESSAGES.signInFailed };
+  let error: { status?: number; code?: string } | null;
+  try {
+    ({ error } = await supabase.auth.signInWithPassword({ email: email.data, password: password.data }));
+  } catch (e) {
+    if (!isServiceUnavailable(e)) throw e;
+    return { error: AUTH_MESSAGES.unavailable, email: typed };
+  }
+  if (error) {
+    // A service that cannot answer is not a wrong password: say so, instead of "check your email and password".
+    if (isServiceUnavailable(error)) return { error: AUTH_MESSAGES.unavailable, email: typed };
+    return { error: isRateLimited(error) ? AUTH_MESSAGES.tooManyAttempts : AUTH_MESSAGES.signInFailed, email: typed };
+  }
 
   // A different person may sign in on this device next: drop every cached page of the previous session.
   revalidatePath("/", "layout");
@@ -29,23 +46,33 @@ export async function signIn(_prev: AuthFormState, formData: FormData): Promise<
 
 export async function signUp(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
   const email = emailSchema.safeParse(formString(formData, "email"));
-  if (!email.success) return { error: "Enter a valid email address." };
+  const typed = typedEmail(formData);
+  if (!email.success) return { error: "Enter a valid email address.", email: typed };
 
   const password = newPasswordSchema.safeParse(formString(formData, "password"));
-  if (!password.success) return { error: password.error.issues[0]?.message ?? AUTH_MESSAGES.signUpFailed };
+  if (!password.success) return { error: password.error.issues[0]?.message ?? AUTH_MESSAGES.signUpFailed, email: typed };
   if (formString(formData, "password") !== formString(formData, "confirmPassword")) {
-    return { error: AUTH_MESSAGES.passwordMismatch };
+    return { error: AUTH_MESSAGES.passwordMismatch, email: typed };
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp({ email: email.data, password: password.data });
+  let result: Awaited<ReturnType<typeof supabase.auth.signUp>>;
+  try {
+    result = await supabase.auth.signUp({ email: email.data, password: password.data });
+  } catch (e) {
+    if (!isServiceUnavailable(e)) throw e;
+    return { error: AUTH_MESSAGES.unavailable, email: typed };
+  }
+  const { data, error } = result;
 
   if (error) {
-    if (isRateLimited(error)) return { error: AUTH_MESSAGES.tooManyAttempts };
+    // A service that cannot answer is not a refused sign-up: say so (it depends on the service, never on the address).
+    if (isServiceUnavailable(error)) return { error: AUTH_MESSAGES.unavailable, email: typed };
+    if (isRateLimited(error)) return { error: AUTH_MESSAGES.tooManyAttempts, email: typed };
     // "User already registered" (when email confirmation is off) must look exactly like a new account.
     if (error.code === "user_already_exists") return { message: AUTH_MESSAGES.signUpCheckEmail };
-    if (error.code === "weak_password") return { error: "Choose a stronger password." };
-    return { error: AUTH_MESSAGES.signUpFailed };
+    if (error.code === "weak_password") return { error: "Choose a stronger password.", email: typed };
+    return { error: AUTH_MESSAGES.signUpFailed, email: typed };
   }
 
   // With email confirmation on, there is no session until the link is opened; an existing address gets the same reply.
@@ -60,11 +87,14 @@ export async function requestPasswordReset(_prev: AuthFormState, formData: FormD
   const email = emailSchema.safeParse(formString(formData, "email"));
   if (!email.success) return { error: "Enter a valid email address." };
 
+  // The reply must not vary with the account (a failed send looks the same as a sent one): its error is ignored, EXCEPT an outage, which says
+  // nothing about the address and is told to the person, because "we sent a link" would be untrue.
   try {
     const supabase = await createClient();
-    await supabase.auth.resetPasswordForEmail(email.data); // its error is ignored on purpose: the reply must not vary
-  } catch {
-    // a failed send looks the same as a sent one
+    const { error } = await supabase.auth.resetPasswordForEmail(email.data);
+    if (error && isServiceUnavailable(error)) return { error: AUTH_MESSAGES.unavailable, email: typedEmail(formData) };
+  } catch (e) {
+    if (isServiceUnavailable(e)) return { error: AUTH_MESSAGES.unavailable, email: typedEmail(formData) };
   }
   return { message: AUTH_MESSAGES.resetRequested };
 }

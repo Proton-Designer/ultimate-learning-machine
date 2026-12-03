@@ -9,10 +9,12 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { prepareBookUpload, finalizeBookUpload, cancelBookUpload, getBookProcessingRoute } from "@/app/(app)/personal/self-mastery-actions";
 import { createClient } from "@/lib/supabase/client";
+import { runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { BOOK_MAX_BYTES, BOOK_MAX_SIZE_MESSAGE } from "@/lib/self-mastery/book-upload-limits";
 import { estimateAgentSteps, agentEstimateMessage } from "@/lib/self-mastery/agent-estimate";
 import { lessonSourceKind } from "@/lib/self-mastery/ingestion/documents";
-import { EMPTY_FILE_MESSAGE, UNSUPPORTED_BOOK_TYPE_MESSAGE, UPLOAD_CUT_OFF_MESSAGE } from "@/lib/self-mastery/upload-sources";
+import { EMPTY_FILE_MESSAGE, UNSUPPORTED_BOOK_TYPE_MESSAGE, UPLOAD_CUT_OFF_MESSAGE, UPLOAD_NOT_FOUND_MESSAGE } from "@/lib/self-mastery/upload-sources";
 import { friendlyUploadError } from "@/lib/self-mastery/upload-errors";
 
 // The bucket name, written out here: the actions file is a "use server" module and can only export async functions.
@@ -34,7 +36,17 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
   /** "standard" (one AI call per section) or "batch" (several sections per call: lower cost, slower first cards). */
   const [ingestionMode, setIngestionMode] = useState<"standard" | "batch">("standard");
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   const [isPending, startTransition] = useTransition();
+  /**
+   * One random id per attempt, kept for every retry of it: the server makes the book with this id, so a retry after "no answer" finds the
+   * first try's book instead of making a second one (see prepareBookUpload). It is also the book's id, which lets closing the dialog clean up.
+   */
+  const attemptId = useRef<string | null>(null);
+  /** Set once the file is in Storage: a retry then only asks the server to finish (finalize is safe to repeat), it does not upload again. */
+  const uploaded = useRef<{ bookId: string; path: string } | null>(null);
+  /** What the attempt was made with (file, title, author, mode). Anything different is a different book: a new attempt, and the old one is taken out. */
+  const attemptKey = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** How this book would be processed (own key / a connected agent / neither yet). Asked once a file is picked; a failure shows nothing extra. */
   const [route, setRoute] = useState<"inline" | "queue" | "none" | null>(null);
@@ -56,6 +68,10 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
   }, [file]);
 
   function reset() {
+    attemptId.current = null;
+    uploaded.current = null;
+    attemptKey.current = null;
+    setSignedOut(false);
     setFile(null);
     setTitle("");
     setAuthor("");
@@ -66,6 +82,12 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
 
   function handleOpenChange(next: boolean) {
     if (isPending) return; // an upload in flight cannot be abandoned half way
+    // A book from an attempt that never finished (it got no answer, then the person gave up) is taken back out. This only ever touches
+    // a book of this person that is still 'uploading'; one that moved on is left alone.
+    if (!next && attemptId.current) {
+      const unfinished = attemptId.current;
+      void runSave(() => cancelBookUpload(unfinished), { timeoutMs: 10_000 });
+    }
     setOpen(next);
     if (!next) reset();
   }
@@ -96,36 +118,76 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
       return;
     }
     setError(null);
+    setSignedOut(false);
     startTransition(async () => {
-      let prepared;
-      try {
-        prepared = await prepareBookUpload(title.trim(), author.trim(), ingestionMode, file.size, file.name);
-      } catch {
-        setError(UPLOAD_CUT_OFF_MESSAGE);
-        return;
+      const fail = (message: string, failure?: string) => {
+        setError(message);
+        setSignedOut(failure === "signed_out");
+      };
+      // The title, author and file stay in the form after any failure, so trying again is one tap. But a retry is only a retry of the SAME book:
+      // if the file, title, author or mode changed since the attempt that got no answer, that attempt is taken out (best effort, only while it is
+      // still an unfinished upload) and this one starts from nothing. Otherwise the old file would be finished under the old words.
+      const key = JSON.stringify([file.name, file.size, file.lastModified, title.trim(), author.trim(), ingestionMode]);
+      if (attemptId.current && attemptKey.current !== key) {
+        const old = attemptId.current;
+        attemptId.current = null;
+        uploaded.current = null;
+        await runSave(() => cancelBookUpload(old), { timeoutMs: 10_000 });
       }
-      if (!prepared.ok) {
-        setError(prepared.message);
-        return;
-      }
-      const { bookId, path, token, contentType } = prepared;
-      try {
-        const supabase = createClient();
-        const { error: uploadError } = await supabase.storage.from(BOOKS_BUCKET).uploadToSignedUrl(path, token, file, { contentType });
-        if (uploadError) throw uploadError;
-
-        const result = await finalizeBookUpload(bookId, path);
-        if (!result.ok) {
-          await cancelBookUpload(bookId).catch(() => {});
-          setError(result.message);
-          return;
+      attemptKey.current = key;
+      let bookId: string;
+      let path: string;
+      if (uploaded.current) {
+        ({ bookId, path } = uploaded.current);
+      } else {
+        attemptId.current ??= crypto.randomUUID();
+        const prepared = await runSave(() => prepareBookUpload(title.trim(), author.trim(), ingestionMode, file.size, file.name, attemptId.current ?? undefined), {
+          failedMessage: UPLOAD_CUT_OFF_MESSAGE,
+        });
+        if (!prepared.ok) return fail(prepared.message, prepared.failure);
+        if (!prepared.value.ok) {
+          // A refusal is not proof that nothing exists: the server gives up on its database after 20 s and answers "refused" while the book may
+          // have been made. The attempt id stays, so the same retry finds that book; closing or changing the form takes it back out.
+          return fail(prepared.value.message);
         }
-        handleOpenChange(false);
-        router.push(`/library/${result.bookId}`);
-      } catch (err) {
-        await cancelBookUpload(bookId).catch(() => {});
-        setError(friendlyUploadError(err));
+        ({ bookId, path } = prepared.value);
+        const { token, contentType } = prepared.value;
+        try {
+          const supabase = createClient();
+          const { error: uploadError } = await supabase.storage.from(BOOKS_BUCKET).uploadToSignedUrl(path, token, file, { contentType });
+          if (uploadError) throw uploadError;
+        } catch (err) {
+          // The upload failed: take the unfinished book out; the attempt id is dropped only once that is confirmed (otherwise closing retries it).
+          const cancelled = await runSave(() => cancelBookUpload(bookId), { timeoutMs: 10_000 });
+          if (cancelled.ok) attemptId.current = null;
+          return fail(friendlyUploadError(err));
+        }
+        uploaded.current = { bookId, path };
       }
+
+      // Finishing re-reads what Storage holds and queues the book. The long limit; never cut off the upload itself (that step above has no limit at all).
+      const result = await runSave(() => finalizeBookUpload(bookId, path), { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: UPLOAD_CUT_OFF_MESSAGE });
+      if (!result.ok) {
+        // No answer: the book may or may not be queued, so nothing is removed here. Trying again only finishes it (safe to repeat).
+        return fail(result.message, result.failure);
+      }
+      if (!result.value.ok) {
+        // Refused, but the book and its file may still be there (the server never deletes after an unclear answer): nothing is removed and
+        // nothing is dropped. The retry only finishes (finalizing twice is safe); closing the dialog or changing the form takes it out.
+        // One exception: "we couldn't find your upload" means the file is not in Storage, so the retry puts it there again (same attempt, same book).
+        if (result.value.message === UPLOAD_NOT_FOUND_MESSAGE) uploaded.current = null;
+        // The other exception: the server removed the book and its file for sure (empty, too big, wrong type, damaged). There is nothing left to
+        // finish, so the next try starts a new attempt (a new book), and the message stays on screen. Closing then has nothing to take back out.
+        if (result.value.removed) {
+          attemptId.current = null;
+          uploaded.current = null;
+        }
+        return fail(result.value.message);
+      }
+      attemptId.current = null; // done: closing must not cancel it
+      uploaded.current = null;
+      handleOpenChange(false);
+      router.push(`/library/${result.value.bookId}`);
     });
   }
 
@@ -205,6 +267,12 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
           {error ? (
             <p role="alert" className="text-xs text-destructive">
               {error}
+              {signedOut ? (
+                <>
+                  {" "}
+                  <SignInLink />
+                </>
+              ) : null}
             </p>
           ) : null}
         </div>

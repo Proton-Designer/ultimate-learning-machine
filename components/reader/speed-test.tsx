@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import { updateReaderSettings } from "@/app/(app)/personal/reader-actions";
+import { runSave } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { SPEED_TEST_PARAGRAPHS, SPEED_TEST_QUESTIONS, SPEED_TEST_TITLE, SPEED_TEST_WORDS } from "@/lib/reader/speed-test-passage";
 import { scoreSpeedTest, type SpeedTestResult } from "@/lib/reader/speed-test";
 import { readerThemeVars } from "@/lib/reader/themes";
@@ -19,6 +21,7 @@ export function SpeedTest({ backHref = "/library" }: { backHref?: string }) {
   const [answers, setAnswers] = useState<(number | null)[]>(SPEED_TEST_QUESTIONS.map(() => null));
   const [result, setResult] = useState<SpeedTestResult | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   const [pending, startTransition] = useTransition();
   const startedAt = useRef(0);
   const elapsed = useRef(0);
@@ -39,18 +42,27 @@ export function SpeedTest({ backHref = "/library" }: { backHref?: string }) {
     setAnswers(SPEED_TEST_QUESTIONS.map(() => null));
     setResult(null);
     setSaved(null);
+    setSignedOut(false);
     setPhase("intro");
   }
   function applySpeed(wpm: number) {
     setSaved(null);
+    setSignedOut(false);
     startTransition(async () => {
-      try {
-        const res = await updateReaderSettings({ wpm });
-        setSaved(res.ok ? `Saved: the reader now starts at ${wpm} words per minute.` : res.message);
-      } catch {
-        // The call itself failed (connection lost, server error): say so instead of leaving the button looking unanswered.
-        setSaved("Couldn't save that speed. Check your connection and try again.");
-      }
+      // Saving the same speed again is the same row, so a second try after "may not have been saved" is safe.
+      const outcome = await runSave(() => updateReaderSettings({ wpm }), {
+        failedMessage: "Couldn't save that speed. Check your connection and try again.",
+        onLate: (late) => {
+          if (late.ok && late.value.ok) {
+            setSignedOut(false);
+            setSaved(`Saved: the reader now starts at ${wpm} words per minute.`);
+          }
+        },
+      });
+      if (!outcome.ok) {
+        setSaved(outcome.message);
+        setSignedOut(outcome.failure === "signed_out");
+      } else setSaved(outcome.value.ok ? `Saved: the reader now starts at ${wpm} words per minute.` : outcome.value.message);
     });
   }
 
@@ -142,6 +154,12 @@ export function SpeedTest({ backHref = "/library" }: { backHref?: string }) {
             {saved ? (
               <p role="status" className="text-sm text-[var(--reader-muted)]">
                 {saved}
+                {signedOut ? (
+                  <>
+                    {" "}
+                    <SignInLink />
+                  </>
+                ) : null}
               </p>
             ) : null}
             <button type="button" onClick={again} className="min-h-11 text-left text-sm text-[var(--reader-muted)] underline-offset-2 hover:underline">

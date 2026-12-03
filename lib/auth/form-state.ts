@@ -2,4 +2,6 @@
 export interface AuthFormState {
   error?: string;
   message?: string;
+  /** What the person typed in the Email box, handed back so it survives a failed try. Never the password. */
+  email?: string;
 }

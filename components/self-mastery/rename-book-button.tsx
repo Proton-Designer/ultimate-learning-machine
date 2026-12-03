@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
+import { runSave } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { renameBook } from "@/app/(app)/library/book-actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -19,6 +21,7 @@ export function RenameBookButton({ bookId, title, author }: { bookId: string; ti
   const [by, setBy] = useState(author ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
 
   function onOpenChange(next: boolean) {
     if (busy) return;
@@ -38,16 +41,24 @@ export function RenameBookButton({ bookId, title, author }: { bookId: string; ti
     }
     setBusy(true);
     setError(null);
+    setSignedOut(false);
     try {
-      const r = await renameBook(bookId, { title: name.trim(), author: by.trim() || null });
+      // The same name saved twice is the same row, so a second try after "may not have been saved" is safe. What was typed stays.
+      const outcome = await runSave(() => renameBook(bookId, { title: name.trim(), author: by.trim() || null }), {
+        failedMessage: "That didn't save. Check your connection and try again.",
+      });
+      if (!outcome.ok) {
+        setError(outcome.message);
+        setSignedOut(outcome.failure === "signed_out");
+        return;
+      }
+      const r = outcome.value;
       if (!r.ok) {
         setError(r.message);
         return;
       }
       setOpen(false);
       router.refresh();
-    } catch {
-      setError("That didn't save. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -76,6 +87,12 @@ export function RenameBookButton({ bookId, title, author }: { bookId: string; ti
           {error ? (
             <p id={`rename-error-${bookId}`} role="alert" className="text-sm text-destructive">
               {error}
+              {signedOut ? (
+                <>
+                  {" "}
+                  <SignInLink />
+                </>
+              ) : null}
             </p>
           ) : null}
           <DialogFooter>

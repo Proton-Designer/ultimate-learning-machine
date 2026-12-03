@@ -15,6 +15,8 @@ import {
   localStorageAdapter,
 } from "@/lib/self-mastery/session/offline-queue";
 import { createClient } from "@/lib/supabase/client";
+import { runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
+import { SignInLink } from "@/components/ui/save-problem";
 import { buildCardSequence, rollNextInterstitialGap } from "./build-card-sequence";
 import {
   loadTodaysSession,
@@ -69,6 +71,8 @@ function thinkingMs(timer: TimerState): number {
 function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
+  // Not a failure: the last answer is kept on this device and goes to ULM as soon as it answers (see handleGrade).
+  const [notice, setNotice] = useState<{ text: string; signedOut: boolean } | null>(null);
   const [built, setBuilt] = useState<BuiltSession | null>(null);
   // The cards of today's session, in the order they are asked (warm-up, due, new, closer last).
   const [sequence, setSequence] = useState<SessionCard[]>([]);
@@ -118,8 +122,15 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
     let cancelled = false;
     void (async () => {
       try {
-        const result = await loadTodaysSession();
+        // The long limit (it builds the whole queue), but the screen never waits for ever. Opening it again is safe (it resumes today's session).
+        const loaded = await runSave(() => loadTodaysSession(), { timeoutMs: SLOW_SAVE_TIMEOUT_MS });
         if (cancelled) return;
+        if (!loaded.ok) {
+          setError(loaded.failure === "failed" ? "Couldn't load today's session. Check your connection and try again." : loaded.message);
+          setPhase("error");
+          return;
+        }
+        const result = loaded.value;
         setBuilt(result);
         const seq = buildCardSequence(result.plan);
         setSequence(seq);
@@ -197,10 +208,15 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
       // display content, not part of the reveal invariant's success/failure
       // path, so a failure here must never block or error out the reveal
       // the way a failed revealCardAnswer does.
-      const [answer, context] = await Promise.all([
-        revealCardAnswer(currentCard.id),
-        revealLessonContext(currentCard.lessonId).catch(() => null),
-      ]);
+      const revealed = await runSave(
+        () => Promise.all([revealCardAnswer(currentCard.id), revealLessonContext(currentCard.lessonId).catch(() => null)]),
+      );
+      if (!revealed.ok) {
+        setError(revealed.failure === "failed" ? "Couldn't load the answer. Try again." : revealed.message);
+        setIsSubmitting(false);
+        return;
+      }
+      const [answer, context] = revealed.value;
       setRevealedAnswer(answer);
       setLessonContext(context);
       setPhase("revealed");
@@ -281,10 +297,18 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
   async function handleGrade(rating: Rating) {
     if (!currentCard || !built) return;
     setError(null);
+    setNotice(null);
     setIsSubmitting(true);
     try {
       {
-        const currentState = await fetchCurrentCardState(currentCard.id);
+        // Step 1, reading the card's current state: nothing is queued yet, so failing here (or getting no answer) is a plain error and a
+        // second try is the same as the first.
+        const fetched = await runSave(() => fetchCurrentCardState(currentCard.id));
+        if (!fetched.ok) {
+          setError(fetched.failure === "failed" ? "Couldn't save that grade. Try again." : fetched.message);
+          return; // not advancing: answeredText and confidence stay, and the same Grade buttons are still live
+        }
+        const currentState = fetched.value;
         // built.settings.desiredRetention, not the default -- read fresh at
         // grade time from the already-resolved session (see
         // fsrs-scheduler.ts's header comment for why this call site is
@@ -308,16 +332,32 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
           nextState: toRpcNextState(nextCard),
         });
 
+        // Step 2, sending it. From here the grade is QUEUED on this device, so a send that gets no answer is NOT retried by grading again (that
+        // would queue a second review of the same card, which can land twice). It is the offline case: the queue sends it, verified against what
+        // the database already holds, when ULM answers (every reconnect, and the next time the session opens), and the session keeps moving.
         const browserClient = createClient();
-        const result = await replayPendingReviews(browserClient, localStorageAdapter, built.session.id);
-        const permanentFailure = result.failures.find((f) => f.classification === "permanent");
-        if (permanentFailure) {
-          // Rare, and by definition unrecoverable by retrying -- surface it
-          // rather than silently dropping the attempt, but don't block the
-          // session over one card.
-          setError(`That review couldn't be saved: ${permanentFailure.error}`);
+        const sent = await runSave(() => replayPendingReviews(browserClient, localStorageAdapter, built.session.id));
+        if (!sent.ok) {
+          setNotice({
+            text:
+              sent.failure === "signed_out"
+                ? "You were signed out. Your answers are kept on this device and will be saved when you sign in."
+                : sent.failure === "unreachable"
+                  ? "ULM can't be reached right now. Your last answer is kept on this device and will be saved when it answers."
+                  : "ULM didn't answer in time. Your last answer may not have been saved yet: it is kept on this device and will be sent when ULM answers.",
+            signedOut: sent.failure === "signed_out",
+          });
         } else {
-          void revalidateAfterReview();
+          const result = sent.value;
+          const permanentFailure = result.failures.find((f) => f.classification === "permanent");
+          if (permanentFailure) {
+            // Rare, and by definition unrecoverable by retrying -- surface it
+            // rather than silently dropping the attempt, but don't block the
+            // session over one card.
+            setError(`That review couldn't be saved: ${permanentFailure.error}`);
+          } else {
+            void revalidateAfterReview();
+          }
         }
         // transient-retrying is NOT an error from the user's point of view —
         // this is the offline case working as designed: the attempt is
@@ -336,12 +376,15 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
     if (!currentCard || !built) return;
     setIsSubmitting(true);
     try {
-      await logSelfExplanation({
-        lessonId: currentCard.lessonId,
-        sessionId: built.session.id,
-        prompt: "Put this lesson in your own words.",
-        response: skip ? null : explanationText.trim() || null,
-      });
+      // Ungraded and never blocking: bounded so a silent server cannot hold the session here either.
+      await runSave(() =>
+        logSelfExplanation({
+          lessonId: currentCard.lessonId,
+          sessionId: built.session.id,
+          prompt: "Put this lesson in your own words.",
+          response: skip ? null : explanationText.trim() || null,
+        }),
+      );
     } catch {
       // Ungraded, never blocking -- a failed log shouldn't strand the
       // session. Continue regardless; nothing here is scored.
@@ -361,8 +404,14 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
     if (!built) return;
     setPhase("finishing");
     try {
-      const result = await finishSession(built.session.id);
-      setCompletion(result);
+      // complete_session is idempotent (safe to call twice), so a second try after "may not have been saved" cannot double anything.
+      const finished = await runSave(() => finishSession(built.session.id), { timeoutMs: SLOW_SAVE_TIMEOUT_MS });
+      if (!finished.ok) {
+        setError(finished.failure === "signed_out" ? finished.message : "Session saved, but the summary couldn't load. Your progress is safe.");
+        setPhase("error");
+        return;
+      }
+      setCompletion(finished.value);
       setPhase("complete");
     } catch {
       setError("Session saved, but the summary couldn't load. Your progress is safe.");
@@ -411,6 +460,22 @@ function SessionOverlayBody({ onClose }: { onClose: () => void }) {
               couldn't be saved (session-screen-spec.md: a permanent
               submit_review failure) -- real, but must not strand the rest
               of the session over one card. */}
+          {notice && phase !== "error" && (
+            <div role="status" data-testid="grade-queued-notice" className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-border/50 bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+              <span>
+                {notice.text}
+                {notice.signedOut ? (
+                  <>
+                    {" "}
+                    <SignInLink />
+                  </>
+                ) : null}
+              </span>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setNotice(null)}>
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          )}
           {error && phase !== "error" && (
             <div
               role="alert"
