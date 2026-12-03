@@ -12,6 +12,8 @@ import { SignInLink } from "@/components/ui/save-problem";
 import { actionOver, cueOver, fromBookAction, planSentence } from "@/lib/promotions/plan";
 import { hasAction, type PromotionOfLesson } from "@/lib/promotions/types";
 
+const tooLong = (by: number) => `${by} ${by === 1 ? "character" : "characters"} too long.`;
+
 const TEXTAREA_CLASS =
   "w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50";
 
@@ -140,7 +142,7 @@ export function PromoteLessonSheet({
             disabled={isPending}
             aria-invalid={overCue > 0}
           />
-          {overCue > 0 ? <p className="text-xs text-destructive">{overCue} characters too long.</p> : null}
+          {overCue > 0 ? <p className="text-xs text-destructive">{tooLong(overCue)}</p> : null}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`promotion-action-${lessonId}`}>I&rsquo;ll</Label>
@@ -154,7 +156,7 @@ export function PromoteLessonSheet({
             disabled={isPending}
             aria-invalid={overAction > 0}
           />
-          {overAction > 0 ? <p className="text-xs text-destructive">{overAction} characters too long.</p> : null}
+          {overAction > 0 ? <p className="text-xs text-destructive">{tooLong(overAction)}</p> : null}
           <p className="text-xs text-muted-foreground">The book&rsquo;s wording is filled in as far as it goes. Change both to yours: you&rsquo;re the one doing it.</p>
         </div>
         <p className="text-sm" data-testid="promote-plan">

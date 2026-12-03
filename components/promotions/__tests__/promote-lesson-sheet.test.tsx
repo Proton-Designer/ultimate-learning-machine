@@ -96,6 +96,16 @@ describe("PromoteLessonSheet", () => {
     await waitFor(() => expect(promoteLessonMock).toHaveBeenCalledWith({ lessonId: L1, cue: `When ${"c".repeat(300)}`, action: "review a card after lunch." }));
   });
 
+  it("one too many is said in the singular", async () => {
+    const user = userEvent.setup();
+    renderSheet();
+    await user.click(screen.getByTestId("promote-lesson-trigger"));
+    await user.click(await findCue());
+    await user.paste("c".repeat(301));
+    expect(screen.getByText("1 character too long.")).toBeInTheDocument();
+    expect(screen.getByTestId("promote-submit")).toBeDisabled();
+  });
+
   it("a part that is too long is said and not saved: nothing is cut behind the person's back", async () => {
     const user = userEvent.setup();
     renderSheet({ actionTemplate: `When a meeting ends, ${"x".repeat(705)}` });
