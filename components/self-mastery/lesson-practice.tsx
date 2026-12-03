@@ -7,12 +7,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { SaveProblemNotice } from "@/components/ui/save-problem";
 import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { practiceFeedback, practiceTurn } from "@/app/(app)/library/[bookId]/practice-actions";
-import { SLOW_SAVE_TIMEOUT_MS, runSave, type SaveProblem } from "@/lib/client/run-save";
+import { SLOW_SAVE_TIMEOUT_MS, runSave, type SaveOutcome, type SaveProblem } from "@/lib/client/run-save";
 import { useOnline } from "@/lib/client/use-online";
 import { COST_WORDS, KEPT_WORDS, PLAYING_WORDS, SAY_MAX, SITUATIONS, SITUATION_MAX, TURNS_MAX, type FeedbackResult, type Line, type Point } from "@/lib/self-mastery/practice/rules";
 
 export const NO_ANSWER = "ULM didn't answer in time, so there is nothing to show. What you wrote is still here.";
 export const CLOSE_WORDS = "Close and lose this practice? Nothing of it is saved.";
+const WATCH = { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: NO_ANSWER, messages: { timeout: NO_ANSWER, unreachable: NO_ANSWER } };
 const FIELD = "w-full rounded-md border border-input bg-transparent px-3 py-2 text-base";
 
 type Feedback = Extract<FeedbackResult, { status: "feedback" }>;
@@ -75,12 +76,12 @@ export function LessonPractice({ lessonId, lessonTitle }: { lessonId: string; le
     setAsking(false);
   }
 
-  async function send<T extends { status: string; message?: string }>(kind: "turn" | "feedback", call: () => Promise<T>, done: (value: T) => void) {
+  async function send<T>(kind: "turn" | "feedback", call: () => Promise<SaveOutcome<T>>, done: (value: T) => void) {
     const mine = round.current;
     setBusy(kind);
     setSaid("");
     setProblem(null);
-    const out = await runSave(call, { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: NO_ANSWER, messages: { timeout: NO_ANSWER, unreachable: NO_ANSWER } });
+    const out = await call();
     if (mine !== round.current) return;
     setBusy(null);
     if (!out.ok) return setProblem({ failure: out.failure, message: out.message });
@@ -89,14 +90,14 @@ export function LessonPractice({ lessonId, lessonTitle }: { lessonId: string; le
 
   function takeTurn() {
     const next: Line[] = [...lines, { who: "you", text: spoken }];
-    void send("turn", () => practiceTurn(lessonId, wanted, next), (r) => {
+    void send("turn", () => runSave(() => practiceTurn(lessonId, wanted, next), WATCH), (r) => {
       if (r.status !== "said") return setSaid(r.message);
       setLines([...next, { who: "them", text: r.reply }]);
       setSay("");
     });
   }
 
-  const finish = () => void send("feedback", () => practiceFeedback(lessonId, wanted, lines), (r) => (r.status === "feedback" ? setFeedback(r) : setSaid(r.message)));
+  const finish = () => void send("feedback", () => runSave(() => practiceFeedback(lessonId, wanted, lines), WATCH), (r) => (r.status === "feedback" ? setFeedback(r) : setSaid(r.message)));
 
   return (
     <>
