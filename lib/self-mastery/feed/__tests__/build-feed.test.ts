@@ -1,0 +1,115 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from "vitest";
+
+const fetchQueueEntries = vi.fn();
+const hydrateQueueCards = vi.fn();
+vi.mock("@/lib/self-mastery/session/build-session", () => ({
+  fetchQueueEntries: (...args: unknown[]) => fetchQueueEntries(...args),
+  hydrateQueueCards: (...args: unknown[]) => hydrateQueueCards(...args),
+}));
+
+import { buildFeed, fetchFeedLessons, fetchFeedQuizzes, interleaveFeed, FEED_MAX_LESSONS, FEED_MAX_QUIZZES, type FeedLesson, type FeedQuiz } from "../build-feed";
+
+const lesson = (n: number): FeedLesson => ({ kind: "lesson", id: `l${n}`, title: `Lesson ${n}`, why: "why", action: "do", bookTitle: "Book" });
+const quiz = (n: number): FeedQuiz => ({ kind: "quiz", cardId: `c${n}`, lessonId: `l${n}`, prompt: `Q${n}?` });
+const label = (items: ReturnType<typeof interleaveFeed>) => items.map((i) => (i.kind === "lesson" ? i.id : i.cardId)).join(" ");
+
+describe("interleaveFeed: every 4th card is a question while both kinds are left", () => {
+  it("three ideas, then a question, and again", () => {
+    const out = interleaveFeed([1, 2, 3, 4, 5, 6].map(lesson), [1, 2].map(quiz));
+    expect(label(out)).toBe("l1 l2 l3 c1 l4 l5 l6 c2");
+  });
+  it("the rest of the questions follow when the ideas run out", () => {
+    expect(label(interleaveFeed([1, 2].map(lesson), [1, 2, 3].map(quiz)))).toBe("l1 l2 c1 c2 c3");
+  });
+  it("the rest of the ideas follow when the questions run out", () => {
+    expect(label(interleaveFeed([1, 2, 3, 4, 5].map(lesson), [1].map(quiz)))).toBe("l1 l2 l3 c1 l4 l5");
+  });
+  it("no questions: only ideas; nothing at all: empty", () => {
+    expect(label(interleaveFeed([1, 2, 3].map(lesson), []))).toBe("l1 l2 l3");
+    expect(interleaveFeed([], [])).toEqual([]);
+  });
+  it("a different rhythm can be given", () => {
+    expect(label(interleaveFeed([1, 2, 3, 4].map(lesson), [1, 2].map(quiz), 2))).toBe("l1 c1 l2 c2 l3 l4");
+  });
+});
+
+/** A stand-in for the Supabase query builder: records every call, answers with `result` when awaited. */
+function fakeClient(result: { data: unknown; error: unknown }) {
+  const calls: [string, unknown[]][] = [];
+  const builder: Record<string, unknown> = {};
+  for (const name of ["select", "eq", "not", "is", "order", "limit"]) {
+    builder[name] = (...args: unknown[]) => {
+      calls.push([name, args]);
+      return builder;
+    };
+  }
+  builder.then = (resolve: (v: unknown) => unknown) => Promise.resolve(result).then(resolve);
+  const from = vi.fn((table: string) => {
+    calls.push(["from", [table]]);
+    return builder;
+  });
+  return { client: { from } as never, calls };
+}
+
+describe("fetchFeedLessons: only the person's own selected lessons of ready, visible books", () => {
+  const rows = [
+    { id: "a", title: "A", mechanism: "m", action_template: "t", books: { title: "Book A" } },
+    { id: "b", title: "B", mechanism: null, action_template: null, books: [{ title: "Book B" }] },
+  ];
+  it("asks for this person's rows, selected lessons (rank set), books not hidden and ready, in rank order, with a limit", async () => {
+    const { client, calls } = fakeClient({ data: rows, error: null });
+    await fetchFeedLessons(client, "user-1");
+    expect(calls).toContainEqual(["from", ["lessons"]]);
+    expect(calls).toContainEqual(["eq", ["user_id", "user-1"]]);
+    expect(calls).toContainEqual(["not", ["rank", "is", null]]);
+    expect(calls).toContainEqual(["is", ["books.deleted_at", null]]);
+    expect(calls).toContainEqual(["eq", ["books.status", "ready"]]);
+    expect(calls).toContainEqual(["order", ["rank", { ascending: true }]]);
+    expect(calls).toContainEqual(["limit", [FEED_MAX_LESSONS]]);
+  });
+  it("maps rows to ideas (the book may come back as an object or a one-item list) and keeps missing text as null", async () => {
+    const { client } = fakeClient({ data: rows, error: null });
+    expect(await fetchFeedLessons(client, "user-1")).toEqual([
+      { kind: "lesson", id: "a", title: "A", why: "m", action: "t", bookTitle: "Book A" },
+      { kind: "lesson", id: "b", title: "B", why: null, action: null, bookTitle: "Book B" },
+    ]);
+  });
+  it("throws the database error (the page shows the shared error screen, never raw text)", async () => {
+    const { client } = fakeClient({ data: null, error: new Error("boom") });
+    await expect(fetchFeedLessons(client, "user-1")).rejects.toThrow("boom");
+  });
+});
+
+describe("fetchFeedQuizzes: cards that are due now, prompts only", () => {
+  it("asks the review queue for due cards and NO new ones, and keeps only the entries whose reason is due (not the warm-up cards)", async () => {
+    fetchQueueEntries.mockResolvedValueOnce([
+      { cardId: "c1", bookId: "b", queuePosition: 1, reason: "warm_up" },
+      { cardId: "c2", bookId: "b", queuePosition: 2, reason: "due" },
+      { cardId: "c3", bookId: "b", queuePosition: 3, reason: "new" },
+    ]);
+    hydrateQueueCards.mockImplementationOnce(async (_c: unknown, entries: { cardId: string }[]) => entries.map((e) => ({ id: e.cardId, lessonId: `l-${e.cardId}`, bookId: "b", promptType: "free_recall", prompt: `Prompt ${e.cardId}`, reason: "due", queuePosition: 2 })));
+    const out = await fetchFeedQuizzes({} as never);
+    expect(fetchQueueEntries).toHaveBeenLastCalledWith(expect.anything(), { limitDue: FEED_MAX_QUIZZES, limitNew: 0 });
+    expect(hydrateQueueCards).toHaveBeenLastCalledWith(expect.anything(), [{ cardId: "c2", bookId: "b", queuePosition: 2, reason: "due" }]);
+    expect(out).toEqual([{ kind: "quiz", cardId: "c2", lessonId: "l-c2", prompt: "Prompt c2" }]);
+    expect(JSON.stringify(out)).not.toMatch(/answer/i);
+  });
+  it("no entries: no questions (the cards are not even fetched)", async () => {
+    fetchQueueEntries.mockResolvedValueOnce([]);
+    hydrateQueueCards.mockClear();
+    hydrateQueueCards.mockResolvedValueOnce([]);
+    expect(await fetchFeedQuizzes({} as never)).toEqual([]);
+  });
+});
+
+describe("buildFeed", () => {
+  it("puts the questions among the ideas", async () => {
+    const lessons = Array.from({ length: 4 }, (_, i) => ({ id: `l${i + 1}`, title: `T${i + 1}`, mechanism: null, action_template: null, books: { title: "B" } }));
+    const { client } = fakeClient({ data: lessons, error: null });
+    fetchQueueEntries.mockResolvedValueOnce([{ cardId: "c1", bookId: "b", queuePosition: 1, reason: "due" }]);
+    hydrateQueueCards.mockResolvedValueOnce([{ id: "c1", lessonId: "l1", bookId: "b", promptType: "free_recall", prompt: "Q?", reason: "due", queuePosition: 1 }]);
+    const items = await buildFeed(client, "user-1");
+    expect(items.map((i) => i.kind)).toEqual(["lesson", "lesson", "lesson", "quiz", "lesson"]);
+  });
+});

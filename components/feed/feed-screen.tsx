@@ -1,0 +1,270 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronDown, ChevronUp, WifiOff } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { revealCardAnswer, gradeCard } from "@/app/(app)/personal/self-mastery-session-actions";
+import { startFeedSession } from "@/app/(app)/feed/actions";
+import type { FeedItem, FeedLesson, FeedQuiz } from "@/lib/self-mastery/feed/build-feed";
+
+function subscribeOnline(callback: () => void) {
+  window.addEventListener("online", callback);
+  window.addEventListener("offline", callback);
+  return () => {
+    window.removeEventListener("online", callback);
+    window.removeEventListener("offline", callback);
+  };
+}
+/** Whether the browser says it is online (true on the server, so the first paint never shows a false "offline"). */
+export function useOnline(): boolean {
+  return useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+}
+
+export const RATINGS = [
+  { value: 1, label: "Missed it", hint: "I did not remember" },
+  { value: 2, label: "Hard", hint: "I remembered with effort" },
+  { value: 3, label: "Got it", hint: "I remembered" },
+  { value: 4, label: "Easy", hint: "I remembered at once" },
+] as const;
+type Rating = (typeof RATINGS)[number]["value"];
+
+const MAX_ELAPSED_MS = 10 * 60 * 1000;
+
+/** The feed: one idea per full-screen card, a question from a due card every few cards. Moving between cards does nothing but move; only an answer to a question is saved. */
+export function FeedScreen({ items }: { items: FeedItem[] }) {
+  const online = useOnline();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+  const sessionPromise = useRef<Promise<string> | null>(null);
+
+  /** The study session answers belong to is opened on the first answer (not when the feed opens: looking alone leaves no trace). */
+  const getSessionId = useCallback((): Promise<string> => {
+    if (!sessionPromise.current) {
+      sessionPromise.current = startFeedSession().then(
+        (r) => r.sessionId,
+        (e) => {
+          sessionPromise.current = null; // a failure may be tried again
+          throw e;
+        },
+      );
+    }
+    return sessionPromise.current;
+  }, []);
+
+  const goTo = useCallback(
+    (next: number) => {
+      const el = scroller.current;
+      if (!el) return;
+      const clamped = Math.max(0, Math.min(items.length - 1, next));
+      el.scrollTo({ top: clamped * el.clientHeight, behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      setIndex(clamped);
+    },
+    [items.length],
+  );
+
+  const onScroll = useCallback(() => {
+    const el = scroller.current;
+    if (!el || el.clientHeight === 0) return;
+    setIndex(Math.round(el.scrollTop / el.clientHeight));
+  }, []);
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // arrow and page keys move between cards; keys meant for a button or a link inside a card are left alone
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "ArrowDown" || e.key === "PageDown") {
+      e.preventDefault();
+      goTo(index + 1);
+    } else if (e.key === "ArrowUp" || e.key === "PageUp") {
+      e.preventDefault();
+      goTo(index - 1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      goTo(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      goTo(items.length - 1);
+    }
+  };
+
+  if (items.length === 0) {
+    return (
+      <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-16 text-center" data-testid="feed-empty">
+        <h1 className="text-2xl font-semibold tracking-tight">Feed</h1>
+        <p className="text-sm font-medium">Nothing to show yet</p>
+        <p className="text-sm text-muted-foreground">Ideas appear here once a book has been added and processed. Questions appear when cards are due.</p>
+        <Button asChild size="sm" variant="outline">
+          <Link href="/library">Go to your library</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative mx-auto max-w-2xl">
+      <h1 className="sr-only">Feed</h1>
+      {!online && (
+        <p role="status" className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-sm" data-testid="feed-offline">
+          <WifiOff className="size-4 shrink-0" aria-hidden />
+          You are offline. You can read the ideas; answering a question needs a connection.
+        </p>
+      )}
+      <div
+        ref={scroller}
+        role="region"
+        aria-label="Feed"
+        tabIndex={0}
+        onScroll={onScroll}
+        onKeyDown={onKeyDown}
+        className="h-[calc(100dvh-9rem)] snap-y snap-mandatory overflow-y-auto overscroll-contain scroll-smooth outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:scroll-auto sm:h-[calc(100dvh-6rem)]"
+        data-testid="feed-scroller"
+      >
+        <ol className="m-0 list-none p-0">
+          {items.map((item, i) => (
+            <li
+              key={item.kind === "lesson" ? `l-${item.id}` : `q-${item.cardId}`}
+              aria-label={`${item.kind === "quiz" ? "Question" : "Idea"} ${i + 1} of ${items.length}`}
+              className="flex h-[calc(100dvh-9rem)] snap-start items-center justify-center px-4 sm:h-[calc(100dvh-6rem)]"
+              data-testid="feed-item"
+            >
+              {item.kind === "lesson" ? (
+                <LessonCard lesson={item} />
+              ) : (
+                <QuizCard quiz={item} online={online} getSessionId={getSessionId} onNext={() => goTo(i + 1)} isLast={i === items.length - 1} />
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex items-center justify-center gap-3">
+        <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-border bg-background/95 px-2 py-1 shadow-sm backdrop-blur">
+          <Button type="button" size="icon" variant="ghost" aria-label="Previous card" disabled={index <= 0} onClick={() => goTo(index - 1)}>
+            <ChevronUp className="size-4" aria-hidden />
+          </Button>
+          <span className="min-w-12 text-center text-xs tabular-nums text-muted-foreground" aria-live="polite" data-testid="feed-position">
+            {Math.min(index + 1, items.length)} / {items.length}
+          </span>
+          <Button type="button" size="icon" variant="ghost" aria-label="Next card" disabled={index >= items.length - 1} onClick={() => goTo(index + 1)}>
+            <ChevronDown className="size-4" aria-hidden />
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LessonCard({ lesson }: { lesson: FeedLesson }) {
+  return (
+    <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-border/40 bg-card p-5 sm:p-8" data-testid="feed-lesson">
+      <p className="text-xs uppercase tracking-wide text-muted-foreground">{lesson.bookTitle}</p>
+      <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
+      {lesson.why ? (
+        <section>
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Why it works</h3>
+          <p className="text-base leading-relaxed">{lesson.why}</p>
+        </section>
+      ) : null}
+      {lesson.action ? (
+        <section>
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">What to do</h3>
+          <p className="text-base leading-relaxed">{lesson.action}</p>
+        </section>
+      ) : null}
+    </article>
+  );
+}
+
+type QuizPhase = "asking" | "revealing" | "revealed" | "saving" | "saved";
+
+function QuizCard({ quiz, online, getSessionId, onNext, isLast }: { quiz: FeedQuiz; online: boolean; getSessionId: () => Promise<string>; onNext: () => void; isLast: boolean }) {
+  const [phase, setPhase] = useState<QuizPhase>("asking");
+  const [answer, setAnswer] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [scheduledDays, setScheduledDays] = useState<number | null>(null);
+  const shownAt = useRef<number | null>(null);
+  useEffect(() => {
+    shownAt.current = Date.now();
+  }, []);
+
+  const reveal = async () => {
+    setMessage(null);
+    setPhase("revealing");
+    try {
+      setAnswer(await revealCardAnswer(quiz.cardId));
+      setPhase("revealed");
+    } catch {
+      setPhase("asking");
+      setMessage("The answer could not be loaded. Nothing was saved. Try again.");
+    }
+  };
+
+  const rate = async (rating: Rating) => {
+    setMessage(null);
+    setPhase("saving");
+    try {
+      const sessionId = await getSessionId();
+      const elapsedMs = Math.max(0, Math.min(MAX_ELAPSED_MS, Date.now() - (shownAt.current ?? Date.now())));
+      const result = await gradeCard({ cardId: quiz.cardId, sessionId, rating, elapsedMs, answeredText: "", confidence: null });
+      setScheduledDays(result.scheduledDays);
+      setPhase("saved");
+    } catch {
+      // never the raw error text (it can carry database words); the card stays as it was, so the person can try again
+      setPhase("revealed");
+      setMessage("Your answer could not be saved. The card is unchanged. Try again.");
+    }
+  };
+
+  return (
+    <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-primary/30 bg-card p-5 sm:p-8" data-testid="feed-quiz">
+      <p className="text-xs font-medium uppercase tracking-wide text-primary">Question</p>
+      <h2 className="text-xl font-semibold leading-snug">{quiz.prompt}</h2>
+
+      {phase === "asking" || phase === "revealing" ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-muted-foreground">Think of your answer first, then check it.</p>
+          <Button type="button" onClick={reveal} disabled={!online || phase === "revealing"}>
+            {phase === "revealing" ? "Loading…" : "Show answer"}
+          </Button>
+          {!online ? <p className="text-sm text-muted-foreground">You are offline. Answering needs a connection.</p> : null}
+        </div>
+      ) : null}
+
+      {phase === "revealed" || phase === "saving" ? (
+        <div className="flex flex-col gap-3">
+          <section>
+            <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Answer</h3>
+            <p className="text-base leading-relaxed" data-testid="feed-answer">{answer}</p>
+          </section>
+          <fieldset className="flex flex-col gap-2" disabled={!online || phase === "saving"}>
+            <legend className="mb-1 text-sm text-muted-foreground">How did you do?</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {RATINGS.map((r) => (
+                <Button key={r.value} type="button" variant={r.value === 3 ? "default" : "outline"} onClick={() => rate(r.value)} title={r.hint} aria-label={`${r.label}: ${r.hint}`}>
+                  {r.label}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+          {!online ? <p className="text-sm text-muted-foreground">You are offline. Answering needs a connection.</p> : null}
+        </div>
+      ) : null}
+
+      {phase === "saved" ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium">Saved. It counts like any other review.</p>
+          {scheduledDays !== null ? <p className="text-sm text-muted-foreground">{scheduledDays < 1 ? "This card will come back today." : `This card will come back in ${Math.round(scheduledDays)} ${Math.round(scheduledDays) === 1 ? "day" : "days"}.`}</p> : null}
+          {!isLast ? (
+            <Button type="button" variant="outline" onClick={onNext}>
+              Next card
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <p role="status" aria-live="polite" className={cn("text-sm", message ? "text-destructive" : "sr-only")} data-testid="feed-message">
+        {message ?? ""}
+      </p>
+    </article>
+  );
+}
