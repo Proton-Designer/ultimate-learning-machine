@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles, Target } from "lucide-react";
+import { Lightbulb, Sparkles, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProvenanceQuote } from "./provenance-quote";
 import { ProvenanceDrillDown } from "./provenance-drill-down";
 import { MemoryStrengthBar } from "./memory-strength-bar";
 import { PromoteLessonSheet } from "@/components/promotions/promote-lesson-sheet";
+import { OwnExample } from "./own-example";
 import type { PromotionOfLesson } from "@/lib/promotions/types";
 import type { BookDetailLesson, EvidenceStrength } from "@/lib/self-mastery/types";
 
@@ -25,21 +26,18 @@ const CARD_STATE_LABEL: Record<string, string> = {
   relearning: "Relearning",
 };
 
+/** The lesson's "From your world": null = not offered; "failed" = couldn't be read just now (the lesson still reads without it). */
+export type OwnExampleState = { example: string | null; hasProfile: boolean } | "failed" | null;
+
 // readerHref: the reader page of this book, or null when it cannot be read there (the source-passage dialog then offers no link).
-export function LessonCard({ lesson, readerHref = null, promotion = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | null }) {
+// The order is the reading order: why it works, the idea, an example (the book's words, then the person's world), how to use it.
+export function LessonCard({ lesson, readerHref = null, promotion = null, own = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | null; own?: OwnExampleState }) {
   const [drillDownOpen, setDrillDownOpen] = useState(false);
   const reviewedCount = lesson.cards.filter((c) => c.state !== "new").length;
 
   return (
     <div className="flex flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5">
-      <div className="flex flex-col gap-1.5">
-        <h3 className="text-base font-semibold text-foreground">{lesson.title}</h3>
-        {lesson.coreClaim ? <p className="text-sm text-muted-foreground">{lesson.coreClaim}</p> : null}
-      </div>
-
-      <button type="button" onClick={() => setDrillDownOpen(true)} className="text-left transition-opacity hover:opacity-90">
-        <ProvenanceQuote quote={lesson.provenanceQuote} pageRef={lesson.pageRef} sectionTitle={lesson.sectionTitle} />
-      </button>
+      <h3 className="text-base font-semibold text-foreground">{lesson.title}</h3>
 
       {lesson.mechanism ? (
         <div className="flex gap-2.5">
@@ -51,11 +49,34 @@ export function LessonCard({ lesson, readerHref = null, promotion = null }: { le
         </div>
       ) : null}
 
+      {lesson.coreClaim ? (
+        <div className="flex gap-2.5">
+          <Lightbulb className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <div className="flex flex-col gap-0.5">
+            <p className="text-xs font-medium text-muted-foreground">The idea</p>
+            <p className="text-sm text-foreground">{lesson.coreClaim}</p>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="flex flex-col gap-1.5">
+        <p className="text-xs font-medium text-muted-foreground">In the book&apos;s words</p>
+        <button type="button" onClick={() => setDrillDownOpen(true)} className="text-left transition-opacity hover:opacity-90">
+          <ProvenanceQuote quote={lesson.provenanceQuote} pageRef={lesson.pageRef} sectionTitle={lesson.sectionTitle} />
+        </button>
+      </div>
+
+      {own === "failed" ? (
+        <p className="text-sm text-muted-foreground">Examples from your world couldn&apos;t be loaded just now. Reload to try again.</p>
+      ) : own ? (
+        <OwnExample lessonId={lesson.id} lessonTitle={lesson.title} initial={own.example} hasProfile={own.hasProfile} />
+      ) : null}
+
       {lesson.actionTemplate ? (
         <div className="flex gap-2.5">
           <Target className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="flex flex-col gap-0.5">
-            <p className="text-xs font-medium text-muted-foreground">Try this</p>
+            <p className="text-xs font-medium text-muted-foreground">How to use it</p>
             <p className="text-sm text-foreground">{lesson.actionTemplate}</p>
           </div>
         </div>

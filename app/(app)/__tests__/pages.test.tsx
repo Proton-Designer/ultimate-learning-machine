@@ -15,6 +15,8 @@ vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({ getDueSumm
 const getApiKeyStatuses = vi.fn();
 const getReviewSettings = vi.fn();
 const getNotificationState = vi.fn();
+const getAboutYou = vi.fn();
+vi.mock("@/app/(app)/settings/about-actions", () => ({ getAboutYou: () => getAboutYou(), saveAboutYou: vi.fn() }));
 vi.mock("@/app/(app)/settings/api-key-actions", () => ({ getApiKeyStatuses: () => getApiKeyStatuses(), saveApiKey: vi.fn(), removeApiKey: vi.fn(), testStoredKey: vi.fn() }));
 vi.mock("@/app/(app)/settings/notification-actions", () => ({ getNotificationState: () => getNotificationState(), savePushSubscription: vi.fn(), removePushSubscription: vi.fn() }));
 vi.mock("@/app/(app)/settings/review-settings-actions", () => ({ getReviewSettings: () => getReviewSettings(), saveReviewSettings: vi.fn() }));
@@ -36,6 +38,7 @@ beforeEach(() => {
   getApiKeyStatuses.mockResolvedValue([]);
   getReviewSettings.mockResolvedValue({ dailyNewLimit: 5, sessionTargetMinutes: 8 });
   getNotificationState.mockResolvedValue({ configured: false, publicKey: null, deviceCount: 0 });
+  getAboutYou.mockResolvedValue({ available: true, about: { role: "", businesses: "", goals: "" } });
 });
 
 describe("every private page checks the session first and acts on the result", () => {
@@ -137,6 +140,25 @@ describe("pages", () => {
     expect(screen.getByRole("heading", { name: "AI keys" })).toBeInTheDocument();
     expect(screen.getByText(/connected · ····9876/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/lifeos|life os|self-mastery/i);
+  });
+
+  it("settings has an About you section with the person's own words; not offered without the database file; a failed read is said", async () => {
+    getAboutYou.mockResolvedValue({ available: true, about: { role: "Owner", businesses: "", goals: "" } });
+    const { default: Settings } = await import("../settings/page");
+    const first = render(await Settings());
+    expect(screen.getByRole("heading", { name: "About you" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Your role")).toHaveValue("Owner");
+    expect(document.querySelector("section#about-you")).not.toBeNull(); // the address the lesson's link points to
+    first.unmount();
+    getAboutYou.mockResolvedValue({ available: false });
+    const second = render(await Settings());
+    expect(screen.queryByRole("heading", { name: "About you" })).toBeNull();
+    second.unmount();
+    getAboutYou.mockResolvedValue({ available: "unknown" });
+    render(await Settings());
+    expect(screen.getByRole("heading", { name: "About you" })).toBeInTheDocument();
+    expect(screen.getByText(/Couldn't load this just now/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Your role")).toBeNull();
   });
 
   it("settings has a Connected AI apps section: the person's connections with their words, from the person's own data", async () => {

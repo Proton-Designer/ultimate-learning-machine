@@ -5,6 +5,7 @@ import { PageContainer } from "@/components/shell/page-container";
 import { BookCoverChip } from "./book-cover-chip";
 import { MemoryStrengthBar } from "./memory-strength-bar";
 import { LessonCard } from "./lesson-card";
+import { loadOwnExamples } from "@/lib/self-mastery/own-context/for-book";
 import { OpenOriginalLink } from "./open-original-link";
 import { RetryBookButton } from "./retry-book-button";
 import { getBookDetail } from "@/lib/self-mastery/get-book-detail";
@@ -25,6 +26,8 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
   const now = new Date();
   // What the person is already trying in this book (a failed read only means the "Try this" buttons are shown as if nothing is running).
   const promotions: Record<string, PromotionOfLesson> = book.status === "ready" ? await getActivePromotionsForLessons(book.lessons.map((l) => l.id)).catch(() => ({})) : {};
+
+  const own = book.status === "ready" && book.lessons.length > 0 ? await loadOwnExamples(book.lessons.map((l) => l.id)) : null;
 
   return (
     <PageContainer>
@@ -117,7 +120,7 @@ export async function BookDetailView({ bookId, libraryHref }: { bookId: string; 
           <div className="flex flex-col gap-4">
             {book.lessons.map((lesson) => (
               <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">
-                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions[lesson.id] ?? null} />
+                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions[lesson.id] ?? null} own={own?.(lesson.id) ?? null} />
               </div>
             ))}
           </div>

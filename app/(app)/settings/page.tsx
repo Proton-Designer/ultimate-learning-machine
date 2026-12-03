@@ -3,6 +3,8 @@ import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { ApiKeySettings } from "@/components/settings/api-key-settings";
 import { ReviewSettings } from "@/components/settings/review-settings";
+import { AboutYouSettings } from "@/components/settings/about-you";
+import { getAboutYou } from "@/app/(app)/settings/about-actions";
 import { DeleteAccount } from "@/components/settings/delete-account";
 import { NotificationSettings } from "@/components/settings/notification-settings";
 import { ConnectedApps, type ConnectionsInitial } from "@/components/settings/connected-apps";
@@ -29,7 +31,7 @@ function Section({ id, title, children, anchor }: { id: string; title: string; c
   );
 }
 
-/** Account, review options, notifications, AI keys and connected AI apps. Every section reads only the signed-in person's own data. */
+/** Account, review options, "About you", notifications, AI keys and connected AI apps. Every section reads only the signed-in person's own data. */
 /** The connections with their dates said on the server, in the person's own time zone. */
 async function loadConnections(): Promise<ConnectionsInitial> {
   const [state, profile] = await Promise.all([Promise.resolve().then(() => getMyConnections()).catch(() => ({ ok: false as const })), Promise.resolve().then(() => getProfile()).catch(() => null)]);
@@ -53,7 +55,7 @@ async function loadConnections(): Promise<ConnectionsInitial> {
 export default async function SettingsPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const user = await requirePageUser();
   const params = (await searchParams) ?? {};
-  const [keyStatuses, reviewSettings, notificationState, connections] = await Promise.all([getApiKeyStatuses(), getReviewSettings(), getNotificationState(), loadConnections()]);
+  const [keyStatuses, reviewSettings, notificationState, connections, about] = await Promise.all([getApiKeyStatuses(), getReviewSettings(), getNotificationState(), loadConnections(), getAboutYou()]);
   const providers = PROVIDER_IDS.map((id) => ({ id, label: PROVIDERS[id].label, consoleUrl: PROVIDERS[id].consoleUrl, unlocks: PROVIDERS[id].unlocks }));
 
   return (
@@ -65,6 +67,11 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
       <Section id="review-heading" title="Review">
         <ReviewSettings initial={reviewSettings} />
       </Section>
+      {about.available === false ? null : (
+        <Section id="about-you-heading" anchor="about-you" title="About you">
+          {about.available === true ? <AboutYouSettings initial={about.about} /> : <p className="text-sm text-muted-foreground">Couldn&apos;t load this just now. Reload to try again.</p>}
+        </Section>
+      )}
       <Section id="notifications-heading" title="Notifications">
         <NotificationSettings initial={notificationState} />
       </Section>

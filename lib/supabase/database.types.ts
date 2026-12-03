@@ -259,6 +259,26 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"lesson_examples": {
+                  Row: {
+                    "example": string,"lesson_id": string,"made_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "example": string,"lesson_id": string,"made_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "example"?: string,"lesson_id"?: string,"made_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lesson_examples_lesson_fkey"
+      columns: ["user_id","lesson_id"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"lesson_promotions": {
                   Row: {
                     "accepted_text": string,"cadence": string | null,"created_at": string,"cue": string | null,"id": string,"lesson_id": string,"retired_at": string | null,"started_at": string,"user_id": string,"verdict_due_at": string
@@ -735,6 +755,20 @@ isOneToOne: false
                   }
                   Update: {
                     "created_at"?: string,"encrypted_key"?: string,"key_last4"?: string,"label"?: string | null,"provider"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"user_context": {
+                  Row: {
+                    "businesses": string,"goals": string,"role": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "businesses"?: string,"goals"?: string,"role"?: string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "businesses"?: string,"goals"?: string,"role"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     

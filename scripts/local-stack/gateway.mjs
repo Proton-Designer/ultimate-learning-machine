@@ -144,6 +144,7 @@ function logAi(line) {
   appendFileSync(AI_LOG, `${new Date().toISOString()} ${line}\n`);
 }
 const FAKE_TEXT = "This is a local fake answer. No real AI service was used.";
+let fakeExamples = 0;
 /** Plain answers: the "explain it back" check wants a JSON object with follow-up questions and gap feedback; everything else gets the plain fake sentence. */
 function fakeText(json) {
   const system = (json.messages ?? []).find((m) => m.role === "system")?.content;
@@ -154,6 +155,13 @@ function fakeText(json) {
   if (typeof system === "string" && /compare ideas that come from different books/i.test(system)) {
     const asked = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/"pair":(\d+)/g) ?? [];
     return JSON.stringify({ answers: asked.map((_, i) => ({ pair: i + 1, same: i === 0 })) });
+  }
+  // "Example from my world": the role that was sent is said back, so it can be seen what travelled; numbered, so "make again" visibly differs
+  if (typeof system === "string" && /<about_the_person>/.test(system)) {
+    const about = ((json.messages ?? []).find((m) => m.role === "user")?.content ?? "").match(/<about_the_person>\n(.*)\n<\/about_the_person>/)?.[1];
+    let role = "";
+    try { role = JSON.parse(about ?? "{}").role ?? ""; } catch { /* not JSON */ }
+    return JSON.stringify({ example: `Local fake example ${++fakeExamples}: imagine, as ${role || "yourself"}, you try this on your next piece of work. No real AI service was used.` });
   }
   return json.response_format?.type === "json_object" ? JSON.stringify({ result: FAKE_TEXT }) : FAKE_TEXT;
 }

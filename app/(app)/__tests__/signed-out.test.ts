@@ -166,6 +166,8 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/settings/connection-actions.ts": () => import("@/app/(app)/settings/connection-actions"),
       "app/(app)/feed/actions.ts": () => import("@/app/(app)/feed/actions"),
       "app/(app)/library/concepts/actions.ts": () => import("@/app/(app)/library/concepts/actions"),
+      "app/(app)/library/[bookId]/example-actions.ts": () => import("@/app/(app)/library/[bookId]/example-actions"),
+      "app/(app)/settings/about-actions.ts": () => import("@/app/(app)/settings/about-actions"),
     };
 
     // A new "use server" file must be added to this test, so it cannot ship without being checked here.
