@@ -64,7 +64,8 @@ describe("an idea's example", () => {
     applyFile();
     applyFile();
     expect(kept()).toBe("-");
-    await expect.poll(async () => (await dbA.from("lessons").select("ai_example").eq("id", lesson)).error).toBeNull();
+    // writes are checked against PostgREST's own picture of the tables, which it reads anew a moment after it is told to (a read works sooner)
+    await expect.poll(async () => (await server.from("lessons").update({ ai_example: null }).eq("id", lesson)).error, { timeout: 15_000 }).toBeNull();
   });
   it("kept with the idea when its cards are written; a second writing never overwrites it", async () => {
     await write("A baker writes it down.");
