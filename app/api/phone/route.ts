@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthedUser } from "@/lib/supabase/auth";
-import { bearerToken, runAsPhone } from "@/lib/supabase/phone-token";
+import { bearerToken, CONNECTOR_CLAIM, runAsPhone } from "@/lib/supabase/phone-token";
 import { getApiKeyStatuses, removeApiKey, saveApiKey, testStoredKey } from "@/app/(app)/settings/api-key-actions";
 import { makeOwnExample, removeOwnExample } from "@/app/(app)/library/[bookId]/example-actions";
 import { finishRecall, suggestRecallMarks } from "@/app/(app)/library/[bookId]/recall/actions";
@@ -36,6 +36,17 @@ const ACTIONS: Record<string, (args: unknown[]) => Promise<unknown>> = Object.as
   finishRecall: ([bookId, recallId, written]: unknown[]) => finishRecall(str(bookId), str(recallId), str(written)),
 });
 
+/** The token's claims. Only read AFTER getAuthedUser has verified the token (signature, expiry); a part that can't be read is no claims. */
+function claimsOf(token: string): Record<string, unknown> {
+  try {
+    const part = token.split(".")[1] ?? "";
+    const json = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as unknown;
+    return json && typeof json === "object" ? (json as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 const refuse = (message: string, status: number) => NextResponse.json({ ok: false, error: message }, { status });
 
 export async function POST(request: NextRequest) {
@@ -46,6 +57,11 @@ export async function POST(request: NextRequest) {
     const user = await getAuthedUser().catch(() => undefined);
     if (user === undefined) return refuse("ULM can't be reached right now. Wait a moment and try again.", 503);
     if (!user) return refuse("Not signed in.", 401);
+    // The AI connector's short session (made on the server, never handed out) is never a phone: a second wall in case one ever leaves.
+    if (claimsOf(token)[CONNECTOR_CLAIM]) return refuse("Not signed in.", 401);
+
+    // The phone always says how big its request is; without that the body would be read whole before it could be measured.
+    if (request.headers.get("content-length") === null) return refuse("That request needs its length.", 411);
 
     const declared = Number(request.headers.get("content-length") ?? "0");
     if (declared > MAX_BODY_BYTES) return refuse("That request is too large.", 413);

@@ -24,11 +24,14 @@ vi.mock("@/app/(app)/library/[bookId]/example-actions", () => ({ makeOwnExample:
 vi.mock("@/app/(app)/library/[bookId]/recall/actions", () => ({ finishRecall: record("finishRecall"), suggestRecallMarks: record("suggestRecallMarks") }));
 
 import { POST } from "../route";
-import { phoneToken } from "@/lib/supabase/phone-token";
+import { CONNECTOR_CLAIM, phoneToken } from "@/lib/supabase/phone-token";
 
 const TOKEN = "aaa.bbb.ccc";
-const req = (body: unknown, headers: Record<string, string> = { authorization: `Bearer ${TOKEN}` }) =>
-  new NextRequest("https://app.example.com/api/phone", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers });
+// like the phone's fetch: a string body always goes with its length
+const req = (body: unknown, headers: Record<string, string> = { authorization: `Bearer ${TOKEN}` }) => {
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  return new NextRequest("https://app.example.com/api/phone", { method: "POST", body: text, headers: { "content-length": String(Buffer.byteLength(text)), ...headers } });
+};
 
 beforeEach(() => {
   seen.length = 0;
@@ -84,6 +87,31 @@ describe("POST /api/phone", () => {
     const res = await POST(req({ action: "removeOwnExample", args: ["boom"] }));
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain("secret detail");
+  });
+
+  it("refuses the AI connector's own session token even when it is a valid sign-in", async () => {
+    const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const connector = `${part({ alg: "HS256" })}.${part({ sub: "u1", ulm_connector: true })}.sig`;
+    expect((await POST(req({ action: "getApiKeyStatuses" }, { authorization: `Bearer ${connector}` }))).status).toBe(401);
+    const person = `${part({ alg: "HS256" })}.${part({ sub: "u1" })}.sig`;
+    expect((await POST(req({ action: "getApiKeyStatuses" }, { authorization: `Bearer ${person}` }))).status).toBe(200);
+    expect(seen.map((x) => x.action)).toEqual(["getApiKeyStatuses"]);
+  });
+
+  it("the connector claim's name is the one lib/mcp/session.ts writes", async () => {
+    const { CONNECTOR_SESSION_CLAIM } = await vi.importActual<{ CONNECTOR_SESSION_CLAIM: string }>("@/lib/mcp/session");
+    expect(CONNECTOR_CLAIM).toBe(CONNECTOR_SESSION_CLAIM);
+  });
+
+  it("411 when the request doesn't say its length", async () => {
+    const r = new NextRequest("https://app.example.com/api/phone", {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode(JSON.stringify({ action: "getApiKeyStatuses" }))); c.close(); } }),
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    expect((await POST(r)).status).toBe(411);
+    expect(seen).toEqual([]);
   });
 
   it("the token's scope ends with the request", async () => {

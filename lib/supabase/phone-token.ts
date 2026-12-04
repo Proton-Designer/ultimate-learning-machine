@@ -33,3 +33,9 @@ export function runAsPhone<T>(token: string, fn: () => Promise<T>): Promise<T> {
 export function phoneToken(): string | null {
   return store.getStore() ?? null;
 }
+
+/**
+ * The claim that marks the AI connector's own session (lib/mcp/session.ts CONNECTOR_SESSION_CLAIM). Written out here because only
+ * lib/mcp/act-as.ts may import that file (route-guards test); a test pins that the two names are the same.
+ */
+export const CONNECTOR_CLAIM = "ulm_connector";
