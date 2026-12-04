@@ -22,6 +22,8 @@ vi.mock("@/app/(app)/settings/api-key-actions", () => ({
 }));
 vi.mock("@/app/(app)/library/[bookId]/example-actions", () => ({ makeOwnExample: record("makeOwnExample"), removeOwnExample: record("removeOwnExample") }));
 vi.mock("@/app/(app)/library/[bookId]/recall/actions", () => ({ finishRecall: record("finishRecall"), suggestRecallMarks: record("suggestRecallMarks") }));
+vi.mock("@/app/(app)/personal/answer-feedback-actions", () => ({ getAnswerFeedback: record("getAnswerFeedback"), getCardFeedbackState: record("getCardFeedbackState"), markCardFeedbackSeen: record("markCardFeedbackSeen") }));
+vi.mock("@/app/(app)/personal/promotion-actions", () => ({ recordVerdict: record("recordVerdict"), promoteLesson: record("promoteLesson") }));
 
 import { POST } from "../route";
 import { ServiceUnavailableError } from "@/lib/supabase/availability";
@@ -85,6 +87,23 @@ describe("POST /api/phone", () => {
     const form = seen[0].args[0] as FormData;
     expect(form).toBeInstanceOf(FormData);
     expect([form.get("provider"), form.get("key"), form.get("label"), form.get("modelTier")]).toEqual(["openai", "sk-test-123", "", "cheap"]);
+  });
+
+  it("answer feedback and check-ins: each gets its arguments in the web's shape, junk becomes empty", async () => {
+    await POST(req({ action: "getAnswerFeedback", args: ["card-1", "my answer"] }));
+    await POST(req({ action: "getCardFeedbackState", args: [{ not: "a string" }] }));
+    await POST(req({ action: "markCardFeedbackSeen", args: [["n1", 2, "n2", null]] }));
+    await POST(req({ action: "markCardFeedbackSeen", args: ["not a list"] }));
+    await POST(req({ action: "recordVerdict", args: [{ promotionId: "p1", verdict: "kept", reason: "", answered: 1 }] }));
+    await POST(req({ action: "promoteLesson", args: [{ lessonId: "l1", acceptedText: "try it" }] }));
+    expect(seen.map((x) => [x.action, x.args])).toEqual([
+      ["getAnswerFeedback", ["card-1", "my answer"]],
+      ["getCardFeedbackState", [""]],
+      ["markCardFeedbackSeen", [["n1", "n2"]]],
+      ["markCardFeedbackSeen", [[]]],
+      ["recordVerdict", [{ promotionId: "p1", verdict: "kept", reason: "", answered: 1 }]],
+      ["promoteLesson", [{ lessonId: "l1", acceptedText: "try it" }]],
+    ]);
   });
 
   it("an action that throws answers a plain 500 and never echoes the error", async () => {

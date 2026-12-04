@@ -5,6 +5,8 @@ import { bearerToken, CONNECTOR_CLAIM, runAsPhone } from "@/lib/supabase/phone-t
 import { getApiKeyStatuses, removeApiKey, saveApiKey, testStoredKey } from "@/app/(app)/settings/api-key-actions";
 import { makeOwnExample, removeOwnExample } from "@/app/(app)/library/[bookId]/example-actions";
 import { finishRecall, suggestRecallMarks } from "@/app/(app)/library/[bookId]/recall/actions";
+import { getAnswerFeedback, getCardFeedbackState, markCardFeedbackSeen } from "@/app/(app)/personal/answer-feedback-actions";
+import { promoteLesson, recordVerdict } from "@/app/(app)/personal/promotion-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +37,12 @@ const ACTIONS: Record<string, (args: unknown[]) => Promise<unknown>> = Object.as
   removeOwnExample: ([lessonId]: unknown[]) => removeOwnExample(str(lessonId)),
   suggestRecallMarks: ([bookId, recallId]: unknown[]) => suggestRecallMarks(str(bookId), str(recallId)),
   finishRecall: ([bookId, recallId, written]: unknown[]) => finishRecall(str(bookId), str(recallId), str(written)),
+  getAnswerFeedback: ([cardId, answer]: unknown[]) => getAnswerFeedback(str(cardId), str(answer)),
+  getCardFeedbackState: ([cardId]: unknown[]) => getCardFeedbackState(str(cardId)),
+  markCardFeedbackSeen: ([ids]: unknown[]) => markCardFeedbackSeen(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : []),
+  // these two read and check their own object (unknown in, validated inside)
+  recordVerdict: ([input]: unknown[]) => recordVerdict(input),
+  promoteLesson: ([input]: unknown[]) => promoteLesson(input),
 });
 
 /** The token's claims. Only read AFTER getAuthedUser has verified the token (signature, expiry); a part that can't be read is no claims. */
