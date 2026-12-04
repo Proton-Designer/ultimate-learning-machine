@@ -203,7 +203,8 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
   }
 
   // A text file has no pages. Where it is a transcript with times, the time is the place: read from the stored passage around each quote.
-  const quotedChunks = book.reader_source === "text" ? [...new Set(lessons.map((l) => l.source_chunk_id).filter((id): id is string => id !== null))] : [];
+  // a .txt made from a file, a paste, a link or a podcast: its lines may begin with times
+  const quotedChunks = ["text", "paste", "url"].includes(book.reader_source ?? "") ? [...new Set(lessons.map((l) => l.source_chunk_id).filter((id): id is string => id !== null))] : [];
   const { data: chunkRows, error: chunksError } = await readInGroups(quotedChunks, (group) =>
     untypedFrom(supabase, "source_chunks").select("id, text").eq("user_id", userId).in("id", group).returns<{ id: string; text: string }[]>(),
   );

@@ -116,6 +116,16 @@ describe("self-mastery-actions -- direct-to-storage book upload", () => {
         expect(insertedBook()).toMatchObject({ reader_source: readerSource });
       });
 
+      it("a text made from a link keeps where it came from; a picked file does not, whatever is sent with it", async () => {
+        const { prepareBookUpload } = await import("../self-mastery-actions");
+        await prepareBookUpload("A Book", "", "standard", 5_000, "essay.txt", undefined, { from: "article", link: "https://example.com/essay" });
+        expect(insertedBook()).toMatchObject({ reader_source: "url", reader_source_url: "https://example.com/essay" });
+        fromMock.mockClear();
+        await prepareBookUpload("A Book", "", "standard", 5_000, "book.pdf", undefined, { from: "article", link: "https://example.com/essay" });
+        expect(insertedBook()).toMatchObject({ reader_source: "pdf" });
+        expect(insertedBook()).not.toHaveProperty("reader_source_url");
+      });
+
       it("refuses any other file type before touching the database or Storage", async () => {
         const { prepareBookUpload } = await import("../self-mastery-actions");
 

@@ -16,6 +16,8 @@ export interface TextSource {
   title: string;
   author: string;
   text: string;
+  /** The link that was read, for an article or a YouTube video. */
+  link?: string;
 }
 
 const FIELD = "w-full rounded-md border border-input bg-transparent p-3 text-base md:text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
@@ -85,7 +87,7 @@ export function LinkSource({ onText }: { onText: (source: TextSource) => void })
           }
           const read = result.value;
           if (!read.ok) return setError(read.message);
-          onText({ from: read.kind, title: read.title, author: read.author ?? "", text: read.text });
+          onText({ from: read.kind, title: read.title, author: read.author ?? "", text: read.text, link: link.trim() });
         });
       }}
     >

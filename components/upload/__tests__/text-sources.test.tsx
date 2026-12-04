@@ -54,6 +54,7 @@ describe("pasted text", () => {
     await user.click(screen.getByRole("button", { name: "Add to library" }));
     await vi.waitFor(() => expect(upload).toHaveBeenCalled());
     expect(prepare.mock.calls[0]!.slice(0, 5)).toEqual(["My talk notes", "", "standard", expect.any(Number), "My talk notes.txt"]);
+    expect(prepare.mock.calls[0]![6]).toEqual({ from: "paste", link: undefined });
     expect(await uploadedText()).toContain("[0:40] the second made-up part");
   });
 
@@ -81,6 +82,7 @@ describe("a link", () => {
     await user.click(screen.getByRole("button", { name: "Add to library" }));
     await vi.waitFor(() => expect(upload).toHaveBeenCalled());
     expect(prepare.mock.calls[0]![4]).toBe("A talk.txt");
+    expect(prepare.mock.calls[0]![6]).toEqual({ from: "captions", link: "https://youtu.be/dQw4w9WgXcQ" });
   });
 
   it("what went wrong is said, the link stays, nothing is added", async () => {

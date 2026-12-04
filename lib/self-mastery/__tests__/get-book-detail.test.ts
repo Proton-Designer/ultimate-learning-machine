@@ -199,6 +199,12 @@ describe("getBookDetail — a long book is read in groups of 100", () => {
     });
   });
 
+  it.each(["paste", "url"])("a text added from a %s keeps its times too", async (source) => {
+    responses.books = { data: { ...BASE_BOOK, status: "ready", stage: "done", reader_source: source }, error: null };
+    const { getBookDetail } = await import("../get-book-detail");
+    expect((await getBookDetail("book-1"))?.lessons[0]?.timePlace).toBe("1:00");
+  });
+
   it("asks for 250 passages, cards' states and sections in 3 requests each", async () => {
     const { getBookDetail } = await import("../get-book-detail");
     const detail = await getBookDetail("book-1");

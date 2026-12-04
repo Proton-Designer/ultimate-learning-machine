@@ -1,6 +1,7 @@
 // Row and view types for the learning tables (`books`, `lessons`, `cards`, `card_states`, `source_chunks`). They are written by
 // hand to match the schema; once `lib/supabase/database.types.ts` is regenerated from it they can be swapped for the generated
 // ones, which should be close to a no-op.
+import { linkLabel } from "./sources/origin";
 
 export type BookStatus = "uploading" | "processing" | "ready" | "failed";
 
@@ -87,6 +88,8 @@ export interface LibraryBook {
   readerWordCount: number | null;
   /** books.reader_source, null for a book that was never imported into the reader. */
   readerSource: string | null;
+  /** books.reader_source_url: tells a web page from a YouTube video or a podcast. */
+  readerSourceUrl?: string | null;
   /** True when the focus reader can open this book now (document built, or it can be built lazily). */
   canRead: boolean;
   /** Bookmark, null until the book has been opened in the reader. pct is null when the word count is unknown. */
@@ -165,15 +168,15 @@ export interface BookDetail {
   agentWork: import("./agent-book-progress").AgentBookProgress | null;
 }
 
-/** What kind of thing a library item is ("EPUB", "PDF", "Article", "Pasted text"), or null when it is not known. */
-export function contentTypeLabel(readerSource: string | null | undefined, hasFile = false): string | null {
+/** What kind of thing a library item is, or null when it is not known. */
+export function contentTypeLabel(readerSource: string | null | undefined, hasFile = false, sourceUrl?: string | null): string | null {
   switch (readerSource) {
     case "pdf":
       return "PDF";
     case "epub":
       return "EPUB";
     case "url":
-      return "Article";
+      return linkLabel(sourceUrl);
     case "paste":
       return "Pasted text";
     case "text":

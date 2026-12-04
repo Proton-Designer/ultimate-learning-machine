@@ -124,7 +124,7 @@ export async function SelfMasteryLibrary() {
                 {book.status === "ready" ? (
                   <>
                     <span className="text-xs text-muted-foreground" data-testid="book-meta">
-                      {contentTypeLabel(book.readerSource, true)} · {book.lessonCount} lesson{book.lessonCount === 1 ? "" : "s"}
+                      {contentTypeLabel(book.readerSource, true, book.readerSourceUrl)} · {book.lessonCount} lesson{book.lessonCount === 1 ? "" : "s"}
                       {percentReadSuffix(book.readProgress?.pct)}
                     </span>
                     <MemoryStrengthBar value={book.memoryStrength} size="sm" />

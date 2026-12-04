@@ -273,6 +273,14 @@ describe("SelfMasteryLibrary", () => {
     for (const id of ["concept-map-link", "stories-link", "ask-link", "shared-link", "weekly-recap-card"]) expect(comesBefore(list, screen.getByTestId(id)), id).toBe(true);
     expect(screen.getByTestId("weekly-recap-card")).toHaveTextContent("Last week");
   });
+  it("a book's card says where it came from", async () => {
+    getDueSummary.mockResolvedValue(summary);
+    getLibrary.mockResolvedValue([book({ readerSource: "url", readerSourceUrl: "https://example.com/essay" }), book({ id: "22222222-2222-4222-8222-222222222222", readerSource: "url", readerSourceUrl: "podcast:" })]);
+    render(await SelfMasteryLibrary());
+    const list = screen.getByRole("list", { name: "Books" });
+    expect(list).toHaveTextContent("Web page · 4 lessons");
+    expect(list).toHaveTextContent("Podcast · 4 lessons");
+  });
   it("says what tells 'Add a book' from 'Import to read', where both are offered", async () => {
     getLibrary.mockResolvedValue([book({})]);
     getDueSummary.mockResolvedValue(summary);
