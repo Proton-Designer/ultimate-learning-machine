@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CandidateLesson, GeneratedCard, EntailmentCheckResult } from "./llm/types";
 import { storable } from "@/lib/self-mastery/storable-text";
+import { saveIdeaExample } from "./idea-example-store";
 
 /**
  * The WRITES of the three model stages (extracting_lessons, generating_cards, verifying_grounding), shared by two callers so there is exactly
@@ -156,6 +157,10 @@ export async function applyGeneratedCards(
       .eq("status", "archived");
     if (promoteError) throw promoteError;
   }
+
+  // after the cards: the example is an extra and never fails the stage
+  const example = args.cards.find((c) => c.ideaExample)?.ideaExample;
+  if (example) await saveIdeaExample(supabase, userId, lessonId, example);
 }
 
 /** The verdict of one entailment check. Anything but SUPPORTS rejects the lesson (recoverable status, never a delete) and drops its rank. */

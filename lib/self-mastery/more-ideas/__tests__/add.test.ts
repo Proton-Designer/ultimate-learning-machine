@@ -94,6 +94,17 @@ describe("adding one idea", () => {
     gatewayChat.mockReset().mockResolvedValueOnce(signed({ verdict: "SUPPORTS" })).mockResolvedValueOnce(signed(CARDS));
     expect(await addIdea(db(fine).client, "u", "l")).toEqual({ status: "added" });
   });
+  it("the example asked for with the questions is kept after the idea is in; a poor one, or none, keeps the idea without it", async () => {
+    for (const [example, kept] of [["A baker writes the new rule on the wall.", true], ["x".repeat(500) + ".", false], [undefined, false]] as const) {
+      gatewayChat.mockReset().mockResolvedValueOnce(said({ verdict: "SUPPORTS" })).mockResolvedValueOnce(said({ ...CARDS, example }));
+      const { client, writes } = db(fine);
+      expect(await addIdea(client, "u", "l")).toEqual({ status: "added" });
+      const saves = writes.filter((w) => (w.values as { ai_example?: string } | undefined)?.ai_example !== undefined);
+      expect(saves.map((w) => w.values)).toEqual(kept ? [{ ai_example: example }] : []);
+      if (kept) expect(writes.at(-1)).toBe(saves[0]);
+      expect(gatewayChat).toHaveBeenCalledTimes(2);
+    }
+  });
   it("leftover cards of an earlier try can't be cleared: nothing new is saved and the idea goes back to waiting", async () => {
     const { client, writes } = db({ ...fine, "cards delete": { error: { message: "x" } } });
     expect(await addIdea(client, "u", "l")).toMatchObject({ status: "failed" });

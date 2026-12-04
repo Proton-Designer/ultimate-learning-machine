@@ -1439,6 +1439,37 @@ begin
 end $$;
 commit;
 
+\echo == 5q. an idea's example (file 20261203001800): a column of the lesson, under the lesson's own rules; empty and too long are refused
+insert into auth.users (id, aud, role, email) values ('9e000000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'example@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9e000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '9e000000-0000-0000-0000-00000000000a', true);
+insert into public.books (id, title, status) values ('9e100000-0000-0000-0000-0000000000a1', 'E', 'ready');
+insert into public.book_sections (id, book_id, title) values ('9e200000-0000-0000-0000-0000000000a1', '9e100000-0000-0000-0000-0000000000a1', 'S');
+insert into public.source_chunks (id, book_id, section_id, text) values ('9e300000-0000-0000-0000-0000000000a1', '9e100000-0000-0000-0000-0000000000a1', '9e200000-0000-0000-0000-0000000000a1', 'c');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('9e400000-0000-0000-0000-0000000000a1', '9e100000-0000-0000-0000-0000000000a1', '9e200000-0000-0000-0000-0000000000a1', '9e300000-0000-0000-0000-0000000000a1', 'L', 'q');
+do $$
+begin
+  if (select ai_example from public.lessons where id = '9e400000-0000-0000-0000-0000000000a1') is not null then raise exception 'example: not empty at first'; end if;
+  update public.lessons set ai_example = 'A baker writes it down.' where id = '9e400000-0000-0000-0000-0000000000a1';
+  perform ulm_test.expect_err($q$update public.lessons set ai_example = '   ' where id = '9e400000-0000-0000-0000-0000000000a1'$q$, '23514');
+  perform ulm_test.expect_err($q$update public.lessons set ai_example = repeat('x', 401) where id = '9e400000-0000-0000-0000-0000000000a1'$q$, '23514');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+declare n bigint;
+begin
+  if exists (select 1 from public.lessons where id = '9e400000-0000-0000-0000-0000000000a1') then raise exception 'example: another person reads the lesson'; end if;
+  update public.lessons set ai_example = 'changed' where id = '9e400000-0000-0000-0000-0000000000a1';
+  get diagnostics n = row_count; if n <> 0 then raise exception 'example: another person changes it'; end if;
+end $$;
+commit;
+select public.purge_user_data('9e000000-0000-0000-0000-00000000000a');
+do $$ begin if exists (select 1 from public.lessons where id = '9e400000-0000-0000-0000-0000000000a1') then raise exception 'example: outlived the account'; end if; end $$;
+
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$
 declare r record; n bigint;

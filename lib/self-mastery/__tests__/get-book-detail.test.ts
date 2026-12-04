@@ -207,6 +207,19 @@ describe("getBookDetail — a long book is read in groups of 100", () => {
     expect(detail?.lessons).toHaveLength(MANY);
   });
 
+  it("each idea comes with its saved example, read once for the book", async () => {
+    const chains = fromMock.getMockImplementation()!;
+    fromMock.mockImplementation((table: string) => {
+      const chain = chains(table);
+      if (table === "lessons") chain.not = vi.fn(() => Promise.resolve({ data: [{ id: "l1", ai_example: "A baker writes it down." }], error: null }));
+      return chain;
+    });
+    const { getBookDetail } = await import("../get-book-detail");
+    const detail = await getBookDetail("book-1");
+    expect(detail?.lessons.map((l) => l.aiExample).filter(Boolean)).toEqual(["A baker writes it down."]);
+    expect(detail?.lessons[1]?.aiExample).toBe("A baker writes it down.");
+  });
+
   it("shows the page without times when the passages can't be read", async () => {
     responses.source_chunks = { data: null, error: { message: "down" } };
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});

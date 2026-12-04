@@ -79,6 +79,7 @@ import { isGrounded } from "./grounding";
 import type { EvidenceStrength } from "./types";
 import { classifyEvidenceStrength } from "../evidence-strength";
 import { replyJson, stripJsonFence } from "@/lib/ai/json-text";
+import { readIdeaExample } from "@/lib/self-mastery/ingestion/idea-example";
 import { passesLanguageSanity, passesClaimNotQuote, passesAntiLeak, passesCardTextSanity } from "../invariants";
 import { buildClozeCard, generateCardsForLesson } from "../cards";
 
@@ -98,7 +99,8 @@ const MAX_TOKENS_SUMMARIZE = 400;
 // skip-and-advance on exhausted attempts) is what makes a stall harmless
 // to the rest of the book regardless of how long any one call takes.
 const MAX_TOKENS_EXTRACT = 600;
-const MAX_TOKENS_CARDS = 600;
+// four questions and answers, and a short example
+const MAX_TOKENS_CARDS = 750;
 const MAX_TOKENS_ENTAILMENT = 220;
 
 /**
@@ -187,6 +189,9 @@ export { stripJsonFence };
 export const EXTRACT_LESSONS_SYSTEM_PROMPT =
   "You extract teachable lessons from book passages. Respond entirely in English regardless of the source language.";
 
+/** What every card-writing request asks for besides the questions: no extra request is made for it. */
+const EXAMPLE_ASK = "one short, concrete example of someone using this idea, in your own words, one or two complete sentences and at most 40 words.";
+
 export const GENERATE_CARDS_SYSTEM_PROMPT =
   "You write retrieval-practice study questions from a lesson, without revealing the answer in the question.";
 
@@ -266,9 +271,10 @@ Write:
 1. free_recall_prompt -- names the general topic/subject (so the reader knows which lesson this is) WITHOUT quoting or hinting at the claim's specific content words.
 2. application_prompt -- a concrete, situational "you're in situation Y" question, specific enough that answering it requires applying THIS lesson.
 3. application_answer -- a 1-2 sentence answer specific to the scenario just described, not a restatement of the generic action_template.
-4. why_prompt -- asks the reader to explain the mechanism in their own words, without revealing it.${strictnessNote}
+4. why_prompt -- asks the reader to explain the mechanism in their own words, without revealing it.
+5. example -- ${EXAMPLE_ASK}${strictnessNote}
 
-Return ONLY strict JSON: {"free_recall_prompt": "...", "application_prompt": "...", "application_answer": "...", "why_prompt": "..."}`;
+Return ONLY strict JSON: {"free_recall_prompt": "...", "application_prompt": "...", "application_answer": "...", "why_prompt": "...", "example": "..."}`;
   }
 
   /** The user prompt of one checkEntailment call (the same text the in-app path sends). */
@@ -626,6 +632,11 @@ Return ONLY strict JSON: {"results": [{"lessons": [{"title": "...", "core_claim"
    * whether the passing cards came from a single-lesson call, one slot of
    * a combined batch call, or a per-lesson fallback after a malformed
    * batch response. */
+  /** The idea's example travels with its first card to where the cards are saved (stage-apply.ts). */
+  static withExample(cards: GeneratedCard[], example: string | null): GeneratedCard[] {
+    return example && cards.length > 0 ? [{ ...cards[0]!, ideaExample: example }, ...cards.slice(1)] : cards;
+  }
+
   static finalizeCards(passing: GeneratedCard[], lesson: CandidateLesson): GeneratedCard[] {
     const cards: GeneratedCard[] = [...passing];
     if (!cards.some((c) => c.promptType === "free_recall")) {
@@ -644,6 +655,8 @@ Return ONLY strict JSON: {"results": [{"lessons": [{"title": "...", "core_claim"
     const lesson = input.lesson;
     const MAX_ATTEMPTS = 3;
     let bestPassing: GeneratedCard[] = [];
+    // an example never causes another attempt: the one of the kept attempt, else any attempt's that passed
+    let example: string | null = null;
 
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const strictnessNote =
@@ -672,11 +685,13 @@ Return ONLY strict JSON: {"results": [{"lessons": [{"title": "...", "core_claim"
 
       const { candidateCards, passing } = GatewayLlmProvider.buildCardCandidates(parsed, lesson);
       const hasFreeRecall = passing.some((c) => c.promptType === "free_recall");
+      const said = readIdeaExample(parsed["example"], lesson.provenanceQuote);
+      if (said && (!example || passing.length > bestPassing.length)) example = said;
       if (passing.length > bestPassing.length) bestPassing = passing;
       if (hasFreeRecall && passing.length === candidateCards.length) break;
     }
 
-    return GatewayLlmProvider.finalizeCards(bestPassing, lesson);
+    return GatewayLlmProvider.withExample(GatewayLlmProvider.finalizeCards(bestPassing, lesson), example);
   }
 
   /**
@@ -704,10 +719,11 @@ For each lesson write:
 2. application_prompt -- a concrete, situational "you're in situation Y" question, specific enough that answering it requires applying THIS lesson.
 3. application_answer -- a 1-2 sentence answer specific to the scenario just described, not a restatement of the generic action_template.
 4. why_prompt -- asks the reader to explain the mechanism in their own words, without revealing it.
+5. example -- ${EXAMPLE_ASK}
 
 ${lessons}
 
-Return ONLY strict JSON: {"results": [{"free_recall_prompt": "...", "application_prompt": "...", "application_answer": "...", "why_prompt": "..."}, ...]} -- exactly ${inputs.length} entries, in the SAME ORDER as the lessons above (results[i] is for Lesson i).`;
+Return ONLY strict JSON: {"results": [{"free_recall_prompt": "...", "application_prompt": "...", "application_answer": "...", "why_prompt": "...", "example": "..."}, ...]} -- exactly ${inputs.length} entries, in the SAME ORDER as the lessons above (results[i] is for Lesson i).`;
 
     const isValid = (obj: unknown): obj is { results: unknown[] } =>
       typeof obj === "object" && obj !== null && Array.isArray((obj as { results?: unknown }).results);
@@ -738,7 +754,7 @@ Return ONLY strict JSON: {"results": [{"free_recall_prompt": "...", "application
         const entry = parsed.results[i];
         if (!isCardFields(entry)) return null;
         const { passing } = GatewayLlmProvider.buildCardCandidates(entry, input.lesson);
-        return GatewayLlmProvider.finalizeCards(passing, input.lesson);
+        return GatewayLlmProvider.withExample(GatewayLlmProvider.finalizeCards(passing, input.lesson), readIdeaExample(entry["example"], input.lesson.provenanceQuote));
       }),
     };
   }

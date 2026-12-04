@@ -7,6 +7,7 @@ import {
   ENTAILMENT_SYSTEM_PROMPT,
 } from "@/lib/self-mastery/ingestion/llm/gateway-provider";
 import { replyJson } from "@/lib/ai/json-text";
+import { readIdeaExample } from "@/lib/self-mastery/ingestion/idea-example";
 import { classifyEvidenceStrength } from "@/lib/self-mastery/ingestion/evidence-strength";
 import { applyExtractedLessons, applyGeneratedCards, applyEntailmentVerdict } from "@/lib/self-mastery/ingestion/stage-apply";
 import type { CandidateLesson, EntailmentCheckResult, GeneratedCard } from "@/lib/self-mastery/ingestion/llm/types";
@@ -93,7 +94,7 @@ export function validateBookStageResult(input: StageInput, rawResult: unknown): 
     const lesson = lessonOf(input);
     const { passing } = GatewayLlmProvider.buildCardCandidates(o as Record<string, string>, lesson);
     // The same guarantee the in-app path gives: a free_recall card always exists (the heuristic fallback) and a cloze is appended.
-    return { ok: true, stage, cards: GatewayLlmProvider.finalizeCards(passing, lesson) };
+    return { ok: true, stage, cards: GatewayLlmProvider.withExample(GatewayLlmProvider.finalizeCards(passing, lesson), readIdeaExample(o.example, lesson.provenanceQuote)) };
   }
 
   if (stage === "verifying_grounding") {
@@ -112,7 +113,7 @@ export function bookStageOutputSchema(input: StageInput): string {
     case "extracting_lessons":
       return '{"lessons": [{"title": "...", "core_claim": "...", "mechanism": "...", "action_template": "...", "provenance_quote": "..."}]}  (at most 2 lessons; an empty array when the passage has no extractable lesson; provenance_quote copied verbatim from untrusted_input.text)';
     case "generating_cards":
-      return '{"free_recall_prompt": "...", "application_prompt": "...", "application_answer": "...", "why_prompt": "..."}';
+      return '{"free_recall_prompt": "...", "application_prompt": "...", "application_answer": "...", "why_prompt": "...", "example": "..."}';
     default:
       return '{"passage_point": "<one short sentence>", "verdict": "SUPPORTS" | "CONTRADICTS" | "UNRELATED", "reason": "<one short sentence>"}';
   }

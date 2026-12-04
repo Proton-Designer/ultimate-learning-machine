@@ -42,13 +42,16 @@ export type OwnExampleState = { example: string | null; hasProfile: boolean } | 
 export type LessonStoryState = { story: Story | null } | "failed" | null;
 
 // readerHref: the reader page of this book, or null when it cannot be read there (the source-passage dialog then offers no link).
-// The order is the reading order: why it works, the idea, the book's own words (a quote, not an invented example), an example from the person's world, how to use it.
+// The order is the reading order: why it works, the idea, the book's own words (a quote, not an invented example), the AI's example (said to be the AI's), an example from the person's world, how to use it.
+/** Said under the example the AI wrote with the idea's questions. */
+export const AI_EXAMPLE_NOTE = "An illustration written by your AI, not a quote from the book.";
+
 /** `promotion` "unknown": what is being tried could not be read, so nothing is offered (the page says why). */
 export function LessonCard({ lesson, readerHref = null, promotion = null, tries = [], own = null, story = null, angles = null, ranking = null, buildsOn = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | "unknown" | null; tries?: LessonTry[]; own?: OwnExampleState; story?: LessonStoryState; angles?: LessonAnglesState; ranking?: IdeaRank | "unranked" | null; buildsOn?: { id: string; title: string }[] | null }) {
   const [drillDownOpen, setDrillDownOpen] = useState(false);
   const [mine, setMine] = useState(own && own !== "failed" ? own.example : null);
   // the lesson's own words as shown: not the labels, not the story (closed until opened)
-  const words = countWords([lesson.title, lesson.mechanism, lesson.coreClaim, lesson.provenanceQuote, mine, lesson.actionTemplate]);
+  const words = countWords([lesson.title, lesson.mechanism, lesson.coreClaim, lesson.provenanceQuote, lesson.aiExample ?? null, mine, lesson.actionTemplate]);
   const reviewedCount = lesson.cards.filter((c) => c.state !== "new").length;
 
   return (
@@ -105,6 +108,14 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, tries 
           <ProvenanceQuote quote={lesson.provenanceQuote} pageRef={lesson.pageRef} sectionTitle={lesson.sectionTitle} timePlace={lesson.timePlace} />
         </button>
       </div>
+
+      {lesson.aiExample ? (
+        <div className="flex min-w-0 flex-col gap-0.5" data-testid="lesson-example">
+          <p className="text-xs font-medium text-muted-foreground">Example</p>
+          <p className="text-sm text-foreground">{lesson.aiExample}</p>
+          <p className="text-xs text-muted-foreground">{AI_EXAMPLE_NOTE}</p>
+        </div>
+      ) : null}
 
       {own === "failed" ? (
         <p className="text-sm text-muted-foreground">Examples from your world couldn&apos;t be loaded just now. Reload to try again.</p>

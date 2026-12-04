@@ -109,6 +109,8 @@ export interface BookDetailLesson {
   coreClaim: string | null;
   mechanism: string | null;
   actionTemplate: string | null;
+  /** The short example the AI wrote with this idea's questions; absent when there is none (or it couldn't be read). */
+  aiExample?: string;
   evidenceStrength: EvidenceStrength | null;
   provenanceQuote: string;
   pageRef: number | null;

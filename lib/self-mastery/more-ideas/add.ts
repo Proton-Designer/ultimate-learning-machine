@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { gatewayChat } from "@/lib/ai/gateway";
 import { NOT_SENT, notSent } from "@/lib/ai/not-sent";
 import { replyJson } from "@/lib/ai/json-text";
+import { readIdeaExample } from "@/lib/self-mastery/ingestion/idea-example";
+import { saveIdeaExample } from "@/lib/self-mastery/ingestion/idea-example-store";
 import { ENTAILMENT_SYSTEM_PROMPT, GENERATE_CARDS_SYSTEM_PROMPT, GatewayLlmProvider } from "@/lib/self-mastery/ingestion/llm/gateway-provider";
 import type { CandidateLesson, GeneratedCard } from "@/lib/self-mastery/ingestion/llm/types";
 import { storable } from "@/lib/self-mastery/storable-text";
@@ -87,7 +89,7 @@ export async function addIdea(client: TypedClient, userId: string, lessonId: str
     pageRef: lesson.page_ref ?? 0,
     sourceChunkId: lesson.source_chunk_id ?? "",
   };
-  const asked = await ask(client, userId, GENERATE_CARDS_SYSTEM_PROMPT, GatewayLlmProvider.generateCardsUserPrompt(candidate), 600, CARDS_TIMEOUT_MS, true);
+  const asked = await ask(client, userId, GENERATE_CARDS_SYSTEM_PROMPT, GatewayLlmProvider.generateCardsUserPrompt(candidate), 750, CARDS_TIMEOUT_MS, true);
   if ("stop" in asked) return asked.stop;
   const fields = asked.object;
   const whole = fields && ["free_recall_prompt", "application_prompt", "application_answer", "why_prompt"].every((k) => typeof fields[k] === "string");
@@ -96,7 +98,11 @@ export async function addIdea(client: TypedClient, userId: string, lessonId: str
     .map((c) => ({ ...c, prompt: storable(c.prompt), answer: storable(c.answer) }))
     .filter((c) => c.prompt.trim() && c.answer.trim());
   if (cards.length === 0) return { status: "failed", message: "None of the questions your AI wrote passed the checks, so the idea wasn't added." };
-  return save(client, userId, lesson, cards);
+  const added = await save(client, userId, lesson, cards);
+  // after the idea is in: its example is an extra and never undoes it
+  const example = readIdeaExample(fields["example"], candidate.provenanceQuote);
+  if (added.status === "added" && example) await saveIdeaExample(client, userId, lesson.id, example);
+  return added;
 }
 
 async function save(client: TypedClient, userId: string, lesson: { id: string; book_id: string; rank: number | null }, cards: GeneratedCard[]): Promise<AddResult> {

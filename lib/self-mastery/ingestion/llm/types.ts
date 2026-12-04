@@ -67,6 +67,8 @@ export interface GeneratedCard {
   promptType: PromptType;
   prompt: string;
   answer: string;
+  /** The AI's short example of the idea, on one card of the lesson only; saved with the lesson, not the card. */
+  ideaExample?: string;
 }
 
 export interface GradeAnswerInput {

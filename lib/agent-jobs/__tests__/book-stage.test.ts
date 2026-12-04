@@ -39,6 +39,19 @@ const job = (input: Record<string, unknown>) => ({ id: "aj-1", subjectId: BOOK, 
 beforeEach(() => vi.clearAllMocks());
 
 describe("validateBookStageResult — the stage's own parser and gates", () => {
+  it("an agent's cards may carry an example; one that is only the book's own quote is left out and the cards stand", () => {
+    const cards = { free_recall_prompt: "What does this lesson say about small changes?", application_prompt: "You can improve one habit this week. What do you pick and why?", application_answer: "Pick a small one and repeat it daily.", why_prompt: "Why do small gains matter?" };
+    const examples = (example: unknown) => {
+      const out = validateBookStageResult(cardsInput, { ...cards, example });
+      if (!out.ok || out.stage !== "generating_cards") throw new Error("refused");
+      expect(out.cards.length).toBeGreaterThan(0);
+      return out.cards.flatMap((c) => (c.ideaExample ? [c.ideaExample] : []));
+    };
+    expect(examples("A runner adds one minute each week.")).toEqual(["A runner adds one minute each week."]);
+    expect(examples(QUOTE)).toEqual([]);
+    expect(examples(undefined)).toEqual([]);
+    expect(bookStageOutputSchema(cardsInput)).toContain('"example"');
+  });
   it("an agent's result with a sign-off after the object is read; a list is still refused", () => {
     expect(validateBookStageResult(extractInput, `${JSON.stringify(goodExtract)}\nDone.`)).toMatchObject({ ok: true, stage: "extracting_lessons" });
     expect(validateBookStageResult(extractInput, "[1, 2]")).toMatchObject({ ok: false });

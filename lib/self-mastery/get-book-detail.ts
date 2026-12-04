@@ -6,6 +6,7 @@ import { untypedFrom } from "./untyped-from";
 import { looksStalled } from "./ingestion-stage";
 import { getAgentBookProgress } from "./agent-book-progress";
 import { canOpenInReader, safeOriginalUrl, toReadProgress, type BookDetail, type BookDetailLesson, type BookStatus, type EvidenceStrength, type IngestStage, type LessonCardState, type ReaderStatus } from "./types";
+import { loadIdeaExamples } from "@/lib/self-mastery/ingestion/idea-example-store";
 
 interface BookRow {
   id: string;
@@ -210,6 +211,9 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
   if (chunksError) console.error("[book page] the passages for transcript times couldn't be read", chunksError);
   const chunkText = new Map(chunkRows.map((c) => [c.id, c.text]));
 
+  // an extra: it never fails the page, and is simply not shown before its database column exists
+  const examples = await loadIdeaExamples(supabase as never, userId, bookId);
+
   const detailLessons: BookDetailLesson[] = lessons.map((l) => {
     const lessonCards = cardsByLessonId.get(l.id) ?? [];
     const lessonCardStates = lessonCards.map((c) => toCardStateForStrength(stateByCardId.get(c.id)));
@@ -232,6 +236,7 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
       coreClaim: l.core_claim,
       mechanism: l.mechanism,
       actionTemplate: l.action_template,
+      ...(examples.has(l.id) ? { aiExample: examples.get(l.id)! } : {}),
       evidenceStrength: l.evidence_strength,
       provenanceQuote: l.provenance_quote,
       pageRef: l.page_ref,
