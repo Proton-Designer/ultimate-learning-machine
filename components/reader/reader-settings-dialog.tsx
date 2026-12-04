@@ -30,7 +30,8 @@ export function ReaderSettingsDialog({
         <DialogHeader>
           <DialogTitle>Reader settings</DialogTitle>
         </DialogHeader>
-        <div className="flex max-h-[70dvh] flex-col gap-5 overflow-y-auto pr-1" data-testid="reader-settings">
+        {/* pr-3: the switch's invisible tap area reaches 12 px past it; with less room the window scrolled sideways */}
+        <div className="flex max-h-[70dvh] flex-col gap-5 overflow-y-auto pr-3" data-testid="reader-settings">
           <div className="flex flex-col gap-1.5">
             <div className="flex items-baseline justify-between">
               <Label htmlFor="reader-wpm">Speed</Label>

@@ -8,7 +8,7 @@ import { updatePassword } from "../actions";
 export default async function ResetPasswordPage() {
   await requirePageUser();
   return (
-    <AuthCard title="Choose a new password" subtitle="You opened the link from your email">
+    <AuthCard title="Choose a new password" subtitle="For the account you are signed in to">
       <AuthForm action={updatePassword} submitLabel="Update password" pendingLabel="Updating…">
         <Field id="password" label="New password" type="password" autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} />
         <Field id="confirmPassword" label="Confirm new password" type="password" autoComplete="new-password" />
