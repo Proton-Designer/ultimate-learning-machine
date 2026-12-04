@@ -39,7 +39,7 @@ export function useAutoAdvance(items: FeedItem[], index: number, goTo: (next: nu
     const item = items[index];
     const backend = createWebSpeechBackend();
     if (!backend || item?.kind !== "lesson") return;
-    const { words } = playlist([{ title: item.title, story: [item.why, item.action].filter(Boolean).join("\n") }]);
+    const { words } = playlist([{ title: item.title, story: [item.why, item.action, item.quote].filter(Boolean).join("\n") }]);
     const narrator = createNarrator({
       backend,
       words,

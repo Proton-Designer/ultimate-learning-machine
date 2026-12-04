@@ -119,6 +119,13 @@ describe("what the feed shows", () => {
     render(<FeedScreen items={items} />);
     expect(screen.queryByTestId("feed-lesson-short")).toBeNull();
   });
+  it("a card with a quote shows it under its own heading and counts its words; a card without one shows no such part", () => {
+    const quoted: FeedItem = { kind: "lesson", id: "l8", title: "T", why: "First.", action: null, bookTitle: "B", quote: "word ".repeat(150).trim() };
+    render(<FeedScreen items={[quoted, items[1]]} />);
+    expect(screen.getAllByTestId("feed-lesson-quote")).toHaveLength(1);
+    expect(screen.getByTestId("feed-lesson-quote")).toHaveTextContent(/^From the book“word .* word”$/);
+    expect(screen.getAllByTestId("feed-lesson-time").map((t) => t.textContent)).toEqual(["about 1 min read", "under 1 min read"]);
+  });
   it("one card per idea or question, each a labelled item of the feed, in the order given", () => {
     render(<FeedScreen items={items} />);
     const region = screen.getByRole("region", { name: "Feed" });
@@ -675,6 +682,14 @@ describe("auto-advance: read aloud and move on", () => {
     wait(5_000);
     expect(said).toHaveLength(0);
     expect(words()).toBe("");
+  });
+  it("reads the quote of a card that shows one, last", () => {
+    render(<FeedScreen items={[{ kind: "lesson", id: "l8", title: "T", why: "First.", action: null, bookTitle: "B", quote: "The book says so." }, items[1]]} />);
+    fireEvent.click(toggle());
+    voiceEnds();
+    voiceEnds();
+    expect(said.map((u) => u.text)).toEqual(["T.", "First.", "The book says so."]);
+    expect(position()).toBe("1 / 2");
   });
   it("reads the idea on screen at the press, moves on when the voice ends, reads the next, and stops at a question", () => {
     render(<FeedScreen items={items} />);

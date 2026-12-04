@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { countWords } from "@/lib/self-mastery/reading-time";
-import { FEED_IDEA_WORDS, firstSentences, shortIdea } from "../short";
+import { FEED_IDEA_WORDS, FEED_SHORT_WORDS, firstSentences, quoteForShort, shortIdea } from "../short";
 
 /** `n` sentences of ten words. */
 const text = (n: number, w = "word") => Array.from({ length: n }, (_, i) => `S${i} ${Array(9).fill(w).join(" ")}.`).join(" ");
@@ -31,5 +31,25 @@ describe("a feed idea reads in about a minute", () => {
   });
   it("an abbreviation inside a sentence doesn't end it", () => {
     expect(firstSentences("Use a cue, e.g. a kettle. Then stop.", 3)).toBe("Use a cue, e.g. a kettle.");
+  });
+});
+
+describe("a short feed card shows the book's own words", () => {
+  const short = { title: "T", why: text(3), action: text(2) };
+  it("whole, when the card is under half a minute and stays within a minute", () => {
+    expect(quoteForShort(short, `  ${text(5)}  `)).toBe(text(5));
+  });
+  it("not when the card already takes half a minute", () => {
+    const full = { title: "T", why: `${Array(FEED_SHORT_WORDS - 1).fill("word").join(" ")}.`, action: null };
+    expect(quoteForShort(full, "Short quote.")).toBeNull();
+    expect(quoteForShort({ ...full, title: "" }, "Short quote.")).toBe("Short quote.");
+  });
+  it("never cut: up to a minute exactly, one word more and it isn't shown", () => {
+    const room = FEED_IDEA_WORDS - countWords([short.title, short.why, short.action]);
+    expect(quoteForShort(short, Array(room).fill("q").join(" "))).not.toBeNull();
+    expect(quoteForShort(short, Array(room + 1).fill("q").join(" "))).toBeNull();
+  });
+  it("none, or one with no words: nothing is shown", () => {
+    for (const q of [null, undefined, "", "   ", "..."]) expect(quoteForShort(short, q)).toBeNull();
   });
 });
