@@ -115,6 +115,20 @@ describe("UploadBookDialog -- direct-to-storage upload", () => {
     expect(uploadOrder).toBeLessThan(finalizeOrder);
   });
 
+  it("once the book is added the window stays and says it is opening the book's page", async () => {
+    const user = userEvent.setup();
+    await openAndPickFile(user);
+    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    expect(await screen.findByText("Your book is added. Opening its page…")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open it now" })).toHaveAttribute("href", "/library/book-1");
+    expect(screen.queryByRole("button", { name: /Add to library|Uploading/ })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // closing then takes nothing back out
+    expect(cancelBookUploadMock).not.toHaveBeenCalled();
+  });
+
   // The whole point of the fix: the file's bytes never enter a FormData
   // sent to a Server Action, so a file far larger than Next's old 1MB
   // server-action body cap must go through the exact same path as a tiny

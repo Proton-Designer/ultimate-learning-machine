@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { askTwoAuthors, FEATURE, questionFor, readAnswer, SYSTEM_PROMPT, TIMEOUT_MS } from "../ask";
+import { askTwoAuthors, FEATURE, questionFor, readAnswer, SYSTEM_PROMPT, TIMEOUT_MS, withoutCodes } from "../ask";
 import { FIELD_CHARS } from "../rules";
 import { NOT_SENT } from "@/lib/ai/not-sent";
 
@@ -106,5 +106,23 @@ describe("reading the answer", () => {
   it("a fenced answer is read; the comparing line is one line", () => {
     const read = readAnswer(`\`\`\`json\n${JSON.stringify({ ...good, compare: "Both\nstart   small." })}\n\`\`\``, 3, 2)!;
     expect(read.compare).toBe("Both start small.");
+  });
+});
+
+describe("the ids the ideas were sent under", () => {
+  const clean = (t: string) => withoutCodes(t, 8, 3);
+  it("are taken out of the sentences, with their brackets", () => {
+    expect(clean("Price it higher (a2). Then ask (a8, b2) and wait [b3].")).toBe("Price it higher. Then ask and wait.");
+    expect(clean("Start small (idea a1) and test (see ideas a2 and a3), then grow (a4–a6).")).toBe("Start small and test, then grow.");
+    expect(clean("(a1) Begin.")).toBe("Begin.");
+  });
+  it("only ids that were sent: other brackets stay as written", () => {
+    for (const kept of ["Print it on paper (a9).", "Option (b4) is not one.", "Buy it (about 3 a day).", "See (a1 or so).", "Plan B2 stays outside brackets.", "(c1) is no id."]) expect(clean(kept)).toBe(kept);
+  });
+  it("in both answers and in the comparing sentence", () => {
+    const read = readAnswer(JSON.stringify({ a: { answer: "Wait (a1).", ideas: ["a1"] }, b: { answer: "Go (b1, b2).", ideas: ["b2"] }, compare: "A waits (a1) while B goes (b1)." }), 3, 2)!;
+    expect([read.a.answer, read.b.answer, read.compare]).toEqual(["Wait.", "Go.", "A waits while B goes."]);
+    expect(read.a.used).toEqual([0]);
+    expect(SYSTEM_PROMPT).toContain('Never write an id inside "answer" or "compare"');
   });
 });

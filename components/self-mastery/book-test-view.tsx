@@ -13,7 +13,7 @@ export function BookTestView({ bookId, test, timeZone }: { bookId: string; test:
   const retryAt = test.kind === "result" && !test.passed ? new Date(Date.parse(test.finishedAt) + WAIT_HOURS * 3_600_000).toISOString() : null;
   return (
     <PageContainer className="max-w-2xl">
-      <Link href={`/library/${bookId}`} className="-mb-2 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11">
+      <Link href={`/library/${bookId}`} className="-mb-2 inline-flex min-h-8 w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11">
         <ArrowLeft aria-hidden className="size-4" />
         Back to the book
       </Link>

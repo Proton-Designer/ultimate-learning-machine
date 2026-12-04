@@ -236,9 +236,9 @@ function fakeText(json) {
     try { numbers = JSON.parse(sent ?? "[]").map((p) => p.n); } catch { /* not JSON */ }
     return JSON.stringify({ pairs: numbers.map((n) => ({ n, verdict: "disagree", a: `Local fake reading of the first side of pair ${n}: no real AI service was used.`, b: `Local fake reading of the second side of pair ${n}.` })) });
   }
-  // "how would both authors handle this?": a whole made-up answer that names two ideas of the first book, one of the second, and one that was never sent
+  // "how would both authors handle this?": a whole made-up answer that names two ideas of the first book, one of the second, and one that was never sent; it also writes ids inside its sentences, as a real one did
   if (typeof system === "string" && /how the thinking of two books/i.test(system)) {
-    return JSON.stringify({ a: { answer: "Local fake answer from the first book: you would start with one small block of time. No real AI service was used.", ideas: ["a1", "a2"] }, b: { answer: "Local fake answer from the second book: you would make the first step easy.", ideas: ["b1", "b99"] }, compare: "Local fake: both start small; they differ on how often." });
+    return JSON.stringify({ a: { answer: "Local fake answer from the first book: you would start with one small block of time (a1, a2). No real AI service was used.", ideas: ["a1", "a2"] }, b: { answer: "Local fake answer from the second book: you would make the first step easy (b1).", ideas: ["b1", "b99"] }, compare: "Local fake: both start small (a1); they differ on how often (b1)." });
   }
   if (typeof system === "string" && /scenario question/i.test(system)) {
     return JSON.stringify({

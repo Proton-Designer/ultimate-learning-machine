@@ -13,7 +13,7 @@ export const FAILED_WORDS = "This book's podcast couldn't be loaded just now. Re
 function Frame({ bookId, children }: { bookId: string; children: React.ReactNode }) {
   return (
     <PageContainer className="max-w-2xl [overflow-wrap:anywhere]">
-      <Link href={`/library/${bookId}`} className="-mb-2 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11">
+      <Link href={`/library/${bookId}`} className="-mb-2 inline-flex min-h-8 w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11">
         <ArrowLeft aria-hidden className="size-4" />
         Back to the book
       </Link>

@@ -121,7 +121,7 @@ describe("agree or clash across books, as two people", () => {
     expect(await store.loadPairs(dbB, A)).toEqual({ available: true, pairs: [] });
   });
   it("an answered pair is not paid for again", async () => {
-    expect(await search.findDisagreement(dbA, A)).toEqual({ status: "failed", message: search.WORDS.none });
+    expect(await search.findDisagreement(dbA, A)).toEqual({ status: "failed", message: search.WORDS.no_more });
     expect(sent).toHaveLength(0);
   });
   it("an idea that now reads differently: the old answer is not shown, and the pair may be asked again", async () => {

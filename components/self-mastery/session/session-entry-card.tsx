@@ -76,7 +76,7 @@ export function SessionEntryCard({
       <IconChip icon={BookOpen} accent="success" />
       <div className="flex-1">
         <div className="text-sm font-medium">{label}</div>
-        <div className="text-xs text-muted-foreground">{waiting > 0 ? `ULM · ${waiting} ${dueSummary.newAllowanceSpent && due === 0 ? "new waiting" : "more waiting"}` : "ULM"}</div>
+        {waiting > 0 ? <div className="text-xs text-muted-foreground">{`${waiting} ${dueSummary.newAllowanceSpent && due === 0 ? "new waiting" : "more waiting"}`}</div> : null}
         {overLimit > 0 ? (
           <p data-testid="new-cards-over-limit" className="mt-1.5 text-xs text-muted-foreground">
             {overLimit === 1 ? "1 new card is waiting" : `${overLimit} new cards are waiting`}, but you have reached your limit for today. To study more, raise{" "}

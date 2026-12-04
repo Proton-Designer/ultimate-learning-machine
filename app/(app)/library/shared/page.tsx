@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { SharedLibrary } from "@/components/groups/shared-library";
 import { loadShared } from "@/lib/groups/load";
@@ -14,7 +15,8 @@ export default async function SharedPage() {
   const shared = await loadShared(await createClient(), user.id, getXp).catch(() => "failed" as const);
   return (
     <PageContainer className="max-w-2xl">
-      <Link href="/library" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+      <Link href="/library" className="-mb-2 inline-flex min-h-11 w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
+        <ArrowLeft aria-hidden className="size-4" />
         Library
       </Link>
       <h1 className="text-2xl font-semibold">Shared library</h1>

@@ -28,6 +28,18 @@ describe("ReaderApp", () => {
     resetBodyPinForTests();
   });
 
+  it("a first visit starts past the edition's own pages; a saved place always wins over that", () => {
+    const second = SAMPLE_DOC.chapters[1]!.firstWord;
+    expect(second).toBeGreaterThan(0);
+    const doc = { ...SAMPLE_DOC, chapters: SAMPLE_DOC.chapters.map((c, i) => (i === 0 ? { ...c, title: "Imprint" } : c)) };
+    const first = render(<ReaderApp bookId="b1" doc={doc} backHref="/library" />);
+    expect(shownWord()).toBe(dw.words[second]);
+    first.unmount();
+    localStorage.clear();
+    mount({ doc, serverPosition: { index: 3, updatedAt: 1 } });
+    expect(shownWord()).toBe(dw.words[3]);
+  });
+
   it("opens on the first word in fast mode, paused, with progress and the default speed", () => {
     mount();
     expect(shownWord()).toBe(dw.words[0]);

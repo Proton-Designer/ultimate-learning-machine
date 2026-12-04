@@ -6,6 +6,7 @@ import { ChevronLeft, Headphones, Highlighter, List, Settings2 } from "lucide-re
 import { useBodyPin } from "@/lib/client/use-body-pin";
 import { buildDocWords, chapterIndexAt } from "@/lib/reader/doc-words";
 import { findWordIndex } from "@/lib/reader/find-word";
+import { firstReadingWord } from "@/lib/reader/start-at";
 import { clampRange, rangeText, sentenceRange, type HighlightItem, type WordRange } from "@/lib/reader/highlights";
 import { effectiveSpeechRate } from "@/lib/reader/narration";
 import { WPM_STEP } from "@/lib/reader/rsvp";
@@ -98,10 +99,13 @@ export function ReaderApp({
     // Reading browser storage has to wait for mount: doing it during render would not match the server render.
     const jump =
       startAt !== null && Number.isInteger(startAt) && startAt >= 0 ? startAt : find ? findWordIndex(buildDocWords(doc).words, find) : null;
+    const saved = jump !== null ? null : pickNewestPosition(loadPosition(storage, bookId), serverPosition);
+    // never opened: past the edition's own pages. Dated 0, so that any saved place is newer.
+    const first = jump === null && !saved ? firstReadingWord(doc.chapters) : 0;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setBoot({
       settings: serverSettings ?? loadSettings(storage),
-      position: jump !== null ? { index: jump, updatedAt: Date.now() } : pickNewestPosition(loadPosition(storage, bookId), serverPosition),
+      position: jump !== null ? { index: jump, updatedAt: Date.now() } : (saved ?? (first > 0 ? { index: first, updatedAt: 0 } : null)),
       mode: jump !== null ? "page" : (loadMode(storage, bookId) ?? "rsvp"),
     });
     // Boot once per book; a later server position must not yank the reader mid-sentence.

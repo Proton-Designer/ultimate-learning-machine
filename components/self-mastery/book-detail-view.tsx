@@ -76,7 +76,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
     <PageContainer className="[&_p]:max-w-[70ch]">
       <Link
         href={libraryHref}
-        className="-mb-2 inline-flex w-fit items-center gap-1.5 max-sm:min-h-11 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        className="-mb-2 inline-flex min-h-8 w-fit items-center gap-1.5 max-sm:min-h-11 text-sm text-muted-foreground transition-colors hover:text-foreground"
         data-testid="book-detail-back"
       >
         <ArrowLeft aria-hidden className="size-4" />
