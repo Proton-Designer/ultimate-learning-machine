@@ -66,7 +66,7 @@ export function captionTrack(page: string): string | null {
 }
 
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-const decodeOnce = (s: string) =>
+export const decodeOnce = (s: string) =>
   s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, code: string) => {
     if (code[0] !== "#") return NAMED[code.toLowerCase()] ?? all;
     const n = code[1] === "x" || code[1] === "X" ? parseInt(code.slice(2), 16) : Number(code.slice(1));
