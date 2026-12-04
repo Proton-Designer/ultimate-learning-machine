@@ -11,6 +11,8 @@ import { cancelBookUpload, finalizeBookUpload, prepareBookUpload, retryBookInges
 import { readLink } from "@/app/(app)/library/source-actions";
 
 export const dynamic = "force-dynamic";
+// AI actions (an example, feedback, recall suggestions) can take longer than the host's default; 60 s is this plan's limit.
+export const maxDuration = 60;
 
 /**
  * The phone app's one door to the server (POST { action, args }). The phone signs in with Supabase itself and sends its access
