@@ -7,6 +7,8 @@ import { makeOwnExample, removeOwnExample } from "@/app/(app)/library/[bookId]/e
 import { finishRecall, suggestRecallMarks } from "@/app/(app)/library/[bookId]/recall/actions";
 import { getAnswerFeedback, getCardFeedbackState, markCardFeedbackSeen } from "@/app/(app)/personal/answer-feedback-actions";
 import { promoteLesson, recordVerdict } from "@/app/(app)/personal/promotion-actions";
+import { cancelBookUpload, finalizeBookUpload, prepareBookUpload, retryBookIngestion } from "@/app/(app)/personal/self-mastery-actions";
+import { readLink } from "@/app/(app)/library/source-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +45,22 @@ const ACTIONS: Record<string, (args: unknown[]) => Promise<unknown>> = Object.as
   // these two read and check their own object (unknown in, validated inside)
   recordVerdict: ([input]: unknown[]) => recordVerdict(input),
   promoteLesson: ([input]: unknown[]) => promoteLesson(input),
+  // Adding a book: the same three steps as the web's "Add a book" (prepare -> the phone uploads to the signed address -> finalize).
+  // Every value is checked again inside the action (size, type, title, the path is rebuilt from the person and the book).
+  prepareBookUpload: ([title, author, mode, size, filename, attemptId, origin]: unknown[]) =>
+    prepareBookUpload(
+      str(title),
+      str(author),
+      mode === "batch" ? "batch" : "standard",
+      typeof size === "number" && Number.isFinite(size) ? size : 0,
+      str(filename),
+      typeof attemptId === "string" ? attemptId : undefined,
+      origin && typeof origin === "object" ? (origin as Parameters<typeof prepareBookUpload>[6]) : undefined,
+    ),
+  finalizeBookUpload: ([bookId, path]: unknown[]) => finalizeBookUpload(str(bookId), str(path)),
+  cancelBookUpload: ([bookId]: unknown[]) => cancelBookUpload(str(bookId)),
+  retryBookIngestion: ([bookId]: unknown[]) => retryBookIngestion(str(bookId)),
+  readLink: ([link]: unknown[]) => readLink(str(link)),
 });
 
 /** The token's claims. Only read AFTER getAuthedUser has verified the token (signature, expiry); a part that can't be read is no claims. */
