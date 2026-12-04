@@ -3,13 +3,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const saveBookGoal = vi.fn();
 vi.mock("@/app/(app)/library/[bookId]/goal-actions", () => ({ saveBookGoal: (...a: unknown[]) => saveBookGoal(...a) }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { getSession: async () => ({ data: { session: {} } }) } }) }));
-import { BookGoal, GOAL_FAILED } from "../book-goal";
+import { BookGoal, GOAL_FAILED, GOAL_HINT, GOAL_HINT_SET } from "../book-goal";
 import { GoalPoints, GOAL_POINTS_FAILED, GOAL_POINTS_NONE } from "../goal-points";
 
 beforeEach(() => saveBookGoal.mockReset());
 const xp = (total: number, week: number) => ({ total, week, recall: total, freeRecall: 0, applied: 0, tests: 0 });
 
 describe("BookGoal", () => {
+  it("closed, it looks like a fold: the arrow of a summary and a line saying what is inside", () => {
+    const { container, unmount } = render(<BookGoal bookId="b1" goal={null} known={[]} />);
+    const summary = container.querySelector("summary")!;
+    expect(summary).toHaveTextContent(`Goal for this book${GOAL_HINT}`);
+    // a flex or grid summary loses the arrow the browser draws
+    expect(summary.className).not.toMatch(/(^|\s)(flex|grid|inline-flex|list-none)(\s|$)/);
+    unmount();
+    expect(render(<BookGoal bookId="b1" goal="Calm" known={[]} />).container.querySelector("summary")).toHaveTextContent(`Goal: Calm${GOAL_HINT_SET}`);
+  });
   it("saves what was typed and shows what was kept; offers the goals of other books", async () => {
     saveBookGoal.mockResolvedValue({ ok: true, goal: "Charisma" });
     const { container } = render(<BookGoal bookId="b1" goal={null} known={["Calm"]} />);

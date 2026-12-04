@@ -198,20 +198,21 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
   }
 
   return (
-    <div className="relative mx-auto max-w-2xl" onPointerDownCapture={pauseAuto} onTouchStartCapture={pauseAuto} onWheelCapture={pauseAuto} onKeyDownCapture={pauseAuto}>
+    // the scroll area is as wide as the screen, so its scroll bar sits at the edge; the cards, notes and buttons keep a reading column in the middle
+    <div className="relative" onPointerDownCapture={pauseAuto} onTouchStartCapture={pauseAuto} onWheelCapture={pauseAuto} onKeyDownCapture={pauseAuto}>
       <h1 className="sr-only">Feed</h1>
       {rankingsFailed ? (
-        <p role="status" className="mx-4 mt-3 text-sm text-muted-foreground" data-testid="feed-rankings-failed">
+        <p role="status" className="mx-auto mt-3 w-full max-w-2xl px-4 text-sm text-muted-foreground" data-testid="feed-rankings-failed">
           {RANKINGS_FAILED}
         </p>
       ) : null}
       {foundationsFailed ? (
-        <p role="status" className="mx-4 mt-3 text-sm text-muted-foreground" data-testid="feed-foundations-failed">
+        <p role="status" className="mx-auto mt-3 w-full max-w-2xl px-4 text-sm text-muted-foreground" data-testid="feed-foundations-failed">
           {FOUNDATIONS_FAILED}
         </p>
       ) : null}
       {!online && (
-        <p role="status" className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-sm" data-testid="feed-offline">
+        <p role="status" className="mx-auto mt-3 flex w-[calc(100%-2rem)] max-w-[40rem] items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-sm" data-testid="feed-offline">
           <WifiOff className="size-4 shrink-0" aria-hidden />
           You are offline. You can read the ideas; answering a question needs a connection.
         </p>
@@ -250,7 +251,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
       </div>
       {/* a solid strip as high as the room each card leaves for it: a card taller than the screen scrolls out of sight behind it, never through the buttons,
           and nothing hidden under it can be pressed */}
-      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 bg-background px-4 pt-1.5 pb-3" data-testid="feed-bar">
+      <div className="absolute bottom-0 left-1/2 flex w-full max-w-2xl -translate-x-1/2 flex-col items-center gap-2 bg-background px-4 pt-1.5 pb-3" data-testid="feed-bar">
         {/* always there once the switch is offered, so a screen reader hears the words change */}
         {auto.supported ? (
           <p role="status" className={cn("max-w-md rounded-lg border border-border bg-background/95 px-3 py-1.5 text-center text-xs text-muted-foreground shadow-sm", auto.words ? "" : "sr-only")} data-testid="feed-auto-words">
@@ -280,7 +281,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
 
 function LessonCard({ lesson }: { lesson: FeedLesson }) {
   return (
-    <article className="flex w-full min-w-0 flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-lesson">
+    <article className="flex w-full min-w-0 max-w-[40rem] flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-lesson">
       <p className="line-clamp-2 shrink-0 text-xs uppercase tracking-wide text-muted-foreground">{lesson.bookTitle}</p>
       <div className="flex flex-col gap-1">
         <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
@@ -454,7 +455,7 @@ function QuizCard({ quiz, otherCards, active, online, getSessionId, onNext, isLa
   };
 
   return (
-    <article className="flex w-full min-w-0 flex-col gap-4 rounded-2xl border border-primary/30 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-quiz">
+    <article className="flex w-full min-w-0 max-w-[40rem] flex-col gap-4 rounded-2xl border border-primary/30 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-quiz">
       <p className="text-xs font-medium uppercase tracking-wide text-primary">Question</p>
       <h2 className="text-xl font-semibold leading-snug">{quiz.prompt}</h2>
 

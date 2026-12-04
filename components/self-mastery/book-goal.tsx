@@ -8,6 +8,9 @@ import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { GOAL_MAX } from "@/lib/self-mastery/goals/rule";
 
 export const GOAL_ABOUT = "Name a side of yourself this book helps, like charisma. The points you earn with this book count there too, on the Review page.";
+/** The line under the closed fold: what opening it is for. Open, the fuller sentence inside says it, so the line steps aside. */
+export const GOAL_HINT = "Name a side of yourself this book helps";
+export const GOAL_HINT_SET = "This book's points count for it too";
 export const GOAL_FAILED = "The goals couldn't be loaded just now. Reload to try again.";
 const NOT_SAVED = "Couldn't save the goal. Nothing was changed. Try again.";
 
@@ -38,10 +41,14 @@ export function BookGoal({ bookId, goal, known }: { bookId: string; goal: string
   }
 
   return (
-    <details className="min-w-0 rounded-2xl border border-border/40 bg-card p-4" data-testid="book-goal">
-      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium [overflow-wrap:anywhere]">{saved ? `Goal: ${saved}` : "Goal for this book"}</summary>
+    <details className="group min-w-0 rounded-2xl border border-border/40 bg-card" data-testid="book-goal">
+      {/* the same look as "Tools for this book": the arrow, the name, one line on what is inside */}
+      <summary className="min-h-11 cursor-pointer p-4 [overflow-wrap:anywhere] focus-visible:outline-2">
+        <span className="text-sm font-medium text-foreground">{saved ? `Goal: ${saved}` : "Goal for this book"}</span>
+        <span className="block text-xs text-muted-foreground group-open:hidden">{saved ? GOAL_HINT_SET : GOAL_HINT}</span>
+      </summary>
       <form
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-3 px-4 pb-4"
         onSubmit={(e) => {
           e.preventDefault();
           void save(text);
