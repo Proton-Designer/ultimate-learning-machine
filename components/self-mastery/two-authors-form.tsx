@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { SignInLink } from "@/components/ui/save-problem";
@@ -62,6 +62,13 @@ export function TwoAuthorsForm({ books, noKey }: { books: FinishedBook[]; noKey:
   const [result, setResult] = useState<{ answered: Answered; asked: string } | null>(null);
   /** Set at once on a press, before anything is drawn again: two quick presses are one request. */
   const asking = useRef(false);
+  const answer = useRef<HTMLDivElement>(null);
+  // the answer lands below the form and the button: bring it into view
+  useEffect(() => {
+    if (!result) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    answer.current?.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
+  }, [result]);
   const length = asAsked(problem).length;
   const over = length - MAX_PROBLEM_CHARS;
 
@@ -133,7 +140,7 @@ export function TwoAuthorsForm({ books, noKey }: { books: FinishedBook[]; noKey:
         </p>
       ) : null}
       {result ? (
-        <div className="flex min-w-0 flex-col gap-3" data-testid="two-result">
+        <div ref={answer} className="flex min-w-0 scroll-mt-20 flex-col gap-3" data-testid="two-result">
           <h2 className="text-lg font-semibold">Answer</h2>
           <p className="text-sm text-muted-foreground">{OPINION_WORDS}</p>
           <p className="whitespace-pre-wrap text-sm">

@@ -171,3 +171,19 @@ describe("the form", () => {
     expect(screen.getByRole("link", { name: /sign in/i })).toBeInTheDocument();
   });
 });
+
+describe("the answer is brought into view", () => {
+  it("scrolls to it once it is there; a failure scrolls nowhere", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    form();
+    type("My team misses deadlines.");
+    askBothAuthors.mockResolvedValueOnce({ status: "failed", message: "no" });
+    await press();
+    expect(scroll).not.toHaveBeenCalled();
+    await press();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(screen.getByTestId("two-result"));
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+});

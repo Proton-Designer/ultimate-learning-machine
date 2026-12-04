@@ -26,7 +26,8 @@ const IDS_PER_READ = 100;
 
 export const WORDS = {
   unread: "Your ideas couldn't be read just now. Nothing was sent.",
-  none: "No further pair of ideas from different books looked close enough in topic. Nothing was sent.",
+  none: "No pair of ideas from different books looked close enough in topic. Nothing was sent.",
+  no_more: "No further pair of ideas from different books looked close enough in topic. Nothing was sent.",
   not_set_up: "Looking for disagreement isn't set up on this server yet. Nothing was sent.",
   busy: "A search is already running. Nothing more was sent: reload in a minute to see it.",
   claim_failed: "ULM couldn't start the search just now. Nothing was sent.",
@@ -82,12 +83,14 @@ export async function findDisagreement(client: TypedClient, userId: string, newC
   // everything that can stop it is looked at BEFORE anything is paid for
   let pairs: { a: { id: string; side: Side }; b: { id: string; side: Side } }[];
   let more: number;
+  let lookedBefore = false;
   try {
     const { lessons } = await fetchConceptLibrary(client, userId);
     const [matches, saved] = await Promise.all([loadVerdicts(client, userId), loadPairs(client, userId)]);
     if (!saved.available) return failed(WORDS.not_set_up);
     const concepts = buildConcepts(lessons, matches.verdicts);
     const answered = new Set((await standingPairs(client, userId, saved.pairs, concepts)).map((p) => pairKey(p.a, p.b)));
+    lookedBefore = answered.size > 0;
     const candidates = candidatePairs(lessons, concepts, answered);
     const picked = pickPairs(candidates);
     more = candidates.length - picked.length;
@@ -100,7 +103,7 @@ export async function findDisagreement(client: TypedClient, userId: string, newC
   } catch {
     return failed(WORDS.unread);
   }
-  if (pairs.length === 0) return failed(WORDS.none);
+  if (pairs.length === 0) return failed(lookedBefore ? WORDS.no_more : WORDS.none);
 
   const claim = newClaim();
   try {

@@ -13,7 +13,7 @@ import { PAIRS_PER_PRESS, VERDICT_WORDS } from "@/lib/self-mastery/pairs/rules";
 export const NO_ANSWER = "ULM didn't answer in time, so we can't tell whether the pairs were looked at. Reload to see.";
 export const FAILED_WORDS = "What your AI said about pairs of ideas couldn't be loaded just now. Reload to try again.";
 export const NOT_SET_UP_WORDS = "Looking for disagreement isn't set up on this server yet.";
-export const ASK_WORDS = `ULM picks up to ${PAIRS_PER_PRESS} pairs of ideas from different books that look closest in topic and aren't grouped (without AI). Your own AI then reads those pairs (book title, idea title, the idea, why it works and the quote): 1 request with your own key, counted against your monthly spending limit. Other pairs aren't looked at.`;
+export const ASK_WORDS = `ULM picks up to ${PAIRS_PER_PRESS} pairs of ideas from different books that look closest in topic and aren't grouped (without AI). Your own AI then reads those pairs (book title, idea title, the idea, why it works and the quote): 1 request with your own key, counted against your monthly spending limit. Other pairs aren't looked at. Without an OpenAI or Google key, newly added ideas are matched by the words they share only, so ideas that say it in other words are missed.`;
 
 /** The concept map's "agree or clash across books": the saved answers about pairs, and the button that asks. It never asks by itself. */
 export function PairClash({ view }: { view: MapPairs }) {
