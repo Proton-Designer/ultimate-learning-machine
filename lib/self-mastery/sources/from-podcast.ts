@@ -4,16 +4,15 @@ import { decodeText } from "@/lib/file-reading/text";
 import { ReaderImportError } from "@/lib/file-reading/errors";
 import { fetchUrl, parseImportUrl, type FetchOptions } from "@/lib/reader/import/url";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
-import { PAGE_FETCH } from "./from-link";
+import { PAGE_FETCH, kindOf } from "./fetch-rules";
 import { fromJson, fromTimedLines, parseFeed, transcriptTypeOf, type Feed, type TranscriptType } from "./podcast";
 import { LINK_MAX_CHARS, MIN_SOURCE_CHARS, NO_TRANSCRIPT_MESSAGE, type LinkText } from "./rules";
 import { markTranscriptTimes } from "./timestamps";
 
 /**
- * A podcast's feed and one transcript it publishes, each read once on a press. The same rules as for a link (from-link.ts: https only, never a private or local
+ * A podcast's feed and one transcript it publishes, each read once on a press. The same rules as for a link (fetch-rules.ts: https only, never a private or local
  * address, 3 redirects, 10 seconds, 5 MB, nothing of the person sent along), with only the types allowed that each of the two may have. No audio is read.
  */
-const kindOf = (contentType: string) => contentType.split(";")[0]!.trim().toLowerCase();
 export const FEED_FETCH: FetchOptions = {
   ...PAGE_FETCH,
   isTypeAllowed: (t) => ["application/rss+xml", "application/xml", "text/xml"].includes(kindOf(t)),

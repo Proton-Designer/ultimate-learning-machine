@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { SignInLink } from "@/components/ui/save-problem";
 import { readFeed, readLink, readTranscript } from "@/app/(app)/library/source-actions";
 import type { Feed } from "@/lib/self-mastery/sources/podcast";
-import { runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
+import { type SaveOutcome, runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 import { LINK_MAX_CHARS, MIN_SOURCE_CHARS, TOO_SHORT_MESSAGE } from "@/lib/self-mastery/sources/rules";
 import { markTranscriptTimes } from "@/lib/self-mastery/sources/timestamps";
 
@@ -122,6 +122,8 @@ export function feedWords(feed: Feed): string {
   return `${feed.withTranscript} of ${feed.total} ${feed.total === 1 ? "episode publishes" : "episodes publish"} a transcript ULM can read.${shown}`;
 }
 
+const READ_OPTIONS = { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: "Couldn't read that just now. Nothing was added." };
+
 /** "Podcast": the feed is read on a press, then one episode's transcript on another. */
 export function PodcastSource({ onText }: { onText: (source: TextSource) => void }) {
   const [link, setLink] = useState("");
@@ -133,13 +135,13 @@ export function PodcastSource({ onText }: { onText: (source: TextSource) => void
   /** A reply that arrives after this panel was left is dropped. */
   const here = useRef<HTMLFormElement>(null);
 
-  function run<T extends { ok: true } | { ok: false; message: string }>(key: string, call: () => Promise<T>, then: (value: Extract<T, { ok: true }>) => void) {
+  function run<T extends { ok: true } | { ok: false; message: string }>(key: string, send: () => Promise<SaveOutcome<T>>, then: (value: Extract<T, { ok: true }>) => void) {
     if (isPending) return;
     setError(null);
     setSignedOut(false);
     setReading(key);
     startTransition(async () => {
-      const result = await runSave(call, { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: "Couldn't read that just now. Nothing was added." });
+      const result = await send();
       if (!here.current?.isConnected) return;
       setReading(null);
       if (!result.ok) {
@@ -160,7 +162,7 @@ export function PodcastSource({ onText }: { onText: (source: TextSource) => void
         e.preventDefault();
         if (!link.trim()) return;
         setFeed(null);
-        run("feed", () => readFeed(link.trim()), (value) => setFeed(value.feed));
+        run("feed", () => runSave(() => readFeed(link.trim()), READ_OPTIONS), (value) => setFeed(value.feed));
       }}
     >
       <div className="flex flex-col gap-1">
@@ -201,7 +203,7 @@ export function PodcastSource({ onText }: { onText: (source: TextSource) => void
                   className="min-h-11"
                   disabled={isPending}
                   aria-label={`Use: ${e.title}`}
-                  onClick={() => run(`e${i}`, () => readTranscript(e.transcript.url, e.title, feed.title), (read) => onText({ from: read.kind, title: read.title, author: read.author ?? "", text: read.text }))}
+                  onClick={() => run(`e${i}`, () => runSave(() => readTranscript(e.transcript.url, e.title, feed.title), READ_OPTIONS), (read) => onText({ from: read.kind, title: read.title, author: read.author ?? "", text: read.text }))}
                 >
                   {reading === `e${i}` ? "Reading…" : "Use"}
                 </Button>
