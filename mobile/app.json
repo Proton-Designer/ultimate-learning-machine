@@ -39,6 +39,7 @@
     ],
     "experiments": {
       "typedRoutes": true,
+      "tsconfigPaths": false,
       "reactCompiler": true
     }
   }

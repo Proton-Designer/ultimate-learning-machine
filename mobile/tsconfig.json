@@ -3,11 +3,39 @@
   "compilerOptions": {
     "strict": true,
     "paths": {
-      "@/*": [
-        "./src/*"
+      "server-only": [
+        "./src/shims/server-only.ts"
+      ],
+      "next/cache": [
+        "./src/shims/next-cache.ts"
+      ],
+      "@/lib/supabase/client": [
+        "./src/shims/supabase-client.ts"
+      ],
+      "@/lib/supabase/auth": [
+        "./src/shims/supabase-auth.ts"
+      ],
+      "@/lib/supabase/server": [
+        "./src/shims/supabase-server.ts"
+      ],
+      "@/lib/supabase/service-role": [
+        "./src/shims/supabase-service-role.ts"
       ],
       "@/assets/*": [
         "./assets/*"
+      ],
+      "@/*": [
+        "./src/*",
+        "../*"
+      ],
+      "@supabase/supabase-js": [
+        "./node_modules/@supabase/supabase-js"
+      ],
+      "zod": [
+        "./node_modules/zod"
+      ],
+      "ts-fsrs": [
+        "./node_modules/ts-fsrs"
       ]
     }
   },
@@ -15,6 +43,7 @@
     "**/*.ts",
     "**/*.tsx",
     ".expo/types/**/*.ts",
-    "expo-env.d.ts"
+    "expo-env.d.ts",
+    "**/*.mts"
   ]
 }

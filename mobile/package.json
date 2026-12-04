@@ -30,11 +30,13 @@
     "react-native-screens": "~4.30.1",
     "react-native-web": "~0.21.4",
     "react-native-worklets": "0.13.0",
-    "ts-fsrs": "5.4.1"
+    "ts-fsrs": "5.4.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vitest": "^4.1.12"
   },
   "scripts": {
     "start": "expo start",
@@ -43,7 +45,8 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "dev": "expo start --dev-client"
+    "dev": "expo start --dev-client",
+    "test": "vitest run"
   },
   "private": true
 }
