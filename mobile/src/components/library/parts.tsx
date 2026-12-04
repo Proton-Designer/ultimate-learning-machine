@@ -35,7 +35,8 @@ export function useLoad<T>(read: () => Promise<T>, key: string): [Load<T>, () =>
     setState((s) => (s.key === key && s.status === "ok" ? s : { status: "loading", key }));
     reader.current().then(
       (data) => mine === turn.current && setState({ status: "ok", data, key }),
-      () => mine === turn.current && setState({ status: "failed", key }),
+      // a later re-read that fails keeps what is on screen, with whatever the person has typed into it
+      () => mine === turn.current && setState((s) => (s.key === key && s.status === "ok" ? s : { status: "failed", key })),
     );
   }, [key]);
   useFocusEffect(run);
