@@ -14,6 +14,8 @@ const STAND_INS = {
   "@/lib/supabase/auth": "src/shims/supabase-auth.ts",
   "@/lib/supabase/server": "src/shims/supabase-server.ts",
   "@/lib/supabase/service-role": "src/shims/supabase-service-role.ts",
+  // server work that only the web's types mention
+  "@/lib/self-mastery/ingestion/agent-stage": "src/shims/agent-stage.ts",
 };
 const NEVER = /^(next(\/|$)|node:|react-dom(\/|$))/;
 
