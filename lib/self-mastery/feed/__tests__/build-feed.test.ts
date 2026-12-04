@@ -120,6 +120,24 @@ describe("buildFeed", () => {
   });
 });
 
+describe("the quote of a short idea", () => {
+  const words = (n: number) => `Word ${Array(n - 1).fill("word").join(" ")}.`;
+  it("the swipe feed reads it and shows it on short cards only", async () => {
+    const row = (id: string, mechanism: string) => ({ id, book_id: "b", title: id, mechanism, action_template: null, provenance_quote: "The book says so.", books: { title: "B" } });
+    const { client, calls } = fakeClient({ data: [row("short", words(20)), row("middle", words(150)), row("long", `${words(150)} ${words(150)}`)], error: null });
+    fetchQueueEntries.mockResolvedValueOnce([]);
+    hydrateQueueCards.mockResolvedValueOnce([]);
+    const items = (await buildFeed(client, "user-1")) as FeedLesson[];
+    expect(Object.fromEntries(items.map((i) => [i.id, [i.quote, i.shortened]]))).toEqual({ short: ["The book says so.", undefined], middle: [undefined, undefined], long: [undefined, true] });
+    expect(calls.filter(([m, args]) => m === "select" && String(args[0]).includes("provenance_quote"))).toHaveLength(1);
+  });
+  it("the offline download doesn't ask for it", async () => {
+    const { client, calls } = fakeClient({ data: [], error: null });
+    await fetchFeedLessons(client, "user-1");
+    expect(JSON.stringify(calls)).not.toContain("provenance_quote");
+  });
+});
+
 describe("core ideas first in the feed", () => {
   /** Answers the query by name ("in") with `named`, the plain one with `plain`. */
   function two(named: unknown[], plain: unknown[]) {

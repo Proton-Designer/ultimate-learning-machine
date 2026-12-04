@@ -1439,21 +1439,72 @@ begin
 end $$;
 commit;
 
-\echo == 5q. an idea's example (file 20261203001800): a column of the lesson, under the lesson's own rules; empty and too long are refused
-insert into auth.users (id, aud, role, email) values ('9e000000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'example@ulm.test');
+\echo == 5q. how sure, in a final test (file 20261203001600): the answer keeps what was said; the earlier form still works and keeps nothing; a connector session and a signed-out caller can do neither
+insert into auth.users (id, aud, role, email) values ('9e000000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'test-sure@ulm.test');
 begin;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"9e000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '9e000000-0000-0000-0000-00000000000a', true);
-insert into public.books (id, title, status) values ('9e100000-0000-0000-0000-0000000000a1', 'E', 'ready');
+insert into public.books (id, title, status) values ('9e100000-0000-0000-0000-0000000000a1', 'Book for how sure', 'ready');
 insert into public.book_sections (id, book_id, title) values ('9e200000-0000-0000-0000-0000000000a1', '9e100000-0000-0000-0000-0000000000a1', 'S');
-insert into public.source_chunks (id, book_id, section_id, text) values ('9e300000-0000-0000-0000-0000000000a1', '9e100000-0000-0000-0000-0000000000a1', '9e200000-0000-0000-0000-0000000000a1', 'c');
-insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('9e400000-0000-0000-0000-0000000000a1', '9e100000-0000-0000-0000-0000000000a1', '9e200000-0000-0000-0000-0000000000a1', '9e300000-0000-0000-0000-0000000000a1', 'L', 'q');
+insert into public.source_chunks (id, book_id, section_id, text) values ('9e300000-0000-0000-0000-0000000000a1', '9e100000-0000-0000-0000-0000000000a1', '9e200000-0000-0000-0000-0000000000a1', 'chunk');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote)
+  select ('9e400000-0000-0000-0000-0000000000a' || g)::uuid, '9e100000-0000-0000-0000-0000000000a1', '9e200000-0000-0000-0000-0000000000a1', '9e300000-0000-0000-0000-0000000000a1', 'F' || g, 'q' from generate_series(1, 3) g;
+insert into public.cards (id, lesson_id, book_id, prompt_type, prompt, answer)
+  select ('9e500000-0000-0000-0000-0000000000a' || g)::uuid, ('9e400000-0000-0000-0000-0000000000a' || g)::uuid, '9e100000-0000-0000-0000-0000000000a1', 'free_recall', 'Q?', 'A.' from generate_series(1, 3) g;
+insert into public.card_states (card_id) select ('9e500000-0000-0000-0000-0000000000a' || g)::uuid from generate_series(1, 3) g;
+update public.card_states set state = 'review', stability = 5, difficulty = 5, reps = 1, learning_steps = 0, last_rating = 3, last_review_at = now() - interval '2 days', due_at = now() + interval '1 day'
+  where book_id = '9e100000-0000-0000-0000-0000000000a1';
+do $$
+declare
+  t uuid;
+  c uuid;
+  d uuid;
+  st jsonb := jsonb_build_object('reps', 2, 'stability', 6, 'difficulty', 5, 'due_at', now() + interval '3 days', 'state', 'review', 'learning_steps', 0);
+begin
+  t := public.start_book_test('9e100000-0000-0000-0000-0000000000a1');
+  select card_id into c from public.book_test_questions where test_id = t order by position limit 1;
+  select card_id into d from public.book_test_questions where test_id = t order by position offset 1 limit 1;
+  if public.answer_book_test(t, c, 1::smallint, 1000, 'mine', st, 'sure'::public.confidence_level)->>'status' <> 'recorded' then raise exception 'how sure: answer not recorded'; end if;
+  if public.answer_book_test(t, c, 3::smallint, 1000, 'mine', st, 'guessing'::public.confidence_level)->>'status' <> 'already' then raise exception 'how sure: an answer counted twice'; end if;
+  if (select confidence::text from public.reviews where card_id = c) <> 'sure' then raise exception 'how sure: what was said was not saved'; end if;
+  if public.answer_book_test(t, d, 3::smallint, 1000, 'mine', st)->>'status' <> 'recorded' then raise exception 'how sure: the earlier form no longer works'; end if;
+  if (select count(*) from public.reviews where card_id = d and confidence is null) <> 1 then raise exception 'how sure: the earlier form saved something as said'; end if;
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"9e000000-0000-0000-0000-00000000000a","role":"authenticated","ulm_connector":true}', true), set_config('request.jwt.claim.sub', '9e000000-0000-0000-0000-00000000000a', true);
 do $$
 begin
-  if (select ai_example from public.lessons where id = '9e400000-0000-0000-0000-0000000000a1') is not null then raise exception 'example: not empty at first'; end if;
-  update public.lessons set ai_example = 'A baker writes it down.' where id = '9e400000-0000-0000-0000-0000000000a1';
-  perform ulm_test.expect_err($q$update public.lessons set ai_example = '   ' where id = '9e400000-0000-0000-0000-0000000000a1'$q$, '23514');
-  perform ulm_test.expect_err($q$update public.lessons set ai_example = repeat('x', 401) where id = '9e400000-0000-0000-0000-0000000000a1'$q$, '23514');
+  perform ulm_test.expect_err($q$select public.answer_book_test(gen_random_uuid(), gen_random_uuid(), 3::smallint, 1, '', '{}'::jsonb, 'sure'::public.confidence_level)$q$, '42501');
+  perform ulm_test.expect_err($q$select public.answer_book_test(gen_random_uuid(), gen_random_uuid(), 3::smallint, 1, '', '{}'::jsonb)$q$, '42501');
+end $$;
+commit;
+begin;
+set local role anon;
+do $$
+begin
+  perform ulm_test.expect_err($q$select public.answer_book_test(gen_random_uuid(), gen_random_uuid(), 3::smallint, 1, '', '{}'::jsonb, 'sure'::public.confidence_level)$q$, '42501');
+  perform ulm_test.expect_err($q$select public.answer_book_test(gen_random_uuid(), gen_random_uuid(), 3::smallint, 1, '', '{}'::jsonb)$q$, '42501');
+end $$;
+commit;
+select public.purge_user_data('9e000000-0000-0000-0000-00000000000a');
+
+\echo == 5r. an idea's example (file 20261203001800): a column of the lesson, under the lesson's own rules; empty and too long are refused
+insert into auth.users (id, aud, role, email) values ('5e000000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'example@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"5e000000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '5e000000-0000-0000-0000-00000000000a', true);
+insert into public.books (id, title, status) values ('5e100000-0000-0000-0000-0000000000a1', 'E', 'ready');
+insert into public.book_sections (id, book_id, title) values ('5e200000-0000-0000-0000-0000000000a1', '5e100000-0000-0000-0000-0000000000a1', 'S');
+insert into public.source_chunks (id, book_id, section_id, text) values ('5e300000-0000-0000-0000-0000000000a1', '5e100000-0000-0000-0000-0000000000a1', '5e200000-0000-0000-0000-0000000000a1', 'c');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('5e400000-0000-0000-0000-0000000000a1', '5e100000-0000-0000-0000-0000000000a1', '5e200000-0000-0000-0000-0000000000a1', '5e300000-0000-0000-0000-0000000000a1', 'L', 'q');
+do $$
+begin
+  if (select ai_example from public.lessons where id = '5e400000-0000-0000-0000-0000000000a1') is not null then raise exception 'example: not empty at first'; end if;
+  update public.lessons set ai_example = 'A baker writes it down.' where id = '5e400000-0000-0000-0000-0000000000a1';
+  perform ulm_test.expect_err($q$update public.lessons set ai_example = '   ' where id = '5e400000-0000-0000-0000-0000000000a1'$q$, '23514');
+  perform ulm_test.expect_err($q$update public.lessons set ai_example = repeat('x', 401) where id = '5e400000-0000-0000-0000-0000000000a1'$q$, '23514');
 end $$;
 commit;
 begin;
@@ -1462,13 +1513,13 @@ select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-0000000
 do $$
 declare n bigint;
 begin
-  if exists (select 1 from public.lessons where id = '9e400000-0000-0000-0000-0000000000a1') then raise exception 'example: another person reads the lesson'; end if;
-  update public.lessons set ai_example = 'changed' where id = '9e400000-0000-0000-0000-0000000000a1';
+  if exists (select 1 from public.lessons where id = '5e400000-0000-0000-0000-0000000000a1') then raise exception 'example: another person reads the lesson'; end if;
+  update public.lessons set ai_example = 'changed' where id = '5e400000-0000-0000-0000-0000000000a1';
   get diagnostics n = row_count; if n <> 0 then raise exception 'example: another person changes it'; end if;
 end $$;
 commit;
-select public.purge_user_data('9e000000-0000-0000-0000-00000000000a');
-do $$ begin if exists (select 1 from public.lessons where id = '9e400000-0000-0000-0000-0000000000a1') then raise exception 'example: outlived the account'; end if; end $$;
+select public.purge_user_data('5e000000-0000-0000-0000-00000000000a');
+do $$ begin if exists (select 1 from public.lessons where id = '5e400000-0000-0000-0000-0000000000a1') then raise exception 'example: outlived the account'; end if; end $$;
 
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$

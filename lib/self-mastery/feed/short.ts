@@ -2,6 +2,8 @@
 import { WORDS_PER_MINUTE, countWords } from "@/lib/self-mastery/reading-time";
 
 export const FEED_IDEA_WORDS = WORDS_PER_MINUTE;
+/** Under this many words (half a minute) a card has room for the book's own words. */
+export const FEED_SHORT_WORDS = WORDS_PER_MINUTE / 2;
 
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 
@@ -22,4 +24,12 @@ export function shortIdea(idea: { title: string; why: string | null; action: str
   const why = idea.why === null ? null : firstSentences(idea.why, room - Math.min(countWords([idea.action]), Math.floor(room / 2)));
   const action = idea.action === null ? null : firstSentences(idea.action, room - countWords([why]));
   return { why, action, shortened: why !== (idea.why?.trimEnd() ?? null) || action !== (idea.action?.trimEnd() ?? null) };
+}
+
+/** The quote for a card that reads in under half a minute (card row 11): whole, or not at all when the card would pass about a minute. Null when it isn't shown. */
+export function quoteForShort(idea: { title: string; why: string | null; action: string | null }, quote: string | null | undefined): string | null {
+  const own = quote?.trim();
+  if (!own || countWords([own]) === 0) return null;
+  const words = countWords([idea.title, idea.why, idea.action]);
+  return words < FEED_SHORT_WORDS && words + countWords([own]) <= FEED_IDEA_WORDS ? own : null;
 }

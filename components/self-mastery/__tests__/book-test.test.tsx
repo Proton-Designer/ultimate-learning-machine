@@ -23,6 +23,11 @@ const click = async (name: RegExp | string) => {
     fireEvent.click(screen.getByRole("button", { name }));
   });
 };
+/** Say how sure first, then look. */
+const show = async () => {
+  await click("Sure");
+  await click("Show the answer");
+};
 let online = true;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -135,19 +140,46 @@ describe("the running test", () => {
     expect(revealCardAnswer).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Good" })).toBeNull();
     type("because");
-    await click("Show the answer");
+    await show();
     expect(revealCardAnswer).toHaveBeenCalledWith("c1");
     expect(screen.getByTestId("test-answer")).toHaveTextContent("Because spacing works.");
     expect(screen.getByRole("textbox")).toHaveAttribute("readonly");
     expect(answerBookTest).not.toHaveBeenCalled();
     expect(within(screen.getByRole("group")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Again", "Hard", "Good", "Easy"]);
   });
+  it("the answer waits until the person says how sure they are; the next question asks again", async () => {
+    runner();
+    const SAY = "Say how sure you are to see the answer.";
+    expect(screen.getByTestId("test-runner")).toHaveTextContent(SAY);
+    expect(screen.getByRole("button", { name: "Show the answer" })).toBeDisabled();
+    await click("Show the answer");
+    expect(revealCardAnswer).not.toHaveBeenCalled();
+    await click("Guessing");
+    expect(screen.getByRole("button", { name: "Guessing" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("test-runner")).not.toHaveTextContent(SAY);
+    expect(revealCardAnswer).not.toHaveBeenCalled(); // saying it shows nothing by itself
+    await click("Show the answer");
+    expect(screen.queryByRole("group", { name: "How sure are you?" })).toBeNull(); // not changed after looking
+    await click("Good");
+    expect(answerBookTest).toHaveBeenLastCalledWith("t1", "c1", 3, "", expect.any(Number), "guessing");
+    expect(screen.getByRole("button", { name: "Show the answer" })).toBeDisabled();
+    for (const name of ["Sure", "Think so", "Guessing"]) expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
+  });
+  it("a rating that did not save is sent again with the same sureness", async () => {
+    answerBookTest.mockResolvedValueOnce({ status: "failed" });
+    runner();
+    await click("Think so");
+    await click("Show the answer");
+    await click("Good");
+    await click("Good");
+    expect(answerBookTest.mock.calls.map((c) => c[5])).toEqual(["think_so", "think_so"]);
+  });
   it("a rating is saved, then the next question starts clean and takes the focus", async () => {
     runner();
     type("because");
-    await click("Show the answer");
+    await show();
     await click("Good");
-    expect(answerBookTest).toHaveBeenCalledWith("t1", "c1", 3, "because", expect.any(Number));
+    expect(answerBookTest).toHaveBeenCalledWith("t1", "c1", 3, "because", expect.any(Number), "sure");
     expect(screen.getByTestId("test-progress")).toHaveTextContent("Question 5 of 5");
     expect(screen.getByTestId("test-question")).toHaveFocus();
     expect(screen.getByRole("textbox")).toHaveValue("");
@@ -157,7 +189,7 @@ describe("the running test", () => {
   it("after the last one the page is read again: the server says the result", async () => {
     answerBookTest.mockResolvedValue({ status: "saved", finished: true });
     runner();
-    await click("Show the answer");
+    await show();
     await click("Easy");
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/passed|mastered/i)).toBeNull();
@@ -165,7 +197,7 @@ describe("the running test", () => {
   it("while saving, no second rating", async () => {
     answerBookTest.mockReturnValue(new Promise(() => {}));
     runner();
-    await click("Show the answer");
+    await show();
     await click("Good");
     for (const name of ["Again", "Hard", "Good", "Easy"]) expect(screen.getByRole("button", { name })).toBeDisabled();
     expect(screen.getByTestId("test-status")).toHaveTextContent("Saving…");
@@ -178,7 +210,7 @@ describe("the running test", () => {
     arrange();
     runner();
     type("because");
-    await click("Show the answer");
+    await show();
     await click("Good");
     expect(screen.getByTestId("test-progress")).toHaveTextContent("Question 4 of 5");
     expect(screen.getByRole("textbox")).toHaveValue("because");
@@ -188,7 +220,7 @@ describe("the running test", () => {
   it("an answer that can't be loaded is said; nothing can be rated unseen", async () => {
     revealCardAnswer.mockRejectedValue(new Error("network"));
     runner();
-    await click("Show the answer");
+    await show();
     expect(screen.getByRole("alert")).toHaveTextContent(NOT_SHOWN);
     expect(screen.queryByRole("button", { name: "Good" })).toBeNull();
   });
@@ -197,7 +229,7 @@ describe("the running test", () => {
     try {
       answerBookTest.mockReturnValue(new Promise(() => {}));
       runner();
-      await click("Show the answer");
+      await show();
       await click("Good");
       await act(() => vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS - 1));
       expect(screen.queryByRole("alert")).toBeNull();
@@ -211,13 +243,14 @@ describe("the running test", () => {
   it("offline: nothing can be asked or saved", () => {
     online = false;
     runner();
+    fireEvent.click(screen.getByRole("button", { name: "Sure" })); // so that offline is the only reason it is off
     expect(screen.getByRole("button", { name: "Show the answer" })).toBeDisabled();
     expect(screen.getByTestId("test-runner")).toHaveTextContent("You are offline.");
   });
   it("question and answer are shown as text, never as markup", async () => {
     revealCardAnswer.mockResolvedValue('<img src=x onerror="alert(1)">');
     runner();
-    await click("Show the answer");
+    await show();
     expect(screen.getByTestId("test-runner").querySelector("img")).toBeNull();
   });
 });

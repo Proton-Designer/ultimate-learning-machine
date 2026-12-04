@@ -48,6 +48,8 @@ plant() { # name file old new
 }
 
 MIG=supabase/migrations/20261203000400_book_tests.sql
+# the answer function as it is now: file 000400 puts its own back, so this one is applied after it every time
+ANS=supabase/migrations/20261203001600_test_answer_confidence.sql
 STORE=lib/self-mastery/book-test/store.ts
 ANSWER=lib/self-mastery/book-test/answer.ts
 FORBOOK=lib/self-mastery/book-test/for-book.ts
@@ -67,9 +69,18 @@ if [ "$MODE" = stack ]; then
     wanted "$1" || return 0
     n=$((n + 1))
     if ! change "$MIG" "$PLANTED" "$2" "$3"; then echo "PLANT $1: PATTERN NOT FOUND"; bad=$((bad + 1)); return; fi
-    apply < "$PLANTED" >/dev/null 2>&1 || { echo "PLANT $1: THE PLANTED FILE DID NOT APPLY"; bad=$((bad + 1)); apply < "$MIG" >/dev/null 2>&1; return; }
+    cat "$PLANTED" "$ANS" | apply >/dev/null 2>&1 || { echo "PLANT $1: THE PLANTED FILE DID NOT APPLY"; bad=$((bad + 1)); cat "$MIG" "$ANS" | apply >/dev/null 2>&1; return; }
     out=$(run_tests); rc=$?
-    apply < "$MIG" >/dev/null 2>&1 || { echo "PLANT $1: COULD NOT RESTORE"; exit 1; }
+    cat "$MIG" "$ANS" | apply >/dev/null 2>&1 || { echo "PLANT $1: COULD NOT RESTORE"; exit 1; }
+    verdict "$1" $rc "$out"
+  }
+  answerplant() { # name old new : the same for the file that holds the answer function now
+    wanted "$1" || return 0
+    n=$((n + 1))
+    if ! change "$ANS" "$PLANTED" "$2" "$3"; then echo "PLANT $1: PATTERN NOT FOUND"; bad=$((bad + 1)); return; fi
+    apply < "$PLANTED" >/dev/null 2>&1 || { echo "PLANT $1: THE PLANTED FILE DID NOT APPLY"; bad=$((bad + 1)); apply < "$ANS" >/dev/null 2>&1; return; }
+    out=$(run_tests); rc=$?
+    apply < "$ANS" >/dev/null 2>&1 || { echo "PLANT $1: COULD NOT RESTORE"; exit 1; }
     verdict "$1" $rc "$out"
   }
   sqlplant() { # name sql-that-weakens [sql-that-undoes-before-the-file-is-applied-again]
@@ -77,16 +88,17 @@ if [ "$MODE" = stack ]; then
     n=$((n + 1))
     echo "$2" | apply >/dev/null || { echo "PLANT $1: SQL FAILED"; bad=$((bad + 1)); return; }
     out=$(run_tests); rc=$?
-    { echo "${3:-select 1};"; cat "$MIG"; } | apply >/dev/null 2>&1 || { echo "PLANT $1: COULD NOT RESTORE"; exit 1; }
+    { echo "${3:-select 1};"; cat "$MIG" "$ANS"; } | apply >/dev/null 2>&1 || { echo "PLANT $1: COULD NOT RESTORE"; exit 1; }
     verdict "$1" $rc "$out"
   }
   sqlplant sql_owner_may_write "grant update on public.book_tests to authenticated; create policy zz_write on public.book_tests for update to authenticated using (user_id = auth.uid())" "drop policy zz_write on public.book_tests"
   sqlplant sql_everyone_reads "alter policy book_tests_own_row on public.book_tests using (true)"
   sqlplant sql_connector_reads "drop policy book_tests_no_connector on public.book_tests"
   sqlplant sql_signed_out_starts "grant execute on function public.start_book_test(uuid) to anon"
+  sqlplant sql_signed_out_answers "grant execute on function public.answer_book_test(uuid, uuid, smallint, integer, text, jsonb, public.confidence_level) to anon"
   sqlplant sql_two_open_tests "drop index public.book_tests_one_open_idx"
   fileplant start_connector_allowed "    raise exception 'start_book_test: not for connector sessions' using errcode = '42501';" "    null;"
-  fileplant answer_connector_allowed "    raise exception 'answer_book_test: not for connector sessions' using errcode = '42501';" "    null;"
+  answerplant answer_connector_allowed "    raise exception 'answer_book_test: not for connector sessions' using errcode = '42501';" "    null;"
   fileplant start_no_wait_for_each_other "  perform pg_advisory_xact_lock(" "  perform pg_backend_pid(); -- ("
   fileplant start_other_persons_book "if not exists (select 1 from public.books where id = p_book_id and user_id = caller and status = 'ready' and deleted_at is null) then
     raise exception 'start_book_test: book not available';" "if false then
@@ -105,15 +117,15 @@ if [ "$MODE" = stack ]; then
   fileplant paused_card_makes_learned "c.user_id = l.user_id and c.suspended_at is null and s.last_rating >= 3)" "c.user_id = l.user_id and s.last_rating >= 3)"
   fileplant archived_is_an_idea "and l.status = 'active' and b.status" "and b.status"
   fileplant overview_for_anyone "if caller is null or not exists (select 1 from public.books where id = p_book_id and user_id = caller and status = 'ready' and deleted_at is null) then" "if caller is null then"
-  fileplant answer_counted_again "  if question.rating is not null then
+  answerplant answer_counted_again "  if question.rating is not null then
     return jsonb_build_object('status', 'already', 'finished', test.finished_at is not null);
   end if;" ""
-  fileplant answer_not_one_at_a_time "  select * into test from public.book_tests where id = p_test_id and user_id = caller for update;" "  select * into test from public.book_tests where id = p_test_id and user_id = caller;"
-  fileplant answer_without_a_review "  perform public.submit_review(p_card_id, null, p_rating, p_elapsed_ms, p_answered_text, null, null, p_next_state);" ""
-  fileplant answer_binned_book "  if not exists (select 1 from public.books where id = test.book_id and user_id = caller and status = 'ready' and deleted_at is null) then" "  if false then"
-  fileplant pass_too_easy "passed = good >= ceil(total * 0.8)" "passed = good >= ceil(total * 0.5)"
-  fileplant pass_too_hard "passed = good >= ceil(total * 0.8)" "passed = good = total"
-  fileplant hard_counts_to_pass "count(*) filter (where rating >= 3) into total, good" "count(*) filter (where rating >= 2) into total, good"
+  answerplant answer_not_one_at_a_time "  select * into test from public.book_tests where id = p_test_id and user_id = caller for update;" "  select * into test from public.book_tests where id = p_test_id and user_id = caller;"
+  answerplant answer_without_a_review "  perform public.submit_review(p_card_id, null, p_rating, p_elapsed_ms, p_answered_text, null, null, p_next_state, p_confidence);" ""
+  answerplant answer_binned_book "  if not exists (select 1 from public.books where id = test.book_id and user_id = caller and status = 'ready' and deleted_at is null) then" "  if false then"
+  answerplant pass_too_easy "passed = good >= ceil(total * 0.8)" "passed = good >= ceil(total * 0.5)"
+  answerplant pass_too_hard "passed = good >= ceil(total * 0.8)" "passed = good = total"
+  answerplant hard_counts_to_pass "count(*) filter (where rating >= 3) into total, good" "count(*) filter (where rating >= 2) into total, good"
   # each "must be the person's own" rule, loosened on its own, against the server key
   fk() { # name table constraint weak real
     sqlplant "$1" "alter table public.$2 drop constraint $3; alter table public.$2 add constraint $3 $4 not valid" "delete from public.book_tests; alter table public.$2 drop constraint $3; alter table public.$2 add constraint $3 $5"
@@ -145,7 +157,7 @@ plant default_retention "$ANSWER" 'getScheduler(desiredRetention, ' 'getSchedule
 plant stale_not_retried "$ANSWER" '    if (attempt === 0 && /reps must increase by exactly 1/.test(error.message)) continue;' ''
 plant any_failure_retried "$ANSWER" '    if (attempt === 0 && /reps must increase by exactly 1/.test(error.message)) continue;' '    if (attempt === 0) continue;'
 plant refresh_after_every_answer "$ACT" '    if (saved.finished) refresh();' '    refresh();'
-plant rating_unchecked "$ACT" '!grade.success) return { status: "gone" };' 'false) return { status: "gone" };'
+plant rating_unchecked "$ACT" '!grade.success || ' 'false || '
 plant failure_said_saved "$ACT" '    return { status: "failed" };
   }
 }' '    return { status: "saved", finished: false };
@@ -169,8 +181,8 @@ plant moves_on_when_not_saved "$RUNNER" '    if (out.value.status !== "saved") {
 plant no_reread_at_the_end "$RUNNER" 'return router.refresh();' 'return;'
 plant focus_stays_behind "$RUNNER" '    if (index > 0) heading.current?.focus();' ''
 plant answer_editable_after_seeing "$RUNNER" 'readOnly={answer !== null}' 'readOnly={false}'
-plant typed_answer_dropped "$RUNNER" 'answerBookTest(testId, question.cardId, rating, text, took.current)' 'answerBookTest(testId, question.cardId, rating, "", took.current)'
-plant offline_rating_on "$RUNNER" '          <Button type="button" className="min-h-11 self-start" disabled={!online || busy !== null}' '          <Button type="button" className="min-h-11 self-start" disabled={busy !== null}'
+plant typed_answer_dropped "$RUNNER" 'answerBookTest(testId, question.cardId, rating, text, took.current, sure)' 'answerBookTest(testId, question.cardId, rating, "", took.current, sure)'
+plant offline_rating_on "$RUNNER" '<Button type="button" className="min-h-11" disabled={!online || busy !== null || sure === null}' '<Button type="button" className="min-h-11" disabled={busy !== null || sure === null}'
 plant retry_time_not_said "$VIEW" '{retryAt ? ' '{false ? '
 plant library_mark_gone "$LIB" '{marks.mastered.has(book.id) ? (' '{false ? ('
 plant missed_lessons_failure_hidden "$STORE" '  if (lessons.error) throw lessons.error;' ''
