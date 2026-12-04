@@ -48,7 +48,7 @@ async function readBody(req) {
 }
 const CORS = {
   "access-control-allow-origin": "*",
-  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info, x-upsert, cache-control, range, prefer, accept-profile, content-profile",
+  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info, x-supabase-api-version, x-upsert, cache-control, range, prefer, accept-profile, content-profile",
   "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS",
   "access-control-expose-headers": "content-range, content-length, content-type",
 };
