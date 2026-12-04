@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { countWords } from "@/lib/self-mastery/reading-time";
-import { FEED_IDEA_WORDS, FEED_SHORT_WORDS, firstSentences, quoteForShort, shortIdea } from "../short";
+import { exampleForShort, FEED_IDEA_WORDS, FEED_SHORT_WORDS, firstSentences, quoteForShort, shortIdea } from "../short";
 
 /** `n` sentences of ten words. */
 const text = (n: number, w = "word") => Array.from({ length: n }, (_, i) => `S${i} ${Array(9).fill(w).join(" ")}.`).join(" ");
@@ -51,5 +51,27 @@ describe("a short feed card shows the book's own words", () => {
   });
   it("none, or one with no words: nothing is shown", () => {
     for (const q of [null, undefined, "", "   ", "..."]) expect(quoteForShort(short, q)).toBeNull();
+  });
+});
+
+describe("a short feed card shows the AI's example too", () => {
+  const short = { title: "T", why: text(3), action: text(2) };
+  const words = (n: number) => Array(n).fill("q").join(" ");
+  const room = FEED_IDEA_WORDS - countWords([short.title, short.why, short.action]);
+  it("whole, after the quote or without one", () => {
+    expect(exampleForShort(short, text(4), ` ${text(4)} `)).toBe(text(4));
+    expect(exampleForShort(short, null, text(4))).toBe(text(4));
+  });
+  it("not when the card with its quote already takes half a minute", () => {
+    const quote = words(FEED_SHORT_WORDS - countWords([short.title, short.why, short.action]));
+    expect(exampleForShort(short, quote, "One example.")).toBeNull();
+    expect(exampleForShort(short, quote.slice(2), "One example.")).toBe("One example.");
+  });
+  it("never cut: up to a minute exactly with the quote counted, one word more and it isn't shown", () => {
+    expect(exampleForShort(short, words(10), words(room - 10))).not.toBeNull();
+    expect(exampleForShort(short, words(10), words(room - 9))).toBeNull();
+  });
+  it("none, or one with no words: nothing is shown", () => {
+    for (const e of [null, undefined, "", "   ", "..."]) expect(exampleForShort(short, null, e)).toBeNull();
   });
 });

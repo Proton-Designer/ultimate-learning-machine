@@ -21,6 +21,11 @@ export const AUTO_WORDS: Record<AutoState, string | null> = {
   voice: "The browser's voice stopped, so auto-advance is off.",
 };
 
+/** Said before the words that are not the idea's own, so a listener can tell the book's from the AI's. */
+export const SAY_QUOTE = "From the book.";
+export const SAY_EXAMPLE = "An example written by your AI.";
+const cued = (cue: string, words: string | undefined) => (words ? [cue, words] : []);
+
 const never = () => () => {};
 
 /**
@@ -39,7 +44,7 @@ export function useAutoAdvance(items: FeedItem[], index: number, goTo: (next: nu
     const item = items[index];
     const backend = createWebSpeechBackend();
     if (!backend || item?.kind !== "lesson") return;
-    const { words } = playlist([{ title: item.title, story: [item.why, item.action, item.quote].filter(Boolean).join("\n") }]);
+    const { words } = playlist([{ title: item.title, story: [item.why, item.action, ...cued(SAY_QUOTE, item.quote), ...cued(SAY_EXAMPLE, item.example)].filter(Boolean).join("\n") }]);
     const narrator = createNarrator({
       backend,
       words,

@@ -6,7 +6,8 @@ import { foundationsFirst } from "@/lib/self-mastery/foundations/rules";
 import type { Needs } from "@/lib/self-mastery/foundations/store";
 import { pickIdeas } from "./pick";
 import { loadSeen } from "./seen-store";
-import { quoteForShort, shortIdea } from "./short";
+import { loadExamplesOfIdeas } from "@/lib/self-mastery/ingestion/idea-example-store";
+import { exampleForShort, quoteForShort, shortIdea } from "./short";
 
 type TypedClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -23,6 +24,8 @@ export interface FeedLesson {
   shortened?: boolean;
   /** The book's own words, only on a card of the swipe feed that is short without them (see quoteForShort). */
   quote?: string;
+  /** The AI's example of the idea, only on a card of the swipe feed still short with its quote (see exampleForShort). Never the book's words. */
+  example?: string;
 }
 
 /** A question from a card that is due now. It carries the prompt only, never the answer (the answer is fetched after the person has tried: revealCardAnswer). */
@@ -167,7 +170,8 @@ export async function fetchSwipeLessons(client: TypedClient, userId: string, ran
   };
   const ids = pickIdeas(ideas.map((i) => ({ id: i.id, tier: feedPlace(rankings.tiers.get(i.id)), seenAt: seenAt(i.id) })), needs, FEED_MAX_LESSONS, swipes.available ? () => 0 : random);
   if (ids.length === 0) return [];
-  const { data, error } = await ownIdeas(client, userId, SWIPE_COLUMNS).in("id", ids);
+  // the examples are an extra, read apart: when they can't be read the cards are shown without them
+  const [{ data, error }, examples] = await Promise.all([ownIdeas(client, userId, SWIPE_COLUMNS).in("id", ids), loadExamplesOfIdeas(client as never, userId, ids)]);
   if (error) throw error;
   const rows = new Map(((data ?? []) as unknown as LessonRow[]).map((r) => [r.id, r]));
   return ids.flatMap((id) => {
@@ -177,7 +181,8 @@ export async function fetchSwipeLessons(client: TypedClient, userId: string, ran
     const { shortened, ...cut } = shortIdea(lesson);
     if (shortened) return [{ ...lesson, ...cut, shortened }];
     const quote = quoteForShort(lesson, row.provenance_quote);
-    return [quote === null ? lesson : { ...lesson, quote }];
+    const example = exampleForShort(lesson, quote, examples.get(id));
+    return [{ ...lesson, ...(quote === null ? {} : { quote }), ...(example === null ? {} : { example }) }];
   });
 }
 

@@ -10,6 +10,7 @@ import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import { SignInLink } from "@/components/ui/save-problem";
 import { sendQuietly } from "@/lib/client/send-quietly";
 import { ProvenanceQuote } from "@/components/self-mastery/provenance-quote";
+import { AI_EXAMPLE_NOTE } from "@/lib/self-mastery/example-note";
 import { useAutoAdvance } from "./use-auto-advance";
 import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
@@ -245,7 +246,7 @@ function LessonCard({ lesson }: { lesson: FeedLesson }) {
         <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
         {/* the words of this card, which shows less of a lesson than the book page does */}
         <p className="text-xs text-muted-foreground" data-testid="feed-lesson-time">
-          {readingTime(countWords([lesson.title, lesson.why, lesson.action, lesson.quote]))}
+          {readingTime(countWords([lesson.title, lesson.why, lesson.action, lesson.quote, lesson.example]))}
         </p>
       </div>
       {lesson.why ? (
@@ -264,6 +265,13 @@ function LessonCard({ lesson }: { lesson: FeedLesson }) {
         <section data-testid="feed-lesson-quote">
           <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">From the book</h3>
           <ProvenanceQuote quote={lesson.quote} />
+        </section>
+      ) : null}
+      {lesson.example ? (
+        <section data-testid="feed-lesson-example">
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Example</h3>
+          <p className="text-base leading-relaxed">{lesson.example}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{AI_EXAMPLE_NOTE}</p>
         </section>
       ) : null}
       {lesson.shortened && lesson.bookId ? (

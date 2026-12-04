@@ -16,13 +16,21 @@ export async function saveIdeaExample(client: SupabaseClient, userId: string, le
   }
 }
 
-/** Lesson id -> its saved example, for one book, in one read. Empty when it can't be read. */
-export async function loadIdeaExamples(client: SupabaseClient, userId: string, bookId: string): Promise<Map<string, string>> {
+/** Lesson id -> its saved example. Empty when they can't be read. */
+async function examplesFrom(read: () => PromiseLike<{ data: unknown; error: unknown }>): Promise<Map<string, string>> {
   try {
-    const { data, error } = await client.from("lessons").select("id, ai_example").eq("user_id", userId).eq("book_id", bookId).not("ai_example", "is", null);
+    const { data, error } = await read();
     if (error) return new Map();
     return new Map(((data ?? []) as { id: string; ai_example: string | null }[]).flatMap((row) => (row.ai_example ? [[row.id, row.ai_example] as const] : [])));
   } catch {
     return new Map();
   }
 }
+
+/** The examples of one book's ideas, in one read. */
+export const loadIdeaExamples = (client: SupabaseClient, userId: string, bookId: string) =>
+  examplesFrom(() => client.from("lessons").select("id, ai_example").eq("user_id", userId).eq("book_id", bookId).not("ai_example", "is", null));
+
+/** The examples of a handful of ideas of any books (the feed's cards): their ids travel in the address of the read, so not for a long list. */
+export const loadExamplesOfIdeas = async (client: SupabaseClient, userId: string, lessonIds: readonly string[]) =>
+  lessonIds.length === 0 ? new Map<string, string>() : examplesFrom(() => client.from("lessons").select("id, ai_example").eq("user_id", userId).in("id", [...lessonIds]).not("ai_example", "is", null));

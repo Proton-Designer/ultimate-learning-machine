@@ -33,3 +33,14 @@ export function quoteForShort(idea: { title: string; why: string | null; action:
   const words = countWords([idea.title, idea.why, idea.action]);
   return words < FEED_SHORT_WORDS && words + countWords([own]) <= FEED_IDEA_WORDS ? own : null;
 }
+
+/**
+ * The idea's saved example (the AI's words) on the same card, after the quote it shows: only while the card with that quote still reads in under half a
+ * minute, whole, and only if the card then stays within about a minute. Null when it isn't shown.
+ */
+export function exampleForShort(idea: { title: string; why: string | null; action: string | null }, quote: string | null, example: string | null | undefined): string | null {
+  const own = example?.trim();
+  if (!own || countWords([own]) === 0) return null;
+  const words = countWords([idea.title, idea.why, idea.action, quote]);
+  return words < FEED_SHORT_WORDS && words + countWords([own]) <= FEED_IDEA_WORDS ? own : null;
+}

@@ -135,6 +135,7 @@ describe("the quote of a short idea", () => {
     const { client, calls } = fakeClient({ data: [], error: null });
     await fetchFeedLessons(client, "user-1");
     expect(JSON.stringify(calls)).not.toContain("provenance_quote");
+    expect(JSON.stringify(calls)).not.toContain("ai_example");
   });
 });
 
@@ -202,5 +203,43 @@ describe("foundations in the feed", () => {
     const out = await fetchFeedLessons(plain(rows), "u1", undefined, new Map([["p0", [`p${FEED_MAX_LESSONS}`]]]));
     expect(out).toHaveLength(FEED_MAX_LESSONS);
     expect(out.slice(0, 2).map((l) => l.id)).toEqual([`p${FEED_MAX_LESSONS}`, "p0"]);
+  });
+});
+
+describe("the example of a short idea", () => {
+  const words = (n: number) => `Word ${Array(n - 1).fill("word").join(" ")}.`;
+  const row = (id: string, mechanism: string) => ({ id, book_id: "b", title: id, mechanism, action_template: null, provenance_quote: "The book says so.", books: { title: "B" } });
+  const rows = [row("short", words(20)), row("middle", words(150)), row("long", `${words(150)} ${words(150)}`)];
+  /** The examples are read apart from the cards, so the stand-in answers that one read on its own. */
+  function swipeClient(examples: { data: unknown; error: unknown }) {
+    const asked: [string, unknown[]][][] = [];
+    const from = () => {
+      const calls: [string, unknown[]][] = [];
+      asked.push(calls);
+      const builder: Record<string, unknown> = {};
+      for (const name of ["select", "eq", "not", "is", "order", "limit", "range", "in"]) builder[name] = (...args: unknown[]) => (calls.push([name, args]), builder);
+      builder.then = (resolve: (v: unknown) => unknown) => Promise.resolve(calls.some(([m, a]) => m === "select" && a[0] === "id, ai_example") ? examples : { data: rows, error: null }).then(resolve);
+      return builder;
+    };
+    return { client: { from } as never, asked };
+  }
+  async function feed(examples: { data: unknown; error: unknown }) {
+    const { client, asked } = swipeClient(examples);
+    fetchQueueEntries.mockResolvedValueOnce([]);
+    hydrateQueueCards.mockResolvedValueOnce([]);
+    return { items: (await buildFeed(client, "user-1")) as FeedLesson[], asked };
+  }
+  const shown = (items: FeedLesson[]) => Object.fromEntries(items.map((i) => [i.id, i.example]));
+
+  it("on short cards only, read for the person's own ideas on this visit", async () => {
+    const { items, asked } = await feed({ data: rows.map((r) => ({ id: r.id, ai_example: `A baker, ${r.id}.` })), error: null });
+    expect(shown(items)).toEqual({ short: "A baker, short.", middle: undefined, long: undefined });
+    const read = asked.find((calls) => calls.some(([m, a]) => m === "select" && a[0] === "id, ai_example"))!;
+    expect(read).toContainEqual(["eq", ["user_id", "user-1"]]);
+    expect(read).toContainEqual(["in", ["id", ["short", "middle", "long"]]]);
+  });
+  it("examples that can't be read leave the feed as it was", async () => {
+    const { items } = await feed({ data: null, error: { code: "42703", message: "no column" } });
+    expect(items.map((i) => [i.id, i.quote, i.example])).toEqual([["short", "The book says so.", undefined], ["middle", undefined, undefined], ["long", undefined, undefined]]);
   });
 });

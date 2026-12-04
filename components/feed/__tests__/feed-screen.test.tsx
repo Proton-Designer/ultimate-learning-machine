@@ -126,6 +126,13 @@ describe("what the feed shows", () => {
     expect(screen.getByTestId("feed-lesson-quote")).toHaveTextContent(/^From the book“word .* word”$/);
     expect(screen.getAllByTestId("feed-lesson-time").map((t) => t.textContent)).toEqual(["about 1 min read", "under 1 min read"]);
   });
+  it("a card with an example shows it, says the AI wrote it and counts its words; a card without one shows no such part", () => {
+    const withOne: FeedItem = { kind: "lesson", id: "l8", title: "T", why: "First.", action: null, bookTitle: "B", example: "word ".repeat(350).trim() };
+    render(<FeedScreen items={[withOne, items[1]]} />);
+    expect(screen.getAllByTestId("feed-lesson-example")).toHaveLength(1);
+    expect(screen.getByTestId("feed-lesson-example")).toHaveTextContent(/^Exampleword .* wordAn illustration written by your AI, not a quote from the book\.$/);
+    expect(screen.getAllByTestId("feed-lesson-time").map((t) => t.textContent)).toEqual(["about 2 min read", "under 1 min read"]);
+  });
   it("one card per idea or question, each a labelled item of the feed, in the order given", () => {
     render(<FeedScreen items={items} />);
     const region = screen.getByRole("region", { name: "Feed" });
@@ -760,12 +767,20 @@ describe("auto-advance: read aloud and move on", () => {
     expect(said).toHaveLength(0);
     expect(words()).toBe("");
   });
-  it("reads the quote of a card that shows one, last", () => {
+  it("reads the quote of a card that shows one, last, saying first that it is the book's", () => {
     render(<FeedScreen items={[{ kind: "lesson", id: "l8", title: "T", why: "First.", action: null, bookTitle: "B", quote: "The book says so." }, items[1]]} />);
     fireEvent.click(toggle());
     voiceEnds();
     voiceEnds();
-    expect(said.map((u) => u.text)).toEqual(["T.", "First.", "The book says so."]);
+    voiceEnds();
+    expect(said.map((u) => u.text)).toEqual(["T.", "First.", "From the book.", "The book says so."]);
+    expect(position()).toBe("1 / 2");
+  });
+  it("reads an example after the quote, saying first that the AI wrote it", () => {
+    render(<FeedScreen items={[{ kind: "lesson", id: "l8", title: "T", why: "First.", action: null, bookTitle: "B", quote: "The book says so.", example: "A baker does." }, items[1]]} />);
+    fireEvent.click(toggle());
+    for (let i = 0; i < 5; i++) voiceEnds();
+    expect(said.map((u) => u.text)).toEqual(["T.", "First.", "From the book.", "The book says so.", "An example written by your AI.", "A baker does."]);
     expect(position()).toBe("1 / 2");
   });
   it("reads the idea on screen at the press, moves on when the voice ends, reads the next, and stops at a question", () => {

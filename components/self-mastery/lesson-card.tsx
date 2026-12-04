@@ -19,6 +19,7 @@ import { TIER_WORDS } from "@/lib/self-mastery/ranking/rules";
 import type { IdeaRank } from "@/lib/self-mastery/ranking/store";
 import type { LessonTry, PromotionOfLesson } from "@/lib/promotions/types";
 import type { BookDetailLesson, EvidenceStrength } from "@/lib/self-mastery/types";
+import { AI_EXAMPLE_NOTE } from "@/lib/self-mastery/example-note";
 
 // DB enum values, not packages/design's stale "strong_research_base"
 // spelling — the ULM lead's explicit instruction not to inherit that drift.
@@ -43,8 +44,7 @@ export type LessonStoryState = { story: Story | null } | "failed" | null;
 
 // readerHref: the reader page of this book, or null when it cannot be read there (the source-passage dialog then offers no link).
 // The order is the reading order: why it works, the idea, the book's own words (a quote, not an invented example), the AI's example (said to be the AI's), an example from the person's world, how to use it.
-/** Said under the example the AI wrote with the idea's questions. */
-export const AI_EXAMPLE_NOTE = "An illustration written by your AI, not a quote from the book.";
+export { AI_EXAMPLE_NOTE };
 
 /** `promotion` "unknown": what is being tried could not be read, so nothing is offered (the page says why). */
 export function LessonCard({ lesson, readerHref = null, promotion = null, tries = [], own = null, story = null, angles = null, ranking = null, buildsOn = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | "unknown" | null; tries?: LessonTry[]; own?: OwnExampleState; story?: LessonStoryState; angles?: LessonAnglesState; ranking?: IdeaRank | "unranked" | null; buildsOn?: { id: string; title: string }[] | null }) {
