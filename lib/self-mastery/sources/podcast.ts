@@ -126,6 +126,23 @@ export function fromTimedLines(text: string): string | null {
   return paragraphs(cues);
 }
 
+const TIMED_AT_LEAST = 3;
+/** Plain text that really is a captions file: several time lines, and at most 1 word in 50 (a heading, the cue numbers aside) outside them. */
+export function isTimed(text: string): boolean {
+  let [times, inside, outside] = [0, 0, 0];
+  let open = false;
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const words = line.split(/\s+/).filter(Boolean).length;
+    if (TIMED.test(line)) {
+      times++;
+      open = true;
+    } else if (words === 0) open = false;
+    else if (open) inside += words;
+    else if (!/^(\d+|WEBVTT.*)$/.test(line.trim())) outside += words;
+  }
+  return times >= TIMED_AT_LEAST && outside * 50 <= inside;
+}
+
 /** The podcast namespace's own JSON: { segments: [{ startTime, body }] }. */
 export function fromJson(text: string): string | null {
   try {

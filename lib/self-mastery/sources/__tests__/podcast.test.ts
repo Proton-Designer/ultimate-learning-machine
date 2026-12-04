@@ -4,8 +4,8 @@ import { ReaderImportError } from "@/lib/file-reading/errors";
 import type { FetchOptions } from "@/lib/reader/import/url";
 import { FEED_FETCH, TRANSCRIPT_FETCH, feedFromLink, transcriptFromLink } from "../from-podcast";
 import { PAGE_FETCH } from "../from-link";
-import { EPISODES_SHOWN, fromJson, fromTimedLines, parseFeed } from "../podcast";
-import { NO_TRANSCRIPT_MESSAGE } from "../rules";
+import { EPISODES_SHOWN, fromJson, fromTimedLines, isTimed, parseFeed } from "../podcast";
+import { NO_TRANSCRIPT_MESSAGE, SHORT_TRANSCRIPT_MESSAGE } from "../rules";
 
 const item = (title: string, extra: string) => `<item><title>${title}</title><pubDate>Tue, 01 Dec 2026 10:00:00 GMT</pubDate>${extra}</item>`;
 const tag = (url: string, type = "text/vtt") => `<podcast:transcript url="${url}" type="${type}" />`;
@@ -39,6 +39,7 @@ describe("a feed", () => {
     expect(parseFeed("")).toBeNull();
     const start = Date.now();
     for (const piece of ["<item ", "<item><title ", "<podcast:transcript ", "<item><title><![CDATA["]) parseFeed(`<rss>${piece.repeat(150_000)}`);
+    for (const line of [`WEBVTT${" ".repeat(4_000_000)}x`, `${" ".repeat(4_000_000)}x`, `1${" ".repeat(4_000_000)}x`, "1".repeat(4_000_000)]) isTimed(line);
     expect(Date.now() - start).toBeLessThan(5000);
   });
 });
@@ -100,6 +101,19 @@ describe("each is one request under the rules for a link", () => {
     const html = await read(`<html><body><article>${`<p>${`${SENTENCE} `.repeat(4)}</p>`.repeat(6)}</article></body></html>`, "text/html");
     expect(html.ok && html.text).toContain("keeps one list");
     expect(html.ok && html.text).not.toContain("<p>");
+  });
+  it("plain text with a time line in it, or with words around its time lines, is kept whole: no word is dropped", async () => {
+    const read = async (body: string) => transcriptFromLink("https://shows.example/1", "t", "s", async () => answer(body, "text/plain"));
+    const one = `${SENTENCE}\n\n00:00:01,000 --> 00:00:02,000\n${SENTENCE}\n\n${SENTENCE}`;
+    const around = `${vtt}\n\nNotes by the host. ${SENTENCE}`;
+    for (const body of [one, around]) {
+      const out = await read(body);
+      for (const word of new Set(body.split(/\s+/).filter((w) => /[a-z]/i.test(w)))) expect(out.ok && out.text, word).toContain(word);
+    }
+    expect(await read(vtt)).toMatchObject({ ok: true, text: expect.not.stringContaining("-->") });
+  });
+  it("a transcript that is too short is said to be that, not unreadable", async () => {
+    expect(await transcriptFromLink("https://shows.example/1.vtt", "t", "s", async () => answer("WEBVTT\n\n00:01.000 --> 00:02.000\nHello.\n", "text/vtt"))).toEqual({ ok: false, message: SHORT_TRANSCRIPT_MESSAGE });
   });
   it("every failure is said in plain words", async () => {
     const failing = (err: unknown) => async () => Promise.reject(err);
