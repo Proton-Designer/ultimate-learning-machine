@@ -249,8 +249,9 @@ export async function prepareReaderDocCore(db: Db, userId: string, rawBookId: un
 
     const { doc } = result;
     const path = readerDocPath(userId, bookId);
-    const body = new Blob([JSON.stringify(doc)], { type: "application/json" });
-    const { error: upErr } = await db.storage.from(BOOKS_BUCKET).upload(path, body, { upsert: true, contentType: "application/json" });
+    // sent as plain text: the real bucket lists no application/json (it is read back as JSON whatever it is called)
+    const body = new Blob([JSON.stringify(doc)], { type: "text/plain" });
+    const { error: upErr } = await db.storage.from(BOOKS_BUCKET).upload(path, body, { upsert: true, contentType: "text/plain" });
     if (upErr) throw upErr;
 
     const patch: Database["public"]["Tables"]["books"]["Update"] = {

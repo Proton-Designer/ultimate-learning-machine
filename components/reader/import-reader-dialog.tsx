@@ -15,6 +15,7 @@ import { BOOK_MAX_BYTES, BOOK_MAX_SIZE_MESSAGE } from "@/lib/self-mastery/book-u
 import { browserStorage, loadSettings } from "@/lib/reader/reader-storage";
 import type { ReaderImportPreview } from "@/lib/reader/types";
 import { cn } from "@/lib/utils";
+import { asNamedType } from "@/lib/self-mastery/bucket-types";
 
 // "books" is hardcoded for the same reason upload-book-dialog.tsx hardcodes it: the actions module is "use server"
 // and can only export async functions.
@@ -181,7 +182,8 @@ export function ImportReaderDialog({ trigger, defaultOpen = false }: { trigger?:
         setBookId(id);
         if (created.value.upload) {
           const upload = created.value.upload;
-          const body = tab === "file" && file ? file : new Blob([text], { type: "text/plain" });
+          const picked = tab === "file" && file ? file : null;
+          const body = asNamedType(picked ?? new Blob([text]), picked?.name ?? "source.txt", upload.contentType);
           // The upload itself is never cut off, however long a big file takes.
           const { error: upErr } = await createClient()
             .storage.from(BOOKS_BUCKET)

@@ -306,6 +306,13 @@ function parseUpload(raw, type) {
   }
   return { bytes, mimetype };
 }
+/** What the real project's bucket takes (lib/self-mastery/bucket-types.ts holds the same list): anything else is refused here too. */
+const BOOK_TYPES = ["application/pdf", "application/epub+zip", "text/plain", "text/markdown"];
+function keep(res, path, file) {
+  if (!BOOK_TYPES.includes(file.mimetype)) return send(res, 400, { statusCode: "415", error: "invalid_mime_type", message: `mime type ${file.mimetype} is not supported` });
+  objects.set(path, file);
+  return send(res, 200, { Key: `${BUCKET}/${path}` });
+}
 function handleStorage(req, res, reqUrl, bodyFn) {
   const s = decodeURIComponent(reqUrl.pathname).slice("/storage/v1".length);
   return (async () => {
@@ -332,15 +339,13 @@ function handleStorage(req, res, reqUrl, bodyFn) {
     if (req.method === "PUT" && s.startsWith(`/object/upload/sign/${BUCKET}/`)) {
       const path = s.slice(`/object/upload/sign/${BUCKET}/`.length);
       if (reqUrl.searchParams.get("token") !== `upload-token-${path}`) return send(res, 403, { message: "bad upload token" });
-      objects.set(path, parseUpload(await bodyFn(), String(req.headers["content-type"] ?? "")));
-      return send(res, 200, { Key: `${BUCKET}/${path}` });
+      return keep(res, path, parseUpload(await bodyFn(), String(req.headers["content-type"] ?? "")));
     }
     // The app's own server-side upload (for example the reader's prepared text, reader-v1.json): POST (or PUT with upsert) /object/<bucket>/<path>.
     if ((req.method === "POST" || req.method === "PUT") && s.startsWith(`/object/${BUCKET}/`)) {
       const path = s.slice(`/object/${BUCKET}/`.length);
       if (objects.has(path) && req.method === "POST" && String(req.headers["x-upsert"] ?? "") !== "true") return send(res, 400, { statusCode: "409", error: "Duplicate", message: "The resource already exists" });
-      objects.set(path, parseUpload(await bodyFn(), String(req.headers["content-type"] ?? "")));
-      return send(res, 200, { Key: `${BUCKET}/${path}` });
+      return keep(res, path, parseUpload(await bodyFn(), String(req.headers["content-type"] ?? "")));
     }
     if (req.method === "POST" && s.startsWith(`/object/sign/${BUCKET}/`)) {
       const path = s.slice(`/object/sign/${BUCKET}/`.length);

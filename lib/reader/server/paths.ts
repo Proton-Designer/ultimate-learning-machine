@@ -54,8 +54,7 @@ export function mimeForExtension(ext: string): string {
       return "application/epub+zip";
     case "md":
       return "text/markdown";
-    case "html":
-      return "text/html";
+    // a web page too goes as plain text: the real bucket lists no text/html, and a signed link to it then never renders as a page
     default:
       return "text/plain";
   }
