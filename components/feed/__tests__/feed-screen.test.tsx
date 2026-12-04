@@ -200,10 +200,30 @@ describe("moving between cards earns and saves nothing", () => {
     fireEvent.keyDown(region, { key: "Home" });
     expect(screen.getByTestId("feed-position").textContent).toBe("1 / 4");
   });
-  it("a key pressed on a button inside a card is left to the button (it does not move the feed)", () => {
+  it("the arrow and page keys move one card from wherever the focus is: nothing clicked yet, or a button", () => {
     render(<FeedScreen items={items} />);
-    fireEvent.keyDown(within(quizCard(0)).getByRole("button", { name: "Show answer" }), { key: "ArrowDown" });
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("2 / 4");
+    fireEvent.keyDown(within(quizCard(0)).getByRole("button", { name: "Show answer" }), { key: "PageDown" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("3 / 4");
+    fireEvent.keyDown(screen.getByRole("button", { name: "Next card" }), { key: "ArrowUp" });
+    expect(screen.getByTestId("feed-position").textContent).toBe("2 / 4");
+  });
+  it("while typing, or with a modifier key, the arrows are left alone; so are Home and End outside the feed itself", () => {
+    render(<FeedScreen items={items} />);
+    fireEvent.keyDown(within(quizCard(0)).getByRole("textbox"), { key: "ArrowDown" });
+    fireEvent.keyDown(document.body, { key: "ArrowDown", metaKey: true });
+    fireEvent.keyDown(document.body, { key: "ArrowDown", shiftKey: true });
+    fireEvent.keyDown(document.body, { key: "End" });
+    fireEvent.keyDown(within(quizCard(0)).getByRole("button", { name: "Show answer" }), { key: "End" });
     expect(screen.getByTestId("feed-position").textContent).toBe("1 / 4");
+  });
+  it("a card shows the idea first, under its title, and counts its words", () => {
+    const withIdea: FeedItem = { kind: "lesson", id: "l7", title: "T", idea: "word ".repeat(350).trim(), why: "First.", action: null, bookTitle: "B" };
+    render(<FeedScreen items={[withIdea, items[1]]} />);
+    const card = screen.getAllByTestId("feed-lesson")[0]!;
+    expect([...card.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["The idea", "Why it works"]);
+    expect(within(card).getByTestId("feed-lesson-time")).toHaveTextContent("about 2 min read");
   });
   it("the previous button is off on the first card, the next button on the last", () => {
     render(<FeedScreen items={items} />);
@@ -775,6 +795,13 @@ describe("auto-advance: read aloud and move on", () => {
     voiceEnds();
     expect(said.map((u) => u.text)).toEqual(["T.", "First.", "From the book.", "The book says so."]);
     expect(position()).toBe("1 / 2");
+  });
+  it("reads the idea before why it works", () => {
+    render(<FeedScreen items={[{ kind: "lesson", id: "l8", title: "T", idea: "The idea itself.", why: "First.", action: null, bookTitle: "B" }, items[1]]} />);
+    fireEvent.click(toggle());
+    voiceEnds();
+    voiceEnds();
+    expect(said.map((u) => u.text)).toEqual(["T.", "The idea itself.", "First."]);
   });
   it("reads an example after the quote, saying first that the AI wrote it", () => {
     render(<FeedScreen items={[{ kind: "lesson", id: "l8", title: "T", why: "First.", action: null, bookTitle: "B", quote: "The book says so.", example: "A baker does." }, items[1]]} />);

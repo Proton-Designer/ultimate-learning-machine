@@ -1521,6 +1521,56 @@ commit;
 select public.purge_user_data('5e000000-0000-0000-0000-00000000000a');
 do $$ begin if exists (select 1 from public.lessons where id = '5e400000-0000-0000-0000-0000000000a1') then raise exception 'example: outlived the account'; end if; end $$;
 
+\echo == 5s. a rating given without internet (file 20261203001900): saved once, as a review at the time it was practised; never over a newer one; not for another person, a connector or a signed-out caller
+insert into auth.users (id, aud, role, email) values ('0f900000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'offline@ulm.test');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"0f900000-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '0f900000-0000-0000-0000-00000000000a', true);
+insert into public.books (id, title, status) values ('0f910000-0000-0000-0000-0000000000a1', 'Offline', 'ready');
+insert into public.book_sections (id, book_id, title) values ('0f920000-0000-0000-0000-0000000000a1', '0f910000-0000-0000-0000-0000000000a1', 'S');
+insert into public.source_chunks (id, book_id, section_id, text) values ('0f930000-0000-0000-0000-0000000000a1', '0f910000-0000-0000-0000-0000000000a1', '0f920000-0000-0000-0000-0000000000a1', 'c');
+insert into public.lessons (id, book_id, section_id, source_chunk_id, title, provenance_quote) values ('0f940000-0000-0000-0000-0000000000a1', '0f910000-0000-0000-0000-0000000000a1', '0f920000-0000-0000-0000-0000000000a1', '0f930000-0000-0000-0000-0000000000a1', 'L', 'q');
+insert into public.cards (id, lesson_id, book_id, prompt_type, prompt, answer) values ('0f950000-0000-0000-0000-0000000000a1', '0f940000-0000-0000-0000-0000000000a1', '0f910000-0000-0000-0000-0000000000a1', 'free_recall', 'Q?', 'A.');
+insert into public.card_states (card_id) values ('0f950000-0000-0000-0000-0000000000a1');
+update public.card_states set state = 'review', stability = 5, difficulty = 5, reps = 1, learning_steps = 0, last_rating = 3, last_review_at = now() - interval '3 days', due_at = now() - interval '1 day' where card_id = '0f950000-0000-0000-0000-0000000000a1';
+do $$
+declare
+  c constant uuid := '0f950000-0000-0000-0000-0000000000a1';
+  p constant uuid := '0f960000-0000-0000-0000-0000000000a1';
+  st jsonb := jsonb_build_object('reps', 2, 'stability', 6, 'difficulty', 5, 'due_at', now() + interval '3 days', 'state', 'review', 'learning_steps', 0);
+begin
+  if public.submit_offline_review(gen_random_uuid(), c, 3::smallint, 100, now() + interval '1 minute', st) <> 'bad_time' then raise exception 'offline: a time in the future was taken'; end if;
+  if public.submit_offline_review(gen_random_uuid(), c, 3::smallint, 100, now() - interval '32 days', st) <> 'bad_time' then raise exception 'offline: a time too long ago was taken'; end if;
+  if public.submit_offline_review(gen_random_uuid(), c, 3::smallint, 100, now() - interval '4 days', st) <> 'reviewed_since' then raise exception 'offline: a newer review was written over'; end if;
+  perform ulm_test.expect_err(format($q$select public.submit_offline_review(gen_random_uuid(), %L, 3::smallint, 100, now() - interval '1 day', %L::jsonb)$q$, c, st || '{"reps":9}'), 'P0001');
+  if public.submit_offline_review(p, c, 3::smallint, 100, now() - interval '1 day', st) <> 'saved' then raise exception 'offline: not saved'; end if;
+  if public.submit_offline_review(p, c, 1::smallint, 100, now() - interval '1 hour', st || '{"reps":3}') <> 'already' then raise exception 'offline: saved twice'; end if;
+  if (select count(*) from public.reviews r join public.card_states s on s.card_id = r.card_id where r.card_id = c and r.practice_id = p and r.reviewed_at = s.last_review_at and r.reviewed_at < now() - interval '23 hours' and s.reps = 2) <> 1 then
+    raise exception 'offline: not one review at the time it was practised';
+  end if;
+  perform ulm_test.expect_err(format($q$insert into public.reviews (card_id, rating, state_after, learning_steps_after, request_retention, practice_id) values (%L, 3, 'review', 0, 0.9, %L)$q$, c, p), '23505');
+end $$;
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"0f900000-0000-0000-0000-00000000000a","role":"authenticated","ulm_connector":true}', true), set_config('request.jwt.claim.sub', '0f900000-0000-0000-0000-00000000000a', true);
+select ulm_test.expect_err($q$select public.submit_offline_review(gen_random_uuid(), '0f950000-0000-0000-0000-0000000000a1', 3::smallint, 1, now() - interval '1 hour', '{}'::jsonb)$q$, '42501');
+commit;
+begin;
+set local role anon;
+select ulm_test.expect_err($q$select public.submit_offline_review(gen_random_uuid(), '0f950000-0000-0000-0000-0000000000a1', 3::smallint, 1, now() - interval '1 hour', '{}'::jsonb)$q$, '42501');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-00000000000a","role":"authenticated"}', true), set_config('request.jwt.claim.sub', 'aaaaaaaa-0000-0000-0000-00000000000a', true);
+do $$
+begin
+  if public.submit_offline_review(gen_random_uuid(), '0f950000-0000-0000-0000-0000000000a1', 3::smallint, 1, now() - interval '1 hour', '{}'::jsonb) <> 'gone' then raise exception 'offline: another person''s card answered for'; end if;
+end $$;
+commit;
+select public.purge_user_data('0f900000-0000-0000-0000-00000000000a');
+do $$ begin if exists (select 1 from public.reviews where user_id = '0f900000-0000-0000-0000-00000000000a') then raise exception 'offline: a review outlived the account'; end if; end $$;
+
 \echo == 5c. user A has at least one row in EVERY table that has a user_id (an empty table would prove nothing)
 do $$
 declare r record; n bigint;

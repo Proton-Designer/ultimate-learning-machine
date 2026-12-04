@@ -16,11 +16,13 @@ export interface FeedLesson {
   kind: "lesson";
   id: string;
   title: string;
+  /** The idea itself (the lesson's core claim), shown first on a card of the swipe feed. */
+  idea?: string;
   why: string | null;
   action: string | null;
   bookTitle: string;
   bookId?: string;
-  /** `why` or `action` is cut at a sentence so the card reads in about a minute; the book's page has the whole idea. */
+  /** `idea`, `why` or `action` is cut at a sentence so the card reads in about a minute; the book's page has the whole idea. */
   shortened?: boolean;
   /** The book's own words, only on a card of the swipe feed that is short without them (see quoteForShort). */
   quote?: string;
@@ -67,6 +69,7 @@ interface LessonRow {
   id: string;
   book_id?: string;
   title: string;
+  core_claim?: string | null;
   mechanism: string | null;
   action_template: string | null;
   provenance_quote?: string;
@@ -85,8 +88,8 @@ const ownIdeas = (client: TypedClient, userId: string, columns: string) =>
     .eq("books.status", "ready");
 
 const LESSON_COLUMNS = "id, book_id, title, mechanism, action_template, books!inner(title, deleted_at, status)";
-/** The swipe feed also reads the quote; the offline download, which shares the columns above, stays as it was. */
-const SWIPE_COLUMNS = `${LESSON_COLUMNS}, provenance_quote`;
+/** The swipe feed also reads the idea and the quote; the offline download, which shares the columns above, stays as it was. */
+const SWIPE_COLUMNS = `${LESSON_COLUMNS}, provenance_quote, core_claim`;
 
 function toFeedLesson(row: LessonRow): FeedLesson {
   const book = Array.isArray(row.books) ? row.books[0] : row.books;
@@ -177,7 +180,7 @@ export async function fetchSwipeLessons(client: TypedClient, userId: string, ran
   return ids.flatMap((id) => {
     const row = rows.get(id);
     if (!row) return [];
-    const lesson = toFeedLesson(row);
+    const lesson: FeedLesson = { ...toFeedLesson(row), ...(row.core_claim ? { idea: row.core_claim } : {}) };
     const { shortened, ...cut } = shortIdea(lesson);
     if (shortened) return [{ ...lesson, ...cut, shortened }];
     const quote = quoteForShort(lesson, row.provenance_quote);

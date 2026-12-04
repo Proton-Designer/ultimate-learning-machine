@@ -75,3 +75,27 @@ describe("a short feed card shows the AI's example too", () => {
     for (const e of [null, undefined, "", "   ", "..."]) expect(exampleForShort(short, null, e)).toBeNull();
   });
 });
+
+describe("the idea itself comes first on a card", () => {
+  it("a short card keeps it whole, and it counts when the quote and the example are weighed", () => {
+    const card = { title: "T", idea: text(4), why: text(3), action: text(2) };
+    expect(shortIdea(card)).toEqual({ idea: text(4), why: text(3), action: text(2), shortened: false });
+    expect(quoteForShort(card, "Short quote.")).toBe("Short quote.");
+    const half = { ...card, idea: text(5) };
+    expect(quoteForShort(half, "Short quote.")).toBeNull();
+    expect(exampleForShort(half, null, "One example.")).toBeNull();
+  });
+  it("a long card keeps the idea and cuts why and what to do to about a minute", () => {
+    const out = shortIdea({ title: "T", idea: text(8), why: text(30), action: text(30) });
+    expect(out.idea).toBe(text(8));
+    expect(out.shortened).toBe(true);
+    expect(countWords(["T", out.idea, out.why, out.action])).toBeLessThanOrEqual(FEED_IDEA_WORDS);
+    expect(out.why).not.toBeNull();
+    expect(out.action).not.toBeNull();
+  });
+  it("an idea longer than a minute is cut at a sentence and the card says it is shortened", () => {
+    const out = shortIdea({ title: "T", idea: text(40), why: null, action: null });
+    expect(countWords(["T", out.idea])).toBeLessThanOrEqual(FEED_IDEA_WORDS);
+    expect(out.shortened).toBe(true);
+  });
+});

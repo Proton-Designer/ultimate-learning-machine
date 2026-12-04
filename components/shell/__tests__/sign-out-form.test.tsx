@@ -11,6 +11,8 @@ vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut
 vi.mock("@/lib/pwa/push-subscribe", () => ({ forgetDeviceOnSignOut: (r: unknown) => forget(r) }));
 
 import { SignOutForm } from "../sign-out-form";
+import { RATING_PREFIX } from "@/lib/offline/ratings-rules";
+import { waitingRatings } from "@/lib/offline/ratings";
 
 beforeEach(() => {
   [signOut, removePushSubscription, forget, localSignOut].forEach((m) => m.mockReset());
@@ -65,5 +67,42 @@ describe("SignOutForm", () => {
     expect(fake.href).toBe("http://localhost/library");
     expect(localSignOut).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("SignOutForm while offline ratings wait", () => {
+  const put = (id: string, owner: string) => localStorage.setItem(RATING_PREFIX + id, JSON.stringify({ v: 1, id, card: "c", rating: 3, at: Date.now(), elapsed: 0, owner, downloadedAt: "2026-12-01T00:00:00Z" }));
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  beforeEach(() => localStorage.clear());
+
+  it("the first press only says they would be lost; staying signs nobody out and keeps them", async () => {
+    put("a", "me");
+    put("b", "me");
+    render(<SignOutForm email={null} userId="me" />);
+    press("Sign out");
+    expect(await screen.findByRole("alert")).toHaveTextContent("2 ratings from offline practice aren't saved yet. Signing out loses them.");
+    press("Stay signed in");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(forget).not.toHaveBeenCalled();
+    expect(waitingRatings("me")).toHaveLength(2);
+  });
+  it("'Sign out anyway' signs out and takes this person's ratings off the device, nobody else's", async () => {
+    put("a", "me");
+    put("b", "them");
+    render(<SignOutForm email={null} userId="me" />);
+    press("Sign out");
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 rating from offline practice isn't saved yet. Signing out loses it.");
+    press("Sign out anyway");
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(waitingRatings("me")).toEqual([]);
+    expect(waitingRatings("them")).toHaveLength(1);
+  });
+  it("with nothing of one's own waiting it signs out at once", async () => {
+    put("b", "them");
+    render(<SignOutForm email={null} userId="me" />);
+    press("Sign out");
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(waitingRatings("them")).toHaveLength(1);
   });
 });

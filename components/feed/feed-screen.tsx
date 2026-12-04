@@ -127,17 +127,27 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
     setIndex(at);
   }, []);
 
+  // The arrow and page keys move one card wherever the focus is on this screen (a person on a computer has clicked nothing yet), except while typing.
+  const stopAuto = auto.takeOver;
+  useEffect(() => {
+    const onArrow = (e: KeyboardEvent) => {
+      const step = e.key === "ArrowDown" || e.key === "PageDown" ? 1 : e.key === "ArrowUp" || e.key === "PageUp" ? -1 : 0;
+      if (step === 0 || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !scroller.current) return;
+      if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
+      e.preventDefault();
+      heading.current = null;
+      stopAuto();
+      goTo(index + step);
+    };
+    window.addEventListener("keydown", onArrow);
+    return () => window.removeEventListener("keydown", onArrow);
+  }, [index, goTo, stopAuto]);
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     takeOver(); // a key that scrolls by itself (the space bar) is a hand on the feed too
-    // arrow and page keys move between cards; keys meant for a button or a link inside a card are left alone
+    // Home and End only on the feed itself: on a button or a link inside a card they are left alone
     if (e.target !== e.currentTarget) return;
-    if (e.key === "ArrowDown" || e.key === "PageDown") {
-      e.preventDefault();
-      goTo(index + 1);
-    } else if (e.key === "ArrowUp" || e.key === "PageUp") {
-      e.preventDefault();
-      goTo(index - 1);
-    } else if (e.key === "Home") {
+    if (e.key === "Home") {
       e.preventDefault();
       goTo(0);
     } else if (e.key === "End") {
@@ -246,9 +256,15 @@ function LessonCard({ lesson }: { lesson: FeedLesson }) {
         <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
         {/* the words of this card, which shows less of a lesson than the book page does */}
         <p className="text-xs text-muted-foreground" data-testid="feed-lesson-time">
-          {readingTime(countWords([lesson.title, lesson.why, lesson.action, lesson.quote, lesson.example]))}
+          {readingTime(countWords([lesson.title, lesson.idea, lesson.why, lesson.action, lesson.quote, lesson.example]))}
         </p>
       </div>
+      {lesson.idea ? (
+        <section data-testid="feed-lesson-idea">
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">The idea</h3>
+          <p className="text-base leading-relaxed">{lesson.idea}</p>
+        </section>
+      ) : null}
       {lesson.why ? (
         <section>
           <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Why it works</h3>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Lightbulb, Sparkles, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProvenanceQuote } from "./provenance-quote";
@@ -47,15 +47,58 @@ export type LessonStoryState = { story: Story | null } | "failed" | null;
 export { AI_EXAMPLE_NOTE };
 
 /** `promotion` "unknown": what is being tried could not be read, so nothing is offered (the page says why). */
-export function LessonCard({ lesson, readerHref = null, promotion = null, tries = [], own = null, story = null, angles = null, ranking = null, buildsOn = null }: { lesson: BookDetailLesson; readerHref?: string | null; promotion?: PromotionOfLesson | "unknown" | null; tries?: LessonTry[]; own?: OwnExampleState; story?: LessonStoryState; angles?: LessonAnglesState; ranking?: IdeaRank | "unranked" | null; buildsOn?: { id: string; title: string }[] | null }) {
+export function LessonCard({ lesson, foldable = false, startOpen = true, readerHref = null, promotion = null, tries = [], own = null, story = null, angles = null, ranking = null, buildsOn = null }: { lesson: BookDetailLesson; /** On the book page: shown short (title, idea, review strength) until opened. */ foldable?: boolean; startOpen?: boolean; readerHref?: string | null; promotion?: PromotionOfLesson | "unknown" | null; tries?: LessonTry[]; own?: OwnExampleState; story?: LessonStoryState; angles?: LessonAnglesState; ranking?: IdeaRank | "unranked" | null; buildsOn?: { id: string; title: string }[] | null }) {
   const [drillDownOpen, setDrillDownOpen] = useState(false);
   const [mine, setMine] = useState(own && own !== "failed" ? own.example : null);
   // the lesson's own words as shown: not the labels, not the story (closed until opened)
   const words = countWords([lesson.title, lesson.mechanism, lesson.coreClaim, lesson.provenanceQuote, lesson.aiExample ?? null, mine, lesson.actionTemplate]);
   const reviewedCount = lesson.cards.filter((c) => c.state !== "new").length;
+  const [open, setOpen] = useState(!foldable || startOpen);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!foldable) return;
+    const mine = `#lesson-${lesson.id}`;
+    const show = () => {
+      if (window.location.hash !== mine) return;
+      setOpen(true);
+      requestAnimationFrame(() => card.current?.scrollIntoView?.());
+    };
+    // a link to this lesson from the same page moves the address without saying so, so the press is heard too
+    const pressed = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest(`a[href$="${mine}"]`)) setOpen(true);
+    };
+    show();
+    window.addEventListener("hashchange", show);
+    document.addEventListener("click", pressed, true);
+    return () => {
+      window.removeEventListener("hashchange", show);
+      document.removeEventListener("click", pressed, true);
+    };
+  }, [foldable, lesson.id]);
+  const strength =
+    lesson.cards.length > 0 ? <MemoryStrengthBar value={lesson.memoryStrength} label="This lesson" size="sm" reviewedCount={reviewedCount} totalCount={lesson.cards.length} /> : null;
+  const toggle = foldable ? (
+    <Button type="button" variant="outline" size="sm" className="min-h-11 self-start" aria-expanded={open} aria-label={`${open ? "Close" : "Open"} the lesson: ${lesson.title}`} onClick={() => setOpen(!open)}>
+      {open ? "Close" : "Open lesson"}
+    </Button>
+  ) : null;
+
+  if (!open) {
+    return (
+      <div className="flex flex-col gap-3 rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere]" data-testid="lesson-short">
+        <div className="flex flex-col gap-1">
+          <h3 className="text-base font-semibold text-foreground">{lesson.title}</h3>
+          {lesson.coreClaim ? <p className="text-sm text-foreground">{lesson.coreClaim}</p> : null}
+        </div>
+        {strength}
+        {toggle}
+      </div>
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere]">
+    <div ref={card} className="flex flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere]">
+      {toggle}
       <div className="flex flex-col gap-0.5">
         <h3 className="text-base font-semibold text-foreground">{lesson.title}</h3>
         <p className="text-xs text-muted-foreground" data-testid="lesson-time">
@@ -159,13 +202,7 @@ export function LessonCard({ lesson, readerHref = null, promotion = null, tries 
 
       {lesson.cards.length > 0 ? (
         <div className="flex flex-col gap-2 border-t border-border pt-3">
-          <MemoryStrengthBar
-            value={lesson.memoryStrength}
-            label="This lesson"
-            size="sm"
-            reviewedCount={reviewedCount}
-            totalCount={lesson.cards.length}
-          />
+          {strength}
           {/* Per-card breakdown alongside the aggregate, not instead of it
               (ULM lead: "strictly more informative" to show both). */}
           <ul className="flex flex-wrap gap-1.5">

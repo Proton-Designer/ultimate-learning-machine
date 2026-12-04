@@ -5,6 +5,7 @@ import { deleteMyAccount, type DeleteAccountState } from "@/app/(app)/settings/a
 import { DELETE_CONFIRMATION_PHRASE } from "@/lib/account/delete-account";
 import { isRedirectError, runSave, SLOW_SAVE_TIMEOUT_MS, type SaveProblem } from "@/lib/client/run-save";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
+import { forgetRatings } from "@/lib/offline/ratings";
 
 /**
  * The deletion call, watched: it can never leave "Deleting…" up for ever. If no answer comes it says the account may NOT have been
@@ -29,14 +30,22 @@ async function watchedDelete(prev: State, form: FormData): Promise<State> {
  * CURRENT password and the confirmation phrase. The form carries nothing else: the server knows who is signed in. A refusal shows
  * its own message and keeps the form so the person can try again; success is a redirect to the sign-in page, never a message here.
  */
-export function DeleteAccount() {
-  const [state, formAction, isPending] = useActionState<State, FormData>(watchedDelete, {});
+export function DeleteAccount({ userId }: { userId?: string }) {
+  const [state, formAction, isPending] = useActionState<State, FormData>(async (prev, form) => {
+    try {
+      return await watchedDelete(prev, form);
+    } catch (e) {
+      // deleted: ratings waiting in this browser can never be saved now
+      if (userId && isRedirectError(e)) forgetRatings(userId);
+      throw e;
+    }
+  }, {});
   return (
     <details className="group rounded-md border border-red-600/30 p-3" data-testid="delete-account">
       <summary className="-my-1 cursor-pointer py-3 text-sm font-medium text-red-700">Delete my account…</summary>
       <form action={formAction} className="mt-3 flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
-          This permanently deletes your account, your books, lessons, cards and review history, and the files you uploaded. It can&apos;t be undone.
+          This permanently deletes your account, your books, lessons, cards and review history, and the files you uploaded. Ratings from offline practice that aren&apos;t saved yet are lost too. It can&apos;t be undone.
         </p>
         <label className="flex flex-col gap-1.5 text-sm">
           <span className="font-medium">Current password</span>

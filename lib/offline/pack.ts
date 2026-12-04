@@ -17,8 +17,8 @@ export interface OfflinePack {
   stories: { title: string; story: string; book: string }[];
   /** The newest podcast parts, as text. Missing in a pack kept before parts were kept. */
   podcasts?: { title: string; book: string; lines: { who: string; text: string }[] }[];
-  /** Cards due when it was made, WITH their answers: without a line they can't be asked for after the try. */
-  cards: { prompt: string; answer: string }[];
+  /** Cards due when it was made, WITH their answers: without a line they can't be asked for after the try. `id` is missing in a pack kept before ratings could be saved. */
+  cards: { id?: string; prompt: string; answer: string }[];
 }
 
 export const PACK_STORIES = 20;
@@ -46,6 +46,6 @@ export async function buildOfflinePack(client: TypedClient, userId: string, now:
     ideas: ideas.map((l) => ({ title: l.title, why: l.why, action: l.action, book: l.bookTitle })),
     stories: stories.stories.slice(0, PACK_STORIES).map((s) => ({ title: s.title, story: s.story, book: s.bookTitle })),
     podcasts: parts.map((part) => ({ title: part.title, book: part.bookTitle, lines: part.lines.map((l) => ({ who: HOSTS[l.speaker], text: l.text })) })),
-    cards: due.flatMap((c) => (answers.has(c.id) ? [{ prompt: c.prompt, answer: answers.get(c.id)! }] : [])),
+    cards: due.flatMap((c) => (answers.has(c.id) ? [{ id: c.id, prompt: c.prompt, answer: answers.get(c.id)! }] : [])),
   };
 }
