@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchCardState = vi.fn();
 vi.mock("@/lib/self-mastery/session/build-session", () => ({ fetchCardState: (...a: unknown[]) => fetchCardState(...a), loadSessionSettings: async () => ({ desiredRetention: 0.9 }) }));
-vi.mock("@/lib/self-mastery/fsrs-tuning", () => ({ getUserFsrsWeights: async () => null }));
+vi.mock("@/lib/self-mastery/fsrs-tuning", () => ({ getUserFsrsWeights: async () => undefined }));
 import { computeNextState, getScheduler, toFsrsCard, toRpcNextState } from "@/lib/self-mastery/fsrs-scheduler";
 import { practisedAt, saveKeptRatings } from "../save-ratings";
 
@@ -70,7 +70,7 @@ describe("saving kept ratings", () => {
     expect(Date.parse(next.due_at)).toBeGreaterThan(Date.parse("2026-12-03T11:00:00Z"));
     expect(next.due_at.startsWith("2099")).toBe(false);
     const at = new Date("2026-12-03T11:00:00.000Z");
-    expect(next).toEqual(toRpcNextState(computeNextState(getScheduler(0.9, null), toFsrsCard(fresh as never, at), 3, at).card));
+    expect(next).toEqual(toRpcNextState(computeNextState(getScheduler(0.9), toFsrsCard(fresh as never, at), 3, at).card));
     expect(asked).toContainEqual(["reviews.user_id", "me"]);
     expect(asked).toContainEqual(["reviews.practice_id", id(1)]);
   });
