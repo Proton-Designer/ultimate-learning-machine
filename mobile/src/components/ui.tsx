@@ -95,10 +95,10 @@ export const styles = StyleSheet.create({
   label: { color: colors.foreground, fontSize: 14, fontWeight: "500" },
   error: { color: colors.destructive, fontSize: 14, lineHeight: 20 },
   card: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, padding: space(4), gap: space(2) },
-  btn: { minHeight: TOUCH, borderRadius: radius.md, paddingHorizontal: space(4), alignItems: "center", justifyContent: "center" },
+  btn: { minHeight: TOUCH, borderRadius: radius.md, paddingHorizontal: space(4), paddingVertical: space(2), alignItems: "center", justifyContent: "center" },
   btn_primary: { backgroundColor: colors.primary },
   btn_outline: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
   btn_ghost: { backgroundColor: "transparent" },
-  btnText: { color: colors.foreground, fontSize: 16, fontWeight: "500" },
+  btnText: { color: colors.foreground, fontSize: 16, fontWeight: "500", textAlign: "center" },
   input: { minHeight: TOUCH, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: space(3), paddingVertical: space(2.5), color: colors.foreground, fontSize: 16, backgroundColor: colors.background },
 });

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { Failed, SignedIn, useLoad } from "@/components/library/parts";
+import { AiKey } from "@/components/settings/ai-key";
 import { Button, Card, Field, Loading, Screen, T } from "@/components/ui";
 import {
   ABOUT_KEYS,
@@ -165,15 +166,8 @@ function Settings({ userId }: { userId: string }) {
         </T>
         {keys.status === "loading" ? <Loading /> : null}
         {keys.status === "failed" || (keys.status === "ok" && keys.data === null) ? <Failed words="Your keys couldn't be checked just now." onRetry={reloadKeys} /> : null}
-        {keys.status === "ok" && keys.data
-          ? keys.data.map((k) => (
-              <View key={k.id} style={{ flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: space(2) }}>
-                <T>{k.label}</T>
-                <T tone="small">{k.last4 ? `connected · ····${k.last4}` : "not connected"}</T>
-              </View>
-            ))
-          : null}
-        <T tone="small">Adding, testing and removing keys are in the web app for now.</T>
+        {keys.status === "ok" && keys.data ? keys.data.map((k) => <AiKey key={k.id} provider={k} onChanged={reloadKeys} />) : null}
+        <T tone="small">Your key is encrypted before it&apos;s stored and is never shown again — only the last four characters. Remove it any time; the extras switch off and everything else keeps working.</T>
       </Section>
       <T tone="small">Notifications, use without internet, connected AI apps, what you opened and deleting your account are in the web app for now.</T>
       <Button

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+import { OwnExample, useExample } from "@/components/library/example";
 import { StrengthBar } from "@/components/library/parts";
 import { Button, Card, T } from "@/components/ui";
 import { readingTime, TIER_WORDS, type BookDetailLesson, type IdeaRank } from "@/data/book";
@@ -24,6 +25,7 @@ function Part({ label, children }: { label: string; children: string }) {
 /** One lesson: short until opened, then in the web's reading order. */
 export function Lesson({ lesson, startOpen, own, ranking, buildsOn }: { lesson: BookDetailLesson; startOpen: boolean; own: Own; ranking: IdeaRank | "unranked" | null; buildsOn: string[] }) {
   const [open, setOpen] = useState(startOpen);
+  const example = useExample(lesson.id, own && own !== "failed" ? own.example : null);
   const reviewed = lesson.cards.filter((c) => c.state !== "new").length;
   const strength = lesson.cards.length > 0 ? <StrengthBar value={lesson.memoryStrength} label="This lesson" reviewed={reviewed} total={lesson.cards.length} /> : null;
   const toggle = <Button title={open ? "Close" : "Open lesson"} variant="outline" accessibilityLabel={`${open ? "Close" : "Open"} the lesson: ${lesson.title}`} onPress={() => setOpen(!open)} />;
@@ -40,7 +42,7 @@ export function Lesson({ lesson, startOpen, own, ranking, buildsOn }: { lesson: 
       </Card>
     );
 
-  const mine = own && own !== "failed" ? own.example : null;
+  const mine = own && own !== "failed" ? example.example : null;
   const place = lesson.pageRef !== null ? `p. ${lesson.pageRef}` : lesson.timePlace ? `at ${lesson.timePlace}` : null;
   const where = [lesson.sectionTitle, place].filter(Boolean).join(" · ");
   const words = countWords([lesson.title, lesson.mechanism, lesson.coreClaim, lesson.provenanceQuote, lesson.aiExample ?? null, mine, lesson.actionTemplate]);
@@ -76,19 +78,7 @@ export function Lesson({ lesson, startOpen, own, ranking, buildsOn }: { lesson: 
         </View>
       ) : null}
       {own === "failed" ? <T tone="muted">Examples from your world couldn&apos;t be loaded just now.</T> : null}
-      {own && own !== "failed" ? (
-        <View style={{ gap: space(1) }}>
-          <T tone="small">From your world</T>
-          {own.example ? (
-            <>
-              <T>{own.example}</T>
-              <T tone="small">Made by your AI from this lesson and what you wrote under About you. It can be wrong.</T>
-            </>
-          ) : (
-            <T tone="muted">{own.hasProfile ? "No example yet. Ask your AI for one in the web app." : "Your own AI can give an example from your work, if you say a little about it under About you, in Settings."}</T>
-          )}
-        </View>
-      ) : null}
+      {own && own !== "failed" ? <OwnExample state={example} lessonTitle={lesson.title} hasProfile={own.hasProfile} /> : null}
       {lesson.actionTemplate ? <Part label="How to use it">{lesson.actionTemplate}</Part> : null}
       {lesson.evidenceStrength ? <T tone="small">{EVIDENCE[lesson.evidenceStrength]}</T> : null}
       {strength}
