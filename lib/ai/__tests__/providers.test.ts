@@ -63,7 +63,8 @@ describe("provider registry", () => {
     expect(PROVIDERS.deepseek.reasoningModel).toBe(true);
     expect(PROVIDERS.deepseek.consoleUrl).toBe("https://platform.deepseek.com/api_keys");
     expect(PROVIDERS.deepseek.keyPrefix).toBe("sk-");
-    expect(PROVIDERS.deepseek.unlocks).toBe("Written feedback on your typed answers in a review session, and on explanations you write back.");
+    expect(PROVIDERS.deepseek.unlocks).toBe("When this is your chosen AI, it does ULM's AI work: turning your books into lessons and questions, feedback on your answers, and the other buttons that ask your AI.");
+    for (const id of PROVIDER_IDS) expect(PROVIDERS[id].unlocks).toMatch(/turning your books into lessons/);
     // only the two providers that also make embeddings can offer search by meaning
     for (const id of ["openai", "google"] as const) expect(PROVIDERS[id].unlocks).toMatch(/search by meaning/);
     for (const id of ["deepseek", "anthropic", "moonshot", "xai"] as const) expect(PROVIDERS[id].unlocks).not.toMatch(/search/);

@@ -9,7 +9,7 @@ import { StoryPlayer } from "./story-player";
 export function StoriesView({ list }: { list: { available: boolean; stories: ListedStory[]; more: boolean } }) {
   return (
     <PageContainer className="max-w-2xl">
-      <Link href="/library" className="-mb-2 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11">
+      <Link href="/library" className="-mb-2 inline-flex min-h-8 w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11">
         <ArrowLeft aria-hidden className="size-4" />
         Library
       </Link>

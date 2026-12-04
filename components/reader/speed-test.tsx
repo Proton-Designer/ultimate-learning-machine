@@ -75,7 +75,7 @@ export function SpeedTest({ backHref = "/library" }: { backHref?: string }) {
       className="min-h-dvh w-full px-5 py-8"
     >
       <div className="mx-auto flex max-w-xl flex-col gap-5">
-        <Link href={backHref} className="text-sm text-[var(--reader-muted)]">
+        <Link href={backHref} className="inline-flex min-h-11 items-center text-sm text-[var(--reader-muted)]">
           ← Back
         </Link>
         <h1 className="text-xl font-medium">Reading speed test</h1>

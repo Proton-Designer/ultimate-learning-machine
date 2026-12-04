@@ -33,7 +33,7 @@ export function DeleteAccount() {
   const [state, formAction, isPending] = useActionState<State, FormData>(watchedDelete, {});
   return (
     <details className="group rounded-md border border-red-600/30 p-3" data-testid="delete-account">
-      <summary className="cursor-pointer text-sm font-medium text-red-700">Delete my account…</summary>
+      <summary className="-my-1 cursor-pointer py-3 text-sm font-medium text-red-700">Delete my account…</summary>
       <form action={formAction} className="mt-3 flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
           This permanently deletes your account, your books, lessons, cards and review history, and the files you uploaded. It can&apos;t be undone.

@@ -112,7 +112,7 @@ export function ApiKeySettings({
           // Collapsed by default, open by default only when connected, so a provider already set up still shows its
           // status without a click.
           <Collapsible key={p.id} defaultOpen={!!stored} className="flex flex-col gap-3 rounded-xl border border-border p-4">
-            <CollapsibleTrigger className="group flex flex-wrap items-baseline justify-between gap-2 text-left" aria-label={p.label}>
+            <CollapsibleTrigger className="group -my-2 flex min-h-11 flex-wrap content-center items-center justify-between gap-2 text-left" aria-label={p.label}>
               <span className="flex items-center gap-1.5 text-sm font-medium">
                 <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]:-rotate-90" aria-hidden />
                 {p.label}

@@ -20,7 +20,7 @@ export function why(spot: Pick<WeakSpot, "misses" | "sureMiss">): string {
 function Frame({ children }: { children: React.ReactNode }) {
   return (
     <PageContainer className="max-w-2xl [overflow-wrap:anywhere]">
-      <Link href="/review" className="-mb-2 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11">
+      <Link href="/review" className="-mb-2 inline-flex min-h-8 w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11">
         <ArrowLeft aria-hidden className="size-4" />
         Back to review
       </Link>
