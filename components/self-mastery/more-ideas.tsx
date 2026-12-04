@@ -21,18 +21,49 @@ export function wordsFor(result: AddResult): string {
   return "message" in result ? result.message : "";
 }
 
+/** This many ideas in a row that failed, and adding all stops: each try may have been paid for. */
+export const FAILS_TO_STOP = 2;
+/** Adding all: what happened, in numbers. */
+export interface AllResult {
+  added: number;
+  rejected: number;
+  gone: number;
+  failed: number;
+  /** Not added, because it ended early. */
+  left: number;
+  why: string | null;
+}
+export function wordsForAll(r: AllResult): string {
+  const ideas = (n: number) => `${n} ${n === 1 ? "idea" : "ideas"}`;
+  return [
+    `${ideas(r.added)} added.`,
+    r.rejected > 0 ? `${ideas(r.rejected)} not supported by the quote, so off the list.` : "",
+    r.gone > 0 ? `${ideas(r.gone)} no longer waiting.` : "",
+    r.failed > 0 ? `${ideas(r.failed)} couldn't be added.` : "",
+    r.left > 0 ? `${ideas(r.left)} not added yet.` : "",
+    r.why ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
   const online = useOnline();
   const [done, setDone] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [said, setSaid] = useState<AddResult | null>(null);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
+  const [all, setAll] = useState<{ at: number; of: number; stopping: boolean } | null>(null);
+  const [allSaid, setAllSaid] = useState<AllResult | null>(null);
+  /** Read between two ideas: set by Stop, and by leaving the page. */
+  const stop = useRef(false);
+  useEffect(() => () => void (stop.current = true), []);
   // An added idea makes the page above longer: bring the answer back into view, for the answer itself and for the one fresh page that follows it.
   const answer = useRef<HTMLParagraphElement>(null);
   const follow = useRef(false);
   useEffect(() => {
-    if (said) answer.current?.scrollIntoView?.({ block: "center" });
-  }, [said]);
+    if (said || allSaid) answer.current?.scrollIntoView?.({ block: "center" });
+  }, [said, allSaid]);
   useEffect(() => {
     if (!follow.current) return;
     follow.current = false;
@@ -45,15 +76,68 @@ export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
       </p>
     );
   const waiting = more.ideas.filter((i) => !done.has(i.id));
-  if (more.total === 0 && !said && !problem) return null;
+  if (more.total === 0 && !said && !problem && !all && !allSaid) return null;
   // done ideas that the fresh list no longer has must not be taken off the number a second time
   const left = more.total - (more.ideas.length - waiting.length);
+
+  const send = (id: string) => runSave(() => addMoreIdea(id), { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: NO_ANSWER, messages: { timeout: NO_ANSWER, unreachable: NO_ANSWER } });
+
+  /** The ideas shown at the press, one after another, each as its own Add button would do it. */
+  async function addAll(ids: string[]) {
+    stop.current = false;
+    setSaid(null);
+    setProblem(null);
+    setAllSaid(null);
+    const r: AllResult = { added: 0, rejected: 0, gone: 0, failed: 0, left: 0, why: null };
+    let settled = 0;
+    let inARow = 0;
+    for (const [i, id] of ids.entries()) {
+      if (stop.current) {
+        r.why = "Stopped.";
+        break;
+      }
+      setAll({ at: i + 1, of: ids.length, stopping: false });
+      setBusy(id);
+      const out = await send(id);
+      if (!out.ok) {
+        setProblem({ failure: out.failure, message: out.message });
+        r.why = "Stopped there.";
+        settled++; // whether this one was added isn't known: the notice says so, and it is in none of these numbers
+        break;
+      }
+      const result = out.value;
+      if (result.status === "added" || result.status === "rejected" || result.status === "gone") {
+        r[result.status]++;
+        settled++;
+        inARow = 0;
+        if (result.status !== "gone") setDone((d) => new Set(d).add(id));
+        continue;
+      }
+      if (result.status === "no_key" || result.status === "limit") {
+        setSaid(result.status === "no_key" ? result : null);
+        r.why = wordsFor(result);
+        break;
+      }
+      r.failed++;
+      settled++;
+      if (++inARow >= FAILS_TO_STOP) {
+        r.why = wordsFor(result);
+        break;
+      }
+    }
+    r.left = ids.length - settled;
+    setBusy(null);
+    setAll(null);
+    follow.current = r.added + r.rejected > 0;
+    setAllSaid(r);
+  }
 
   async function add(id: string) {
     setBusy(id);
     setSaid(null);
+    setAllSaid(null);
     setProblem(null);
-    const out = await runSave(() => addMoreIdea(id), { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: NO_ANSWER, messages: { timeout: NO_ANSWER, unreachable: NO_ANSWER } });
+    const out = await send(id);
     setBusy(null);
     if (!out.ok) return setProblem({ failure: out.failure, message: out.message });
     follow.current = out.value.status === "added" || out.value.status === "rejected";
@@ -71,8 +155,8 @@ export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
         {left > waiting.length ? ` The first ${waiting.length} are shown.` : ""}
       </p>
       {online ? null : <p className="mt-2 text-sm text-muted-foreground">You&apos;re offline. Connect to the internet to add one.</p>}
-      <p ref={answer} role="status" className={said ? "mt-3 text-sm text-foreground" : "sr-only"} data-testid="more-ideas-message">
-        {said ? wordsFor(said) : ""}
+      <p ref={answer} role="status" className={said || all || allSaid ? "mt-3 text-sm text-foreground" : "sr-only"} data-testid="more-ideas-message">
+        {all ? `Adding ${all.at} of ${all.of}. ${all.stopping ? "Stopping after this idea." : "Leaving this page stops it after this idea."}` : allSaid ? wordsForAll(allSaid) : said ? wordsFor(said) : ""}
       </p>
       {said?.status === "no_key" ? (
         <Link href="/settings" className="inline-flex min-h-11 items-center text-sm underline">
@@ -80,6 +164,29 @@ export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
         </Link>
       ) : null}
       {problem ? <SaveProblemNotice problem={problem} /> : null}
+      {all ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-3 min-h-11"
+          disabled={all.stopping}
+          onClick={() => {
+            stop.current = true;
+            setAll({ ...all, stopping: true });
+          }}
+        >
+          {all.stopping ? "Stopping..." : "Stop"}
+        </Button>
+      ) : waiting.length > 1 ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => addAll(waiting.map((i) => i.id))} disabled={busy !== null || !online}>
+            Add all {waiting.length} shown
+          </Button>
+          <span className="min-w-0 flex-1 basis-48 text-sm text-muted-foreground" data-testid="more-ideas-all-cost">
+            Up to {waiting.length * 2} requests with your own AI key, inside your monthly limit. They go one after another; you can stop.
+          </span>
+        </div>
+      ) : null}
       <ul className="mt-3 flex flex-col gap-3">
         {waiting.map((idea) => (
           <li key={idea.id} className="flex flex-wrap items-center justify-between gap-2">
