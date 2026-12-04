@@ -24,6 +24,7 @@ import { loadBookTest } from "@/lib/self-mastery/book-test/for-book";
 import { BookTestCard } from "./book-test-card";
 import { loadMoreIdeas } from "@/lib/self-mastery/more-ideas/list";
 import { MoreIdeasPanel } from "./more-ideas";
+import { BookTools } from "./book-tools";
 import { RankingPanel } from "./ranking-panel";
 import { loadRankingForBook } from "@/lib/self-mastery/ranking/for-book";
 import { coreFirst } from "@/lib/self-mastery/ranking/rules";
@@ -173,9 +174,14 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
             </span>
           </Link>
           {bookGoal ? <BookGoal bookId={bookId} goal={bookGoal === "failed" ? "failed" : bookGoal.goal} known={bookGoal === "failed" ? [] : bookGoal.known} /> : null}
-          <ScenarioWriter bookId={bookId} missing={withoutScenario} about={aboutSent} />
-          {ranking ? <RankingPanel bookId={bookId} view={ranking.view} listOrder={listOrder} reordered={reordered} /> : null}
-          {foundations ? <FoundationsPanel bookId={bookId} view={foundations.view} foundationsOrder={reordered} /> : null}
+          <BookTools
+            about={`Scenario questions, core ideas, foundations.${reordered ? " The lessons are shown foundations first." : byRank && byRank.size > 0 && !listOrder ? " The lessons are shown core ideas first." : ""}`}
+            startOpen={listOrder || foundationsOrder || ranking?.view.status === "failed" || foundations?.view.status === "failed"}
+          >
+            <ScenarioWriter bookId={bookId} missing={withoutScenario} about={aboutSent} />
+            {ranking ? <RankingPanel bookId={bookId} view={ranking.view} listOrder={listOrder} reordered={reordered} /> : null}
+            {foundations ? <FoundationsPanel bookId={bookId} view={foundations.view} foundationsOrder={reordered} /> : null}
+          </BookTools>
           {promotions === null ? (
             <p className="text-sm text-muted-foreground" role="status" data-testid="trying-failed">
               {TRYING_FAILED}
