@@ -180,6 +180,37 @@ describe("moving between cards earns and saves nothing", () => {
     expect(gradeCard).not.toHaveBeenCalled();
     expect(startFeedSession).not.toHaveBeenCalled();
   });
+  it("a card taller than the screen is read to its end before the arrow key moves on, and back to its start on the way up", () => {
+    // a browser that lays the cards out: the first is 1000 tall in a 600 screen, the others one screen each
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("aria-label") === "Idea 1 of 4" ? 1000 : 600;
+    });
+    const by = vi.fn();
+    Element.prototype.scrollBy = by as never;
+    render(<FeedScreen items={items} />);
+    const region = screen.getByRole("region", { name: "Feed" }) as HTMLDivElement;
+    const position = () => screen.getByTestId("feed-position").textContent;
+    fireEvent.keyDown(region, { key: "ArrowDown" });
+    expect(by).toHaveBeenLastCalledWith(expect.objectContaining({ top: 400 }));
+    expect(position()).toBe("1 / 4");
+    region.scrollTop = 400; // the end of the first card is on screen
+    fireEvent.scroll(region);
+    expect(position()).toBe("1 / 4");
+    fireEvent.keyDown(region, { key: "ArrowDown" });
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 1000 }));
+    expect(position()).toBe("2 / 4");
+    region.scrollTop = 1000;
+    fireEvent.scroll(region);
+    fireEvent.keyDown(region, { key: "ArrowUp" });
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 0 }));
+    expect(position()).toBe("1 / 4");
+    height.mockRestore();
+  });
+  it("no card has a scroll bar of its own: the feed is the only thing that scrolls", () => {
+    render(<FeedScreen items={items} />);
+    for (const card of [...screen.getAllByTestId("feed-lesson"), ...screen.getAllByTestId("feed-quiz")]) expect(card.className).not.toMatch(/overflow-y|max-h-/);
+    for (const slide of screen.getAllByTestId("feed-item")) expect(slide.className).not.toMatch(/(^|\s)(sm:)?h-\[|overflow/);
+  });
   it("the arrow keys move one card at a time, and the position follows", () => {
     render(<FeedScreen items={items} />);
     const region = screen.getByRole("region", { name: "Feed" });
@@ -238,16 +269,16 @@ describe("a question: think, show the answer, say how it went", () => {
     render(<FeedScreen items={items} />);
     const q = within(quizCard(0));
     expect(q.queryByTestId("feed-answer")).toBeNull();
-    expect(q.queryByRole("button", { name: /Got it/ })).toBeNull();
+    expect(q.queryByRole("button", { name: /^Good:/ })).toBeNull();
     fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => expect(q.getByTestId("feed-answer").textContent).toBe("Because forgetting makes the next recall stronger."));
     expect(revealCardAnswer).toHaveBeenCalledTimes(1);
     expect(revealCardAnswer).toHaveBeenCalledWith("c1");
     expect(q.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Missed it: I did not remember",
+      "Again: I did not remember",
       "Hard: I remembered with effort",
-      "Got it: I remembered",
+      "Good: I remembered",
       "Easy: I remembered at once",
     ]);
     expect(gradeCard).not.toHaveBeenCalled(); // revealing alone saves nothing
@@ -258,16 +289,16 @@ describe("a question: think, show the answer, say how it went", () => {
     fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => q.getByTestId("feed-answer"));
-    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(q.getByRole("button", { name: /^Good:/ }));
     await waitFor(() => expect(q.getByText(/Saved\. It counts like any other review/)).toBeTruthy());
     expect(startFeedSession).toHaveBeenCalledTimes(1);
     expect(gradeCard).toHaveBeenCalledTimes(1);
     expect(gradeCard).toHaveBeenCalledWith({ cardId: "c1", sessionId: "session-1", rating: 3, elapsedMs: expect.any(Number), answeredText: "", confidence: "sure" });
     expect(q.getByText("This card will come back in 3 days.")).toBeTruthy();
-    expect(q.queryByRole("button", { name: /Got it/ })).toBeNull(); // cannot be rated twice
+    expect(q.queryByRole("button", { name: /^Good:/ })).toBeNull(); // cannot be rated twice
   });
   it("each of the four ratings is sent as its own number", async () => {
-    for (const [label, value] of [["Missed it", 1], ["Hard", 2], ["Got it", 3], ["Easy", 4]] as const) {
+    for (const [label, value] of [["Again", 1], ["Hard", 2], ["Good", 3], ["Easy", 4]] as const) {
       gradeCard.mockClear();
       const { unmount } = render(<FeedScreen items={[items[2]]} />);
       fireEvent.click(screen.getByRole("button", { name: "Sure" }));
@@ -300,7 +331,7 @@ describe("a question: think, show the answer, say how it went", () => {
       fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
       await waitFor(() => screen.getByTestId("feed-answer"));
       vi.setSystemTime(Date.now() + 25 * 60 * 1000); // the card was left open for a long while
-      fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Good:/ }));
       await waitFor(() => expect(gradeCard).toHaveBeenCalledTimes(1));
       expect(gradeCard.mock.calls[0][0].elapsedMs).toBe(10 * 60 * 1000);
     } finally {
@@ -336,9 +367,9 @@ describe("when something goes wrong, the person is told in plain words and loses
     gradeCard.mockRejectedValueOnce(error);
     render(<FeedScreen items={items} />);
     const q = await revealFirst();
-    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(q.getByRole("button", { name: /^Good:/ }));
     await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe(UNSURE));
-    expect(q.queryByRole("button", { name: /Got it|Missed it|Hard|Easy/ })).toBeNull();
+    expect(q.queryByRole("button", { name: /Good|Again|Hard|Easy/ })).toBeNull();
     expect(q.getByRole("link", { name: "Open Review" }).getAttribute("href")).toBe("/review");
     expect(q.queryByRole("link", { name: "Sign in" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/duplicate key|reviews_pkey|Failed to fetch|Load failed|unchanged/);
@@ -351,10 +382,10 @@ describe("when something goes wrong, the person is told in plain words and loses
     startFeedSession.mockRejectedValueOnce(error);
     render(<FeedScreen items={items} />);
     const q = await revealFirst();
-    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(q.getByRole("button", { name: /^Good:/ }));
     await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe(words));
     expect(gradeCard).not.toHaveBeenCalled();
-    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(q.getByRole("button", { name: /^Good:/ }));
     await waitFor(() => q.getByText(/Saved/));
     expect(startFeedSession).toHaveBeenCalledTimes(2);
     expect(gradeCard).toHaveBeenCalledTimes(1);
@@ -364,7 +395,7 @@ describe("when something goes wrong, the person is told in plain words and loses
     render(<FeedScreen items={items} />);
     const q = await revealFirst();
     signedInBrowser = false;
-    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(q.getByRole("button", { name: /^Good:/ }));
     await waitFor(() => expect(q.getByTestId("feed-message").textContent).toBe("You were signed out, so your answer wasn't saved."));
     expect(q.getByRole("link", { name: "Sign in" }).getAttribute("href")).toMatch(/^\/login/);
     expect(gradeCard).not.toHaveBeenCalled();
@@ -374,10 +405,10 @@ describe("when something goes wrong, the person is told in plain words and loses
     render(<FeedScreen items={items} />);
     const q = await revealFirst();
     signedInBrowser = false;
-    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(q.getByRole("button", { name: /^Good:/ }));
     await waitFor(() => expect(q.getByTestId("feed-message").textContent).toMatch(/^You were signed out\. Your answer may or may not have been saved\./));
     expect(q.getByRole("link", { name: "Sign in" }).getAttribute("href")).toMatch(/^\/login/);
-    expect(q.queryByRole("button", { name: /Got it/ })).toBeNull();
+    expect(q.queryByRole("button", { name: /^Good:/ })).toBeNull();
   });
   it("signed out at Show answer: nothing was saved, a sign-in link", async () => {
     revealCardAnswer.mockRejectedValueOnce(new Error("Not authenticated"));
@@ -396,7 +427,7 @@ describe("when something goes wrong, the person is told in plain words and loses
     const q = await revealFirst();
     vi.useFakeTimers();
     try {
-      fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+      fireEvent.click(q.getByRole("button", { name: /^Good:/ }));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(25_001);
       });
@@ -435,7 +466,7 @@ describe("an answer that gets no reply: it may have been saved, so it is never o
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => q.getByTestId("feed-answer"));
     vi.useFakeTimers();
-    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(q.getByRole("button", { name: /^Good:/ }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(timeoutMs);
     });
@@ -446,7 +477,7 @@ describe("an answer that gets no reply: it may have been saved, so it is never o
     gradeCard.mockReturnValueOnce(new Promise((r) => (resolveGrade = r)));
     const q = await rateAndWait(25_001);
     expect(q.getByTestId("feed-message").textContent).toMatch(/may or may not have been saved/);
-    expect(q.queryByRole("button", { name: /Got it/ })).toBeNull();
+    expect(q.queryByRole("button", { name: /^Good:/ })).toBeNull();
     expect(q.getByRole("link", { name: "Open Review" }).getAttribute("href")).toBe("/review");
     expect(gradeCard).toHaveBeenCalledTimes(1);
     // the reply arrives after all: the card is done after all
@@ -479,7 +510,7 @@ describe("the list stays put while the page's data refreshes", () => {
     fireEvent.click(q.getByRole("button", { name: "Sure" }));
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => q.getByTestId("feed-answer"));
-    fireEvent.click(q.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(q.getByRole("button", { name: /^Good:/ }));
     await waitFor(() => q.getByText(/Saved/));
     rerender(<FeedScreen items={items.filter((i) => !(i.kind === "quiz" && i.cardId === "c1"))} />);
     expect(screen.getAllByTestId("feed-item")).toHaveLength(4);
@@ -499,14 +530,14 @@ describe("offline after the answer is shown", () => {
     fireEvent.click(q.getByRole("button", { name: "Show answer" }));
     await waitFor(() => q.getByTestId("feed-answer"));
     setOnline(false);
-    const gotIt = q.getByRole("button", { name: /Got it/ }) as HTMLButtonElement;
+    const gotIt = q.getByRole("button", { name: /^Good:/ }) as HTMLButtonElement;
     expect(gotIt.matches(":disabled")).toBe(true);
     fireEvent.click(gotIt);
     expect(gradeCard).not.toHaveBeenCalled();
     expect(startFeedSession).not.toHaveBeenCalled();
     expect(q.getByText("You are offline. Answering needs a connection.")).toBeTruthy();
     setOnline(true);
-    expect((q.getByRole("button", { name: /Got it/ }) as HTMLButtonElement).matches(":disabled")).toBe(false);
+    expect((q.getByRole("button", { name: /^Good:/ }) as HTMLButtonElement).matches(":disabled")).toBe(false);
   });
 });
 
@@ -565,7 +596,7 @@ describe("a question: an answer of one's own, typed or spoken", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Speak" })).toBeNull();
     expect(screen.getByTestId("feed-mine").textContent).toBe("It makes recall harder");
-    fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Good:/ }));
     await waitFor(() => expect(gradeCard).toHaveBeenCalledTimes(1));
     expect(gradeCard.mock.calls[0][0]).toMatchObject({ answeredText: "It makes recall harder", rating: 3 });
   });
@@ -623,7 +654,7 @@ describe("a question: an answer of one's own, typed or spoken", () => {
       fireEvent.click(screen.getByRole("button", { name: "Sure" }));
       fireEvent.click(screen.getByRole("button", { name: "Show answer" }));
       await waitFor(() => screen.getByTestId("feed-answer"));
-      fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Good:/ }));
       await waitFor(() => expect(gradeCard).toHaveBeenCalledTimes(1));
       expect(gradeCard.mock.calls[0][0].elapsedMs).toBeGreaterThanOrEqual(60_000);
     } finally {
@@ -657,6 +688,21 @@ describe("how sure, before the answer", () => {
   const button = (n: number, name: string) => within(quizCard(n)).getByRole("button", { name }) as HTMLButtonElement;
   const SAY = "Say how sure you are to see the answer.";
 
+  it("once choices are offered an empty answer box and the speaking note make room; words already typed stay", async () => {
+    feedChoices.mockReset().mockResolvedValue(["Wrong one", "Right one"]);
+    render(<FeedScreen items={items} />);
+    const box = (n: number) => within(quizCard(n)).queryByRole("textbox", { name: "Your answer (optional)" });
+    fireEvent.change(box(1)!, { target: { value: "my own words" } });
+    for (const n of [0, 1]) {
+      fireEvent.click(button(n, "Give me choices"));
+      await within(quizCard(n)).findByRole("button", { name: "Right one" });
+    }
+    expect(box(0)).toBeNull();
+    expect(within(quizCard(0)).queryByText("Think of your answer first, then check it.")).not.toBeInTheDocument();
+    expect(box(1)).toHaveValue("my own words");
+    expect(button(0, "Show answer")).toBeInTheDocument();
+  });
+
   it("the answer waits until it is said: Show answer and the choices are off, nothing is fetched; saying it for one question opens only that one", async () => {
     feedChoices.mockReset().mockResolvedValue(["Wrong one", "Right one"]);
     render(<FeedScreen items={items} />);
@@ -686,10 +732,10 @@ describe("how sure, before the answer", () => {
     fireEvent.click(button(0, "Show answer"));
     await waitFor(() => screen.getByTestId("feed-answer"));
     expect(screen.queryByRole("group", { name: "How sure are you?" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Good:/ }));
     await waitFor(() => expect(screen.getByTestId("feed-message")).toHaveTextContent("Nothing was sent."));
     expect(gradeCard).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /Got it/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Good:/ }));
     await waitFor(() => expect(gradeCard).toHaveBeenCalledTimes(1));
     expect(gradeCard.mock.calls[0][0].confidence).toBe(value);
   });
@@ -716,7 +762,7 @@ describe("one-tap choices", () => {
     fireEvent.click(group.getByRole("button", { name: RIGHT }));
     expect(await within(quizCard(0)).findByTestId("feed-tapped")).toHaveTextContent("Right.");
     expect(gradeCard).not.toHaveBeenCalled();
-    expect(within(quizCard(0)).getByRole("button", { name: /^Got it/ })).toBeEnabled();
+    expect(within(quizCard(0)).getByRole("button", { name: /^Good/ })).toBeEnabled();
   });
   it("an answer to tap wraps and grows, also on a phone, where buttons have a fixed height", async () => {
     const group = await ask();
