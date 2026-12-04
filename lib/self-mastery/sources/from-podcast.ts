@@ -5,8 +5,8 @@ import { ReaderImportError } from "@/lib/file-reading/errors";
 import { fetchUrl, parseImportUrl, type FetchOptions } from "@/lib/reader/import/url";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import { PAGE_FETCH, kindOf } from "./fetch-rules";
-import { fromJson, fromTimedLines, parseFeed, transcriptTypeOf, type Feed, type TranscriptType } from "./podcast";
-import { LINK_MAX_CHARS, MIN_SOURCE_CHARS, NO_TRANSCRIPT_MESSAGE, type LinkText } from "./rules";
+import { fromJson, fromTimedLines, isTimed, parseFeed, transcriptTypeOf, type Feed, type TranscriptType } from "./podcast";
+import { LINK_MAX_CHARS, MIN_SOURCE_CHARS, NO_TRANSCRIPT_MESSAGE, SHORT_TRANSCRIPT_MESSAGE, type LinkText } from "./rules";
 import { markTranscriptTimes } from "./timestamps";
 
 /**
@@ -61,7 +61,8 @@ export async function transcriptFromLink(raw: unknown, title: unknown, show: unk
   try {
     const got = await fetch(link, TRANSCRIPT_FETCH);
     const text = wordsOf(transcriptTypeOf(got.contentType)!, decodeText(got.bytes), got.finalUrl);
-    if (!text || text.length < MIN_SOURCE_CHARS) return { ok: false, message: NO_TRANSCRIPT_MESSAGE };
+    if (!text?.trim()) return { ok: false, message: NO_TRANSCRIPT_MESSAGE };
+    if (text.length < MIN_SOURCE_CHARS) return { ok: false, message: SHORT_TRANSCRIPT_MESSAGE };
     const name = (value: unknown) => (typeof value === "string" ? cutWhole(storable(value.trim()), 300) : "");
     return { ok: true, kind: "podcast", title: name(title) || "Podcast episode", author: name(show) || null, text: storable(text) };
   } catch (err) {
@@ -70,9 +71,13 @@ export async function transcriptFromLink(raw: unknown, title: unknown, show: unk
   }
 }
 
-/** Some hosts send times under the plain-text type: words are never lost, a time line is only read as one when it is one. */
+/**
+ * Some hosts send a captions file under the plain-text type. It is read as one only when it looks like one from its start and hardly a word stands outside its
+ * time lines; any other plain text is kept whole, time lines and all.
+ */
 function wordsOf(type: TranscriptType, body: string, address: string): string | null {
   if (type === "json") return fromJson(body);
   if (type === "html") return extractArticle(body, address).blocks.map((b) => b.text).join("\n\n");
-  return fromTimedLines(body) ?? (type === "text" ? markTranscriptTimes(body.trim()) : null);
+  if (type === "text" && !isTimed(body)) return markTranscriptTimes(body.trim());
+  return fromTimedLines(body);
 }
