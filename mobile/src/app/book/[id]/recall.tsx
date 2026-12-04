@@ -6,7 +6,8 @@ import { View } from "react-native";
 
 import { Back, Failed, Fold, Row, SignedIn, useLoad } from "@/components/library/parts";
 import { Button, Card, Field, Loading, Screen, T } from "@/components/ui";
-import { countMarks, finishRecall, loadRecall, loadRecallBook, markIdea, MARKS, MAX_WRITTEN_CHARS, newRecallId, type Idea, type Mark, type Recall, type RecallBook } from "@/data/recall";
+import { acceptSuggestion, AI_MAX_IDEAS, countMarks, finishRecall, loadRecall, loadRecallBook, markIdea, MARKS, MAX_WRITTEN_CHARS, newRecallId, type Idea, type Mark, type Recall, type RecallBook } from "@/data/recall";
+import { suggestMarks } from "@/data/server";
 import { supabase } from "@/lib/supabase";
 import { summary } from "@/components/self-mastery/recall-summary";
 import { PAST_SHOWN } from "@/lib/self-mastery/recall/store";
@@ -29,6 +30,8 @@ const OUTCOME_WORDS = {
 } as const;
 const MARK_WORDS: Record<Mark, string> = { remembered: "Remembered", partly: "Partly", missed: "Missed" };
 const MARK_FAILED = "We couldn't tell whether that mark was saved. Press it again, or come back to this screen to see.";
+const AI_WORDS = "Sends what you wrote and this recall's ideas to your own AI. Its answer is only a suggestion until you accept it; suggestions are lost if you leave this screen.";
+const keptOwnWords = (n: number) => (n === 1 ? "1 idea had been given another mark since this screen was opened. That mark was kept." : `${n} ideas had been given other marks since this screen was opened. Those marks were kept.`);
 const GROUPS: { key: Mark | null; title: string }[] = [
   { key: null, title: "Not marked yet" },
   { key: "remembered", title: "Remembered" },
@@ -132,17 +135,56 @@ function Compare({ userId, recall }: { userId: string; recall: Recall }) {
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [failed, setFailed] = useState<string | null>(null);
 
-  async function save(lessonId: string, mark: Mark | null) {
+  const [suggestions, setSuggestions] = useState<Record<string, Mark>>({});
+  const [asking, setAsking] = useState(false);
+  // while suggestions are accepted one by one no other mark can be pressed: the loop must not write over the person's own choice
+  const [accepting, setAccepting] = useState(false);
+  const [aiWords, setAiWords] = useState<string | null>(null);
+  const [keptOwn, setKeptOwn] = useState(0);
+
+  /** One write; the screen shows the idea's mark only once it is saved. */
+  async function write(lessonId: string, run: () => Promise<{ now: Mark | null } | null>) {
     setSaving((s) => new Set(s).add(lessonId));
     setFailed(null);
-    const ok = await markIdea(supabase, userId, recall.id, lessonId, mark);
+    const done = await run();
     setSaving((s) => new Set([...s].filter((x) => x !== lessonId)));
-    if (ok) setMarks((m) => ({ ...m, [lessonId]: mark }));
-    else setFailed(lessonId);
+    if (!done) {
+      setFailed(lessonId);
+      return null;
+    }
+    setMarks((m) => ({ ...m, [lessonId]: done.now }));
+    setSuggestions((s) => Object.fromEntries(Object.entries(s).filter(([id]) => id !== lessonId)));
+    return done;
+  }
+  const save = (lessonId: string, mark: Mark | null) => write(lessonId, async () => ((await markIdea(supabase, userId, recall.id, lessonId, mark)) ? { now: mark } : null));
+  async function accept(lessonId: string, suggested: Mark) {
+    const done = await write(lessonId, async () => {
+      const now = await acceptSuggestion(supabase, userId, recall.id, lessonId, suggested);
+      return now ? { now } : null;
+    });
+    if (done && done.now !== suggested) setKeptOwn((n) => n + 1);
+    return done !== null;
+  }
+  const open = recall.ideas.filter((i) => (marks[i.lessonId] ?? null) === null && suggestions[i.lessonId]);
+  async function acceptAll() {
+    setAccepting(true);
+    for (const i of open) if (!(await accept(i.lessonId, suggestions[i.lessonId]!))) break;
+    setAccepting(false);
+  }
+  async function ask() {
+    setAsking(true);
+    setAiWords(null);
+    const out = await suggestMarks(recall.bookId, recall.id);
+    setAsking(false);
+    if (!out.ok) return setAiWords(out.message);
+    setSuggestions(out.suggestions);
+    setAiWords(`Your AI suggested a group for ${Object.keys(out.suggestions).length} of ${out.asked} ideas. Nothing is marked until you accept.`);
   }
 
   const idea = (i: Idea) => {
     const mark = marks[i.lessonId] ?? null;
+    const suggested = suggestions[i.lessonId];
+    const busy = accepting || saving.has(i.lessonId);
     return (
       <Card key={i.lessonId} style={{ gap: space(3) }}>
         <View style={{ gap: space(1) }}>
@@ -153,10 +195,16 @@ function Compare({ userId, recall }: { userId: string; recall: Recall }) {
         <View accessibilityLabel={`Your mark for ${i.title}`} style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
           {MARKS.map((m) => (
             <View key={m} style={{ flexGrow: 1 }}>
-              <Button title={MARK_WORDS[m]} variant={mark === m ? "primary" : "outline"} accessibilityState={{ selected: mark === m, disabled: saving.has(i.lessonId) }} disabled={saving.has(i.lessonId)} onPress={() => void save(i.lessonId, mark === m ? null : m)} />
+              <Button title={MARK_WORDS[m]} variant={mark === m ? "primary" : "outline"} accessibilityState={{ selected: mark === m, disabled: busy }} disabled={busy} onPress={() => void save(i.lessonId, mark === m ? null : m)} />
             </View>
           ))}
         </View>
+        {suggested && suggested !== mark ? (
+          <View style={{ gap: space(2) }}>
+            <T>AI suggests: {MARK_WORDS[suggested]}</T>
+            <Button title="Accept" variant="outline" accessibilityLabel={`Accept ${MARK_WORDS[suggested]} for ${i.title}`} disabled={busy} onPress={() => void accept(i.lessonId, suggested)} />
+          </View>
+        ) : null}
         {failed === i.lessonId ? (
           <T tone="error" accessibilityRole="alert">
             {MARK_FAILED}
@@ -177,7 +225,16 @@ function Compare({ userId, recall }: { userId: string; recall: Recall }) {
         {summary(countMarks(recall.ideas.map((i) => marks[i.lessonId] ?? null)))}
       </T>
       <T tone="muted">Read each idea and say how much of it you wrote. You are the judge; press a mark again to take it off.</T>
-      <T tone="small">An AI suggestion for the marks is in the web app for now.</T>
+      <Card style={{ gap: space(3) }}>
+        <Button title={asking ? "Asking your AI…" : "Let AI suggest the groups (1 request)"} variant="outline" disabled={asking || accepting} onPress={() => void ask()} />
+        <T tone="small">
+          {AI_WORDS}
+          {recall.ideas.length > AI_MAX_IDEAS ? ` It looks at the first ${AI_MAX_IDEAS} of the ${recall.ideas.length} ideas.` : ""}
+        </T>
+        {open.length > 0 ? <Button title={`Accept ${open.length} for ideas not marked yet`} disabled={accepting || saving.size > 0} onPress={() => void acceptAll()} /> : null}
+        {aiWords ? <T accessibilityLiveRegion="polite">{aiWords}</T> : null}
+      </Card>
+      {keptOwn > 0 ? <T accessibilityLiveRegion="polite">{keptOwnWords(keptOwn)}</T> : null}
       {GROUPS.map((g) => {
         const own = recall.ideas.filter((i) => (marks[i.lessonId] ?? null) === g.key);
         if (g.key === null && own.length === 0) return null;
