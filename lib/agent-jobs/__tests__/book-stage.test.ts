@@ -39,6 +39,10 @@ const job = (input: Record<string, unknown>) => ({ id: "aj-1", subjectId: BOOK, 
 beforeEach(() => vi.clearAllMocks());
 
 describe("validateBookStageResult — the stage's own parser and gates", () => {
+  it("an agent's result with a sign-off after the object is read; a list is still refused", () => {
+    expect(validateBookStageResult(extractInput, `${JSON.stringify(goodExtract)}\nDone.`)).toMatchObject({ ok: true, stage: "extracting_lessons" });
+    expect(validateBookStageResult(extractInput, "[1, 2]")).toMatchObject({ ok: false });
+  });
   it("extract: a grounded lesson passes; a quote that is not in the passage is dropped, and when NOTHING passes the agent is told why", () => {
     const ok = validateBookStageResult(extractInput, goodExtract);
     expect(ok.ok).toBe(true);
