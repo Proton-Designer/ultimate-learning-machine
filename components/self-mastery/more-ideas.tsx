@@ -21,6 +21,7 @@ export function wordsFor(result: AddResult): string {
   return "message" in result ? result.message : "";
 }
 
+export const NO_KEY_MIDWAY = "This needs your own AI key. You can add one in Settings.";
 /** This many ideas in a row that failed, and adding all stops: each try may have been paid for. */
 export const FAILS_TO_STOP = 2;
 /** Adding all: what happened, in numbers. */
@@ -47,7 +48,11 @@ export function wordsForAll(r: AllResult): string {
     .join(" ");
 }
 
-export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
+const NOTHING: MoreIdeas = { total: 0, ideas: [] };
+
+export function MoreIdeasPanel({ more: loaded }: { more: MoreIdeas | "failed" }) {
+  const failed = loaded === "failed";
+  const more = loaded === "failed" ? NOTHING : loaded;
   const online = useOnline();
   const [done, setDone] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
@@ -68,15 +73,16 @@ export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
     if (!follow.current) return;
     follow.current = false;
     answer.current?.scrollIntoView?.({ block: "center" });
-  }, [more]);
-  if (more === "failed")
+  }, [loaded]);
+  // While ideas are being added, and for their result, the panel stays: a list that can't be read must not take the count and Stop away.
+  if (failed && !all && !allSaid)
     return (
       <p className="text-sm text-muted-foreground" role="status" data-testid="more-ideas-failed">
         {LOAD_FAILED}
       </p>
     );
   const waiting = more.ideas.filter((i) => !done.has(i.id));
-  if (more.total === 0 && !said && !problem && !all && !allSaid) return null;
+  if (!failed && more.total === 0 && !said && !problem && !all && !allSaid) return null;
   // done ideas that the fresh list no longer has must not be taken off the number a second time
   const left = more.total - (more.ideas.length - waiting.length);
 
@@ -115,7 +121,7 @@ export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
       }
       if (result.status === "no_key" || result.status === "limit") {
         setSaid(result.status === "no_key" ? result : null);
-        r.why = wordsFor(result);
+        r.why = result.status === "no_key" ? NO_KEY_MIDWAY : wordsFor(result);
         break;
       }
       r.failed++;
@@ -148,12 +154,13 @@ export function MoreIdeasPanel({ more }: { more: MoreIdeas | "failed" }) {
   return (
     <details className="rounded-2xl border border-border bg-card p-5" data-testid="more-ideas">
       <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-foreground">
-        {left} more {left === 1 ? "idea" : "ideas"} found in this book
+        {failed ? "More ideas found in this book" : `${left} more ${left === 1 ? "idea" : "ideas"} found in this book`}
       </summary>
       <p className="mt-2 text-sm text-muted-foreground">
         The book started with a selection of its ideas. Adding one uses your own AI key, up to 2 requests: one checks it against its quote, one writes its questions. Some may repeat an idea the book already has.
         {left > waiting.length ? ` The first ${waiting.length} are shown.` : ""}
       </p>
+      {failed ? <p className="mt-2 text-sm text-muted-foreground">{LOAD_FAILED}</p> : null}
       {online ? null : <p className="mt-2 text-sm text-muted-foreground">You&apos;re offline. Connect to the internet to add one.</p>}
       <p ref={answer} role="status" className={said || all || allSaid ? "mt-3 text-sm text-foreground" : "sr-only"} data-testid="more-ideas-message">
         {all ? `Adding ${all.at} of ${all.of}. ${all.stopping ? "Stopping after this idea." : "Leaving this page stops it after this idea."}` : allSaid ? wordsForAll(allSaid) : said ? wordsFor(said) : ""}

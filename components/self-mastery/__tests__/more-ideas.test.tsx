@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 const addMoreIdea = vi.fn();
 vi.mock("@/app/(app)/library/[bookId]/more-ideas-actions", () => ({ addMoreIdea: (id: string) => addMoreIdea(id) }));
 
-import { FAILS_TO_STOP, LOAD_FAILED, MoreIdeasPanel, NO_ANSWER, wordsFor } from "../more-ideas";
+import { FAILS_TO_STOP, LOAD_FAILED, MoreIdeasPanel, NO_ANSWER, NO_KEY_MIDWAY, wordsFor } from "../more-ideas";
 
 const MORE = { total: 3, ideas: [{ id: "i1", title: "One" }, { id: "i2", title: "Two" }] };
 const open = () => screen.getByTestId("more-ideas").setAttribute("open", "");
@@ -114,6 +114,25 @@ describe("add all shown", () => {
     await waitFor(() => expect(message()).toBe("1 idea added. 2 ideas not added yet. Stopped."));
     expect(sent()).toEqual(["i1"]);
   });
+  it("the list can't be read while it runs: the count and Stop stay, Stop still works, and the result is said", async () => {
+    const answers: ((r: unknown) => void)[] = [];
+    addMoreIdea.mockImplementation(() => new Promise((ok) => answers.push(ok)));
+    const { rerender } = render(<MoreIdeasPanel more={ideas(4)} />);
+    open();
+    press(4);
+    await waitFor(() => expect(sent()).toEqual(["i1"]));
+    rerender(<MoreIdeasPanel more="failed" />);
+    answers[0]!({ status: "added" });
+    await waitFor(() => expect(sent()).toEqual(["i1", "i2"]));
+    expect(message()).toContain("Adding 2 of 4.");
+    expect(screen.getByTestId("more-ideas").textContent).toContain(LOAD_FAILED);
+    expect(screen.getByTestId("more-ideas").textContent).not.toContain("0 more ideas");
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    answers[1]!({ status: "added" });
+    await waitFor(() => expect(message()).toBe("2 ideas added. 2 ideas not added yet. Stopped."));
+    expect(sent()).toEqual(["i1", "i2"]);
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
+  });
   it("leaving the page stops it the same way", async () => {
     let answer!: (r: unknown) => void;
     addMoreIdea.mockImplementation(() => new Promise((ok) => (answer = ok)));
@@ -140,7 +159,7 @@ describe("add all shown", () => {
     open();
     press(3);
     await waitFor(() => expect(screen.getByRole("link", { name: "Open Settings" })).toBeTruthy());
-    expect(message()).toContain("0 ideas added. 3 ideas not added yet.");
+    expect(message()).toBe(`0 ideas added. 3 ideas not added yet. ${NO_KEY_MIDWAY}`);
     expect(sent()).toHaveLength(1);
   });
   it("one that fails doesn't end it; so many in a row do", async () => {
