@@ -16,6 +16,7 @@ const BOOKS_BUCKET = "books";
 export const GENERIC_UPLOAD_ERROR = "Something went wrong uploading that file. Please try again.";
 export const EMPTY_FILE_MESSAGE = "That file is empty.";
 export const UPLOAD_CUT_OFF_MESSAGE = "The upload was cut off. Check your connection and try again.";
+export const UPLOAD_NOT_FOUND_MESSAGE = "We couldn't find your upload. It may have been cut off. Please try again.";
 
 export type Source =
   | { kind: "file"; uri: string; name: string; size: number }
@@ -33,14 +34,15 @@ export async function callAction<T>(action: string, args: unknown[]): Promise<{ 
   }
 }
 
-/** A made-up UUID for this attempt (kept for its retries). Hermes has crypto.getRandomValues. */
-export function attemptUuid(random: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {
-  const b = random(16);
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
+/**
+ * A made-up v4 UUID for this attempt (kept for its retries). Math.random, not crypto: the phone's engine has no global crypto, and this id
+ * is not a secret (it only stops one attempt from making two books). Same way as data/recall.ts newRecallId.
+ */
+export const attemptUuid = (random: () => number = Math.random) =>
+  "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const n = Math.floor(random() * 16);
+    return (c === "x" ? n : (n % 4) + 8).toString(16);
+  });
 
 /** Reads a link's text on the server (an article, a YouTube video's captions or a podcast's transcript), like the web's "Link" tab. */
 export async function readLink(link: string): Promise<LinkText> {
@@ -64,37 +66,96 @@ async function bodyOf(source: Source): Promise<{ body: ArrayBuffer; name: string
   return { body: bytes.buffer as ArrayBuffer, name: "", size: bytes.byteLength };
 }
 
-export async function addBook(input: { title: string; author: string; mode: "standard" | "batch"; source: Source; attemptId: string }): Promise<Added> {
-  const { title, author, mode, source, attemptId } = input;
+/**
+ * One attempt to add a book, kept across retries (the web's upload dialog, components/upload/upload-book-dialog.tsx):
+ * - id: the attempt id; the server finds the same unfinished book with it, so one attempt never makes two books.
+ * - key: what the attempt was made with (title, author, mode, source). A change means a new attempt: the old one is taken back out.
+ * - uploaded: once the file is in Storage, a retry only finishes it (finishing twice is safe), it never prepares again.
+ */
+export interface Attempt {
+  id: string | null;
+  key: string | null;
+  uploaded: { bookId: string; path: string } | null;
+}
+export const newAttempt = (): Attempt => ({ id: null, key: null, uploaded: null });
+
+type Input = { title: string; author: string; mode: "standard" | "batch"; source: Source };
+
+function keyOf({ title, author, mode, source }: Input): string {
+  const what = source.kind === "file" ? [source.uri, source.name, source.size] : source.kind === "paste" ? [source.text] : [source.link, source.text];
+  return JSON.stringify([source.kind, ...what, title.trim(), author.trim(), mode]);
+}
+
+/** Takes an unfinished attempt back out (only a book of this person that is still "uploading"; one that moved on is left alone). */
+export async function cancelAttempt(attempt: Attempt): Promise<void> {
+  const id = attempt.uploaded?.bookId ?? attempt.id;
+  if (!id) return;
+  const r = await callAction<void>("cancelBookUpload", [id]);
+  if (r.ok) Object.assign(attempt, newAttempt());
+}
+
+export async function addBook(input: Input, attempt: Attempt): Promise<Added> {
+  const { title, author, mode, source } = input;
   if (source.kind !== "file") {
     const problem = textProblem(source.text);
     if (problem) return { ok: false, message: problem };
+  } else {
+    // checked before the whole file is read into memory
+    if (source.size === 0) return { ok: false, message: EMPTY_FILE_MESSAGE };
+    if (source.size > BOOK_MAX_BYTES) return { ok: false, message: BOOK_MAX_SIZE_MESSAGE };
   }
-  let file: { body: ArrayBuffer; name: string; size: number };
-  try {
-    file = await bodyOf(source);
-  } catch {
-    return { ok: false, message: GENERIC_UPLOAD_ERROR };
+
+  // a retry is only a retry of the SAME book; otherwise the old attempt is taken out and this one starts from nothing
+  const key = keyOf(input);
+  if (attempt.key !== null && attempt.key !== key && (attempt.id || attempt.uploaded)) await cancelAttempt(attempt);
+  if (attempt.key !== key) Object.assign(attempt, newAttempt());
+  attempt.key = key;
+
+  if (!attempt.uploaded) {
+    let file: { body: ArrayBuffer; name: string; size: number };
+    try {
+      file = await bodyOf(source);
+    } catch {
+      return { ok: false, message: GENERIC_UPLOAD_ERROR };
+    }
+    if (file.size === 0) return { ok: false, message: EMPTY_FILE_MESSAGE };
+    if (file.size > BOOK_MAX_BYTES) return { ok: false, message: BOOK_MAX_SIZE_MESSAGE };
+    const name = source.kind === "file" ? file.name : textFileName(title);
+    const origin = source.kind === "paste" ? { from: "paste" } : source.kind === "link" ? { from: source.from, link: source.link } : undefined;
+
+    attempt.id ??= attemptUuid();
+    const prepared = await callAction<{ ok: true; bookId: string; path: string; token: string; contentType: string } | { ok: false; message: string }>(
+      "prepareBookUpload",
+      [title.trim(), author.trim(), mode, file.size, name, attempt.id, origin],
+    );
+    if (!prepared.ok) return { ok: false, message: UPLOAD_CUT_OFF_MESSAGE };
+    // a refusal is not proof that nothing exists: the attempt id stays, so the same retry finds that book
+    if (!prepared.result.ok) return prepared.result;
+    const { bookId, path, token, contentType } = prepared.result;
+
+    try {
+      const { error } = await supabase.storage.from(BOOKS_BUCKET).uploadToSignedUrl(path, token, file.body, { contentType });
+      if (error) throw error;
+    } catch {
+      // the upload failed: take the unfinished book out; the attempt is dropped only once that is confirmed
+      const gone = await callAction<void>("cancelBookUpload", [bookId]);
+      if (gone.ok) Object.assign(attempt, newAttempt(), { key });
+      return { ok: false, message: UPLOAD_CUT_OFF_MESSAGE };
+    }
+    attempt.uploaded = { bookId, path };
   }
-  if (file.size === 0) return { ok: false, message: EMPTY_FILE_MESSAGE };
-  if (file.size > BOOK_MAX_BYTES) return { ok: false, message: BOOK_MAX_SIZE_MESSAGE };
-  const name = source.kind === "file" ? file.name : textFileName(title);
-  const origin = source.kind === "paste" ? { from: "paste" } : source.kind === "link" ? { from: source.from, link: source.link } : undefined;
 
-  const prepared = await callAction<{ ok: true; bookId: string; path: string; token: string; contentType: string } | { ok: false; message: string }>(
-    "prepareBookUpload",
-    [title.trim(), author.trim(), mode, file.size, name, attemptId, origin],
-  );
-  if (!prepared.ok) return prepared;
-  if (!prepared.result.ok) return prepared.result;
-  const { bookId, path, token, contentType } = prepared.result;
-
-  const { error } = await supabase.storage.from(BOOKS_BUCKET).uploadToSignedUrl(path, token, file.body, { contentType });
-  if (error) return { ok: false, message: UPLOAD_CUT_OFF_MESSAGE };
-
-  const done = await callAction<{ ok: true; bookId: string } | { ok: false; message: string }>("finalizeBookUpload", [bookId, path]);
+  const { bookId, path } = attempt.uploaded;
+  const done = await callAction<{ ok: true; bookId: string } | { ok: false; message: string; removed?: true }>("finalizeBookUpload", [bookId, path]);
+  // no answer: the book may or may not be queued, so nothing is removed; trying again only finishes it
   if (!done.ok) return { ok: false, message: UPLOAD_CUT_OFF_MESSAGE };
-  return done.result.ok ? { ok: true, bookId } : done.result;
+  if (!done.result.ok) {
+    if (done.result.message === UPLOAD_NOT_FOUND_MESSAGE) attempt.uploaded = null; // the file isn't in Storage: the retry puts it there again
+    if (done.result.removed) Object.assign(attempt, newAttempt()); // the server removed it for sure: the next try is a new book
+    return { ok: false, message: done.result.message };
+  }
+  Object.assign(attempt, newAttempt()); // done: leaving the screen must not cancel it
+  return { ok: true, bookId };
 }
 
 /** "Try again" on a book that couldn't be processed. */

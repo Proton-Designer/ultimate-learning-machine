@@ -1,10 +1,11 @@
 import * as DocumentPicker from "expo-document-picker";
 import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Button, Card, Field, Screen, T } from "@/components/ui";
-import { addBook, attemptUuid, readLink, type Source } from "@/data/add-book";
+import { SignedIn } from "@/components/library/parts";
+import { addBook, cancelAttempt, newAttempt, readLink, type Source } from "@/data/add-book";
 import { colors, TOUCH } from "@/lib/theme";
 
 type Tab = "file" | "paste" | "link";
@@ -18,7 +19,7 @@ const TABS: [Tab, string][] = [
 const INTRO = "Add a PDF, EPUB, TXT or Markdown file up to 50 MB, pasted text, or a link. It is turned into lessons and cards for you to study.";
 const NO_TITLE = "Give this book a title.";
 
-export default function AddBook() {
+function AddBook() {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("file");
   const [title, setTitle] = useState("");
@@ -29,8 +30,15 @@ export default function AddBook() {
   const [linked, setLinked] = useState<Extract<Source, { kind: "link" }> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // one attempt, one book: the same id for every retry of this attempt (see prepareBookUpload)
-  const attempt = useRef<string | null>(null);
+  // one attempt, one book: kept across retries; a changed title, author or text starts a new one (data/add-book.ts)
+  const attempt = useRef(newAttempt());
+  // leaving the screen takes an unfinished attempt back out, as closing the web's dialog does
+  useEffect(() => {
+    const a = attempt.current;
+    return () => {
+      if (a.id || a.uploaded) void cancelAttempt(a);
+    };
+  }, []);
 
   async function pick() {
     setError(null);
@@ -42,20 +50,21 @@ export default function AddBook() {
     if (r.canceled || !r.assets?.[0]) return;
     const a = r.assets[0];
     setFile({ kind: "file", uri: a.uri, name: a.name, size: a.size ?? 0 });
-    attempt.current = null;
     if (!title.trim()) setTitle(a.name.replace(/\.[^.]+$/, ""));
   }
 
   async function read() {
     setError(null);
     setBusy(true);
-    const r = await readLink(link);
-    setBusy(false);
-    if (!r.ok) return setError(r.message);
-    setLinked({ kind: "link", link: link.trim(), text: r.text, from: r.kind });
-    attempt.current = null;
-    if (!title.trim()) setTitle(r.title);
-    if (!author.trim() && r.author) setAuthor(r.author);
+    try {
+      const r = await readLink(link);
+      if (!r.ok) return setError(r.message);
+      setLinked({ kind: "link", link: link.trim(), text: r.text, from: r.kind });
+      if (!title.trim()) setTitle(r.title);
+      if (!author.trim() && r.author) setAuthor(r.author);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const source: Source | null = tab === "file" ? file : tab === "paste" ? (paste.trim() ? { kind: "paste", text: paste } : null) : linked;
@@ -65,12 +74,15 @@ export default function AddBook() {
     if (!source) return;
     if (!title.trim()) return setError(NO_TITLE);
     setBusy(true);
-    attempt.current ??= attemptUuid();
-    const r = await addBook({ title, author, mode: "standard", source, attemptId: attempt.current });
-    setBusy(false);
-    if (!r.ok) return setError(r.message);
-    attempt.current = null;
-    router.replace(`/book/${r.bookId}`);
+    try {
+      const r = await addBook({ title, author, mode: "standard", source }, attempt.current);
+      if (!r.ok) return setError(r.message);
+      router.replace(`/book/${r.bookId}`);
+    } catch {
+      setError("Something went wrong. Try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -135,3 +147,7 @@ const s = StyleSheet.create({
   tabOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   tabText: { color: colors.foreground, fontSize: 15, fontWeight: "500" },
 });
+
+export default function AddBookScreen() {
+  return <SignedIn>{() => <AddBook />}</SignedIn>;
+}
