@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Network } from "lucide-react";
+import { ArrowLeft, ChevronDown, Network } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { ConceptMatching, SplitButton } from "./concept-matching";
@@ -58,14 +58,16 @@ function Entry({ concept, byLesson, comparisons }: { concept: Concept; byLesson:
           AI match: your AI said these are the same idea. It can be wrong.
         </p>
       ) : null}
+      {/* opened, the whole step with what comes next is below: it isn't shown twice */}
       {progress ? (
-        <p className="flex flex-wrap items-center gap-2 text-xs font-medium" data-testid="concept-step-short">
+        <p className="flex flex-wrap items-center gap-2 text-xs font-medium group-has-[>details[open]]:hidden" data-testid="concept-step-short">
           <StepMark step={progress.step} />
           {STEPS[progress.step].word}
         </p>
       ) : null}
       <details className="min-w-0">
-        <summary className="flex min-h-11 cursor-pointer items-center text-sm text-muted-foreground">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
+          <ChevronDown aria-hidden className="size-4 shrink-0 -rotate-90 group-has-[>details[open]]:rotate-0" />
           {concept.bookCount > 1 ? `From ${concept.bookCount} books: why here, sources and quotes` : "Why here, source and quote"}
           <span className="sr-only">{`, ${concept.name}`}</span>
         </summary>

@@ -32,6 +32,8 @@ describe("the concept map screen", () => {
     const fold = entry.querySelector(":scope > details")!;
     expect(fold).not.toHaveAttribute("open");
     expect(fold.querySelector(":scope > summary")).toHaveTextContent("From 2 books: why here, sources and quotes");
+    // an arrow says it can be pressed
+    expect(fold.querySelector(":scope > summary > svg")).not.toBeNull();
     expect(fold).toContainElement(screen.getByTestId("concept-why"));
     expect(fold).toContainElement(within(entry).getByRole("list", { name: /comes from/, hidden: true }));
     expect(fold).not.toContainElement(within(entry).getByRole("heading", { level: 3 }));
