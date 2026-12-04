@@ -11,6 +11,8 @@ export async function api<T>(path: string, body?: unknown): Promise<{ ok: true; 
       method: body === undefined ? "GET" : "POST",
       headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
+      // a hung request gives up after 30 s instead of spinning for as long as the phone lets it
+      signal: AbortSignal.timeout(30_000),
     });
     const json = (await res.json().catch(() => null)) as { error?: string } | null;
     if (!res.ok) return { ok: false, error: json?.error ?? "Something went wrong. Try again." };

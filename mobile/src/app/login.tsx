@@ -27,7 +27,7 @@ export default function Login() {
     setBusy(true);
     try {
       const { error: e } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-      if (e) setError(e.status === 429 ? TOO_MANY : e.status && e.status >= 500 ? UNAVAILABLE : FAILED);
+      if (e) setError(e.status === 429 ? TOO_MANY : !e.status || e.status >= 500 ? UNAVAILABLE : FAILED);
     } catch {
       setError(UNAVAILABLE);
     } finally {

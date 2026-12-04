@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, FlatList, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { buildDocWords, chapterIndexAt } from "../../../../lib/reader/doc-words";
@@ -207,35 +207,58 @@ function Reader({ start, onBack }: { start: ReaderStart; onBack: () => void }) {
 
 type Pal = (typeof READER_PALETTES)[ReaderTheme];
 
-/** Page mode: the book's paragraphs, starting at the bookmark. The bookmark follows the paragraph at the top of the screen. */
+/**
+ * Page mode: the whole book as paragraphs, opened at the bookmark. The bookmark follows the paragraph at the top of the screen.
+ * A plain scroll view (not a virtualised list): a list that opens partway draws nothing above the bookmark, so you couldn't scroll back.
+ */
 function PageView({ blocks, startWord, fontScale, pal, onWord }: { blocks: ReaderBlock[]; startWord: number; fontScale: number; pal: Pal; onWord: (i: number) => void }) {
-  const first = useMemo(() => {
+  const target = useMemo(() => {
     let at = 0;
     for (let i = 0; i < blocks.length; i++) if (blocks[i].firstWord <= startWord) at = i;
     return at;
     // Only where the page opens; later moves come from scrolling.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocks]);
-  const onViewable = useRef(({ viewableItems }: { viewableItems: { item: ReaderBlock }[] }) => {
-    const top = viewableItems[0]?.item;
-    if (top) onWord(top.firstWord);
-  }).current;
+  const ref = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const tops = useRef<number[]>([]);
+  // Until the page has jumped to the bookmark, scroll events are layout, not reading: they must not move the bookmark.
+  const placed = useRef(target === 0);
   const size = 18 * fontScale;
+
+  const onScroll = (y: number) => {
+    if (!placed.current) return;
+    const t = tops.current;
+    let at = 0;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] === undefined) continue;
+      if (t[i] <= y + 8) at = i;
+      else break;
+    }
+    onWord(blocks[at]?.firstWord ?? 0);
+  };
+
   return (
-    <FlatList
-      data={blocks}
-      keyExtractor={(_, i) => String(i)}
-      initialScrollIndex={first}
-      onScrollToIndexFailed={() => undefined}
-      onViewableItemsChanged={onViewable}
-      viewabilityConfig={{ itemVisiblePercentThreshold: 10 }}
-      contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 16, gap: 14 }}
-      renderItem={({ item }) => (
-        <Text style={{ color: pal.fg, fontSize: item.kind === "h" ? size * 1.25 : size, lineHeight: (item.kind === "h" ? size * 1.25 : size) * 1.55, fontWeight: item.kind === "h" ? "600" : "400" }}>
+    <ScrollView
+      ref={ref}
+      scrollEventThrottle={250}
+      onScroll={(e) => onScroll(e.nativeEvent.contentOffset.y)}
+      contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 16 }}>
+      {blocks.map((item, i) => (
+        <Text
+          key={i}
+          onLayout={(e) => {
+            tops.current[i] = e.nativeEvent.layout.y;
+            if (!placed.current && i === target) {
+              ref.current?.scrollTo({ y: e.nativeEvent.layout.y, animated: false });
+              // let the jump land before scroll events count as reading
+              setTimeout(() => (placed.current = true), 300);
+            }
+          }}
+          style={{ color: pal.fg, marginBottom: 14, fontSize: item.kind === "h" ? size * 1.25 : size, lineHeight: (item.kind === "h" ? size * 1.25 : size) * 1.55, fontWeight: item.kind === "h" ? "600" : "400" }}>
           {item.text}
         </Text>
-      )}
-    />
+      ))}
+    </ScrollView>
   );
 }
 
