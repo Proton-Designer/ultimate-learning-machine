@@ -9,6 +9,7 @@ import { isEmptyAbout, type AboutYou } from "@/lib/self-mastery/own-context/fiel
 import { loadAbout } from "@/lib/self-mastery/own-context/store";
 import { MAX_CHARS, WORD_LIMITS, shapeAngle, textsOf, wordsOf, type Angle, type Kind } from "./kinds";
 import { loadAngles, saveAngle } from "./store";
+import { replyJson } from "@/lib/ai/json-text";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -52,7 +53,7 @@ export type Read = { angle: Angle } | { words: number } | null;
 
 /** The angle in the AI's answer; `{words}` when it is whole but shorter or longer than is kept; null when it can't be read or a part is missing. Nothing is cut. */
 export function readAnswer(kind: Kind, content: string): Read {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  const text = replyJson(content);
   let json: unknown;
   try {
     json = JSON.parse(text);

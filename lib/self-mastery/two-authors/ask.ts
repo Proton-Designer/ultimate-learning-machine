@@ -7,6 +7,7 @@ import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import type { Database } from "@/lib/supabase/database.types";
 import { loadBookIdeas, type BookIdeas } from "./books";
 import { FIELD_CHARS } from "./rules";
+import { replyJson } from "@/lib/ai/json-text";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -54,7 +55,7 @@ export interface ReadPart {
 
 /** The AI's answer, or null unless it is whole: both parts and the comparing sentence. An answer that was cut off does not parse and is null. */
 export function readAnswer(content: string, sentA: number, sentB: number): { a: ReadPart; b: ReadPart; compare: string } | null {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  const text = replyJson(content);
   let json: unknown;
   try {
     json = JSON.parse(text);

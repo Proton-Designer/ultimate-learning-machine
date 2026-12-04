@@ -1,6 +1,6 @@
 // Agree or clash across books: which pairs of ideas are looked at (without AI), what is sent, and how the answer is read. Pure.
 import { z } from "zod";
-import { stripJsonFence } from "@/lib/ai/json-text";
+import { replyJson } from "@/lib/ai/json-text";
 import type { Concept, LessonIdea } from "@/lib/self-mastery/concepts/build-concepts";
 import { CLOSE_VECTOR, CLOSE_WORDS } from "@/lib/self-mastery/concepts/ask";
 import { cosine, overlap, prepare } from "@/lib/self-mastery/concepts/similarity";
@@ -86,7 +86,7 @@ export function readAnswer(content: string, sent: readonly { a: Side; b: Side }[
   let json: unknown;
   try {
     // some models have no JSON mode and add a sentence before or after: the request has been paid for, so the object is looked for
-    json = JSON.parse(stripJsonFence(content));
+    json = JSON.parse(replyJson(content));
   } catch {
     return null;
   }

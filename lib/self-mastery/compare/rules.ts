@@ -1,6 +1,7 @@
 // Do the books agree? (card F20): what is sent, the reading of the AI's answer and which saved comparison belongs to an idea. Pure.
 import { z } from "zod";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
+import { replyJson } from "@/lib/ai/json-text";
 
 export const STANCES = ["agree", "partly", "clash"] as const;
 export type Stance = (typeof STANCES)[number];
@@ -32,7 +33,7 @@ const Answer = z.object({ verdict: z.string(), books: z.array(z.object({ n: z.nu
  * exactly once with a reason, and no quoted words that were not sent for that book.
  */
 export function readComparison(content: string, sent: readonly string[]): { stance: Stance; reasons: string[] } | null {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  const text = replyJson(content);
   let json: unknown;
   try {
     json = JSON.parse(text);

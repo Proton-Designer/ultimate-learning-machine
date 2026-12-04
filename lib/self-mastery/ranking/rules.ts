@@ -1,6 +1,7 @@
 // Importance ranking of a book's ideas (card F16): the groups, the limit on core ideas and the reading of the AI's answer. Pure.
 import { z } from "zod";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
+import { replyJson } from "@/lib/ai/json-text";
 
 export const TIERS = ["core", "useful", "nice"] as const;
 export type Tier = (typeof TIERS)[number];
@@ -33,7 +34,7 @@ function reasonOf(raw: string): string {
  * reason. Core ideas beyond the limit become useful, the ones the answer lists last (it is asked to list the most important first); `lowered` counts them.
  */
 export function readRanking(content: string, asked: number): { ranked: Ranked[]; lowered: number } | null {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  const text = replyJson(content);
   let json: unknown;
   try {
     json = JSON.parse(text);

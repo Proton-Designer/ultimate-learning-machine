@@ -7,6 +7,7 @@ import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import type { Database } from "@/lib/supabase/database.types";
 import { findPassages, type Passages } from "./passages";
 import { CLAIMS_MAX, CLAIM_CHARS, QUESTION_MAX, TURNS_SENT, TURN_ANSWER_CHARS, type AskResult, type Claim, type Source, type Turn } from "./rules";
+import { replyJson } from "@/lib/ai/json-text";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -33,7 +34,7 @@ const Answer = z.object({ claims: z.array(z.object({ text: z.string(), from: z.a
 
 /** The claims that name at least one passage that was sent; other numbers are dropped, and so is a claim left with none. Null: unreadable or too long. */
 export function readAnswer(content: string, sent: number): { claims: Claim[]; leftOut: number } | null {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  const text = replyJson(content);
   let json: unknown;
   try {
     json = JSON.parse(text);

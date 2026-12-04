@@ -10,6 +10,7 @@ import { passesAntiLeak, passesCardTextSanity, passesLanguageSanity } from "@/li
 import { isEmptyAbout, type AboutYou } from "@/lib/self-mastery/own-context/fields";
 import { loadAbout } from "@/lib/self-mastery/own-context/store";
 import { storable } from "@/lib/self-mastery/storable-text";
+import { replyJson } from "@/lib/ai/json-text";
 
 /** The most AI requests one press of the button makes. */
 export const MAX_PER_RUN = 5;
@@ -100,10 +101,9 @@ Return ONLY strict JSON: {"scenario_prompt": "...", "answer": "..."}`;
 
 /** The card to save from the model's reply, or null when it does not pass the same checks processing applies (or gives the idea away). */
 export function readScenarioReply(content: string, lesson: Pick<LessonForScenario, "title" | "core_claim">): { prompt: string; answer: string } | null {
-  const fenced = content.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fenced ? fenced[1]! : content.trim());
+    parsed = JSON.parse(replyJson(content));
   } catch {
     return null;
   }

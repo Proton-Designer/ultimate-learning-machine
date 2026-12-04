@@ -7,6 +7,7 @@ import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import type { Database } from "@/lib/supabase/database.types";
 import { isEmptyAbout, type AboutYou } from "./fields";
 import { loadAbout, loadExamples, saveExample } from "./store";
+import { replyJson } from "@/lib/ai/json-text";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -54,7 +55,7 @@ const Answer = z.object({ example: z.string() });
 
 /** The example in the AI's answer, or null when there is none that can be shown. A longer one is cut at the limit. */
 export function readExample(content: string): string | null {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  const text = replyJson(content);
   let json: unknown;
   try {
     json = JSON.parse(text);

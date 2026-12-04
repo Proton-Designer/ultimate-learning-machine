@@ -7,6 +7,7 @@ import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import type { Database } from "@/lib/supabase/database.types";
 import { MAX_LESSON_FIELD_CHARS, fetchLesson, type ExampleLesson } from "@/lib/self-mastery/own-context/example";
 import { loadStories, saveStory, type Story } from "./store";
+import { replyJson } from "@/lib/ai/json-text";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -64,7 +65,7 @@ function fit(text: string): string {
 type Reading = { story: Story } | { short: number } | null;
 
 function reading(content: string, lessonTitle: string): Reading {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  const text = replyJson(content);
   let json: unknown;
   try {
     json = JSON.parse(text);
