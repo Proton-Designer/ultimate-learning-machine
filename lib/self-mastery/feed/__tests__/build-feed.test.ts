@@ -243,3 +243,18 @@ describe("the example of a short idea", () => {
     expect(items.map((i) => [i.id, i.quote, i.example])).toEqual([["short", "The book says so.", undefined], ["middle", undefined, undefined], ["long", undefined, undefined]]);
   });
 });
+
+describe("the idea on a swipe card", () => {
+  it("is read for the swipe feed and put on its card; the offline download doesn't ask for it", async () => {
+    const rows = [{ id: "a", book_id: "b", title: "T", core_claim: "Small gains add up.", mechanism: "Because.", action_template: null, provenance_quote: "q.", books: { title: "B" } }];
+    const swipe = fakeClient({ data: rows, error: null });
+    fetchQueueEntries.mockResolvedValueOnce([]);
+    hydrateQueueCards.mockResolvedValueOnce([]);
+    const items = (await buildFeed(swipe.client, "user-1")) as FeedLesson[];
+    expect(items[0]!.idea).toBe("Small gains add up.");
+    expect(swipe.calls.some(([m, a]) => m === "select" && String(a[0]).includes("core_claim"))).toBe(true);
+    const offline = fakeClient({ data: [], error: null });
+    await fetchFeedLessons(offline.client, "user-1");
+    expect(JSON.stringify(offline.calls)).not.toContain("core_claim");
+  });
+});
