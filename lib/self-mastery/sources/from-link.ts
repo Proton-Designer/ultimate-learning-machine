@@ -4,27 +4,11 @@ import { extractArticle } from "@/lib/file-reading/html";
 import { ReaderImportError } from "@/lib/file-reading/errors";
 import { fetchUrl, parseImportUrl, type FetchOptions } from "@/lib/reader/import/url";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
+import { LINK_MAX_BYTES, LINK_TIMEOUT_MS, PAGE_FETCH, isPage, kindOf } from "./fetch-rules";
 import { LINK_MAX_CHARS, MIN_SOURCE_CHARS, NO_CAPTIONS_MESSAGE, type LinkText } from "./rules";
 import { captionTrack, isCaptionAddress, isYouTube, transcriptFrom, videoIdOf, videoTitle } from "./youtube";
 
-/**
- * One link, read once by ULM's server (card F19). The rules of that request are decided here: https only, never a private or local address (checked inside the
- * connection's own address lookup, for the first address and every redirect: lib/reader/import/url.ts), at most 3 redirects, 10 seconds, 5 MB, a web page or
- * plain text only. Nothing of the person is sent along: no cookie, no sign-in.
- */
-export const LINK_TIMEOUT_MS = 10_000;
-export const LINK_MAX_BYTES = 5 * 1024 * 1024;
-
-const kindOf = (contentType: string) => contentType.split(";")[0]!.trim().toLowerCase();
-const isPage = (contentType: string) => ["text/html", "text/plain"].includes(kindOf(contentType));
-
-export const PAGE_FETCH: FetchOptions = {
-  isUrlAllowed: (url) => url.protocol === "https:",
-  isTypeAllowed: isPage,
-  accept: "text/html,text/plain;q=0.9",
-  timeoutMs: LINK_TIMEOUT_MS,
-  maxBytes: LINK_MAX_BYTES,
-};
+export { LINK_MAX_BYTES, LINK_TIMEOUT_MS, PAGE_FETCH };
 
 /** YouTube's caption file is neither of those two types; it is accepted only from YouTube's own caption address (also after a redirect). */
 export const CAPTION_FETCH: FetchOptions = {

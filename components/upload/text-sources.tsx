@@ -5,13 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SignInLink } from "@/components/ui/save-problem";
-import { readLink } from "@/app/(app)/library/source-actions";
-import { runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
+import { readFeed, readLink, readTranscript } from "@/app/(app)/library/source-actions";
+import type { Feed } from "@/lib/self-mastery/sources/podcast";
+import { type SaveOutcome, runSave, SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 import { LINK_MAX_CHARS, MIN_SOURCE_CHARS, TOO_SHORT_MESSAGE } from "@/lib/self-mastery/sources/rules";
 import { markTranscriptTimes } from "@/lib/self-mastery/sources/timestamps";
 
 export interface TextSource {
-  from: "paste" | "article" | "captions";
+  from: "paste" | "article" | "captions" | "podcast";
   title: string;
   author: string;
   text: string;
@@ -111,7 +112,111 @@ export function LinkSource({ onText }: { onText: (source: TextSource) => void })
   );
 }
 
-const WHERE = { paste: "Pasted text", article: "Text read from the link", captions: "Captions read from YouTube" } as const;
+export const PODCAST_NOTE = "Paste the show's feed link (RSS). ULM lists the episodes that publish a transcript and reads the one you pick. It can't listen to audio.";
+
+/** What a feed holds, in numbers the person can check. */
+export function feedWords(feed: Feed): string {
+  if (feed.total === 0) return "This feed has no episodes.";
+  if (feed.withTranscript === 0) return "No episode in this feed publishes a transcript ULM can read. If you have one, paste it as text.";
+  const shown = feed.episodes.length < feed.withTranscript ? ` The first ${feed.episodes.length} ${feed.episodes.length === 1 ? "is" : "are"} shown.` : "";
+  return `${feed.withTranscript} of ${feed.total} ${feed.total === 1 ? "episode publishes" : "episodes publish"} a transcript ULM can read.${shown}`;
+}
+
+const READ_OPTIONS = { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: "Couldn't read that just now. Nothing was added." };
+
+/** "Podcast": the feed is read on a press, then one episode's transcript on another. */
+export function PodcastSource({ onText }: { onText: (source: TextSource) => void }) {
+  const [link, setLink] = useState("");
+  const [feed, setFeed] = useState<Feed | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
+  const [reading, setReading] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+  /** A reply that arrives after this panel was left is dropped. */
+  const here = useRef<HTMLFormElement>(null);
+
+  function run<T extends { ok: true } | { ok: false; message: string }>(key: string, send: () => Promise<SaveOutcome<T>>, then: (value: Extract<T, { ok: true }>) => void) {
+    if (isPending) return;
+    setError(null);
+    setSignedOut(false);
+    setReading(key);
+    startTransition(async () => {
+      const result = await send();
+      if (!here.current?.isConnected) return;
+      setReading(null);
+      if (!result.ok) {
+        setError(result.message);
+        setSignedOut(result.failure === "signed_out");
+        return;
+      }
+      if (!result.value.ok) return setError(result.value.message);
+      then(result.value as Extract<T, { ok: true }>);
+    });
+  }
+
+  return (
+    <form
+      ref={here}
+      className="flex min-w-0 flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!link.trim()) return;
+        setFeed(null);
+        run("feed", () => runSave(() => readFeed(link.trim()), READ_OPTIONS), (value) => setFeed(value.feed));
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="podcast-link">Podcast feed link</Label>
+        <Input id="podcast-link" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" placeholder="https://" value={link} onChange={(e) => (setLink(e.target.value), setError(null))} maxLength={LINK_MAX_CHARS} />
+        <p className="text-xs text-muted-foreground">{PODCAST_NOTE}</p>
+      </div>
+      {error ? (
+        <p role="alert" className="break-words text-xs text-destructive">
+          {error}
+          {signedOut ? (
+            <>
+              {" "}
+              <SignInLink />
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      <Button type="submit" size="sm" disabled={!link.trim() || isPending} className="min-h-11 self-start">
+        {reading === "feed" ? "Reading the feed…" : "Show episodes"}
+      </Button>
+      {feed ? (
+        <div className="flex min-w-0 flex-col gap-2" data-testid="podcast-episodes">
+          <p role="status" className="text-sm text-foreground [overflow-wrap:anywhere]">
+            <span className="font-medium">{feed.title}</span>: {feedWords(feed)}
+          </p>
+          <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+            {feed.episodes.map((e, i) => (
+              <li key={`${i} ${e.transcript.url}`} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 flex-1 basis-40 text-sm [overflow-wrap:anywhere]">
+                  {e.title}
+                  {e.date ? <span className="block text-xs text-muted-foreground">{e.date}</span> : null}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11"
+                  disabled={isPending}
+                  aria-label={`Use: ${e.title}`}
+                  onClick={() => run(`e${i}`, () => runSave(() => readTranscript(e.transcript.url, e.title, feed.title), READ_OPTIONS), (read) => onText({ from: read.kind, title: read.title, author: read.author ?? "", text: read.text }))}
+                >
+                  {reading === `e${i}` ? "Reading…" : "Use"}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
+const WHERE = { paste: "Pasted text", article: "Text read from the link", captions: "Captions read from YouTube", podcast: "Transcript read from the podcast" } as const;
 
 /** What will be added, said before "Add to library". The beginning is shown; all of it is added. */
 export function TextSummary({ source }: { source: TextSource }) {

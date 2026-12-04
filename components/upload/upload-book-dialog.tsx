@@ -17,7 +17,7 @@ import { lessonSourceKind } from "@/lib/self-mastery/ingestion/documents";
 import { EMPTY_FILE_MESSAGE, UNSUPPORTED_BOOK_TYPE_MESSAGE, UPLOAD_CUT_OFF_MESSAGE, UPLOAD_NOT_FOUND_MESSAGE } from "@/lib/self-mastery/upload-sources";
 import { friendlyUploadError } from "@/lib/self-mastery/upload-errors";
 import { textFileName } from "@/lib/self-mastery/sources/rules";
-import { LinkSource, PasteSource, TextSummary, type TextSource } from "./text-sources";
+import { LinkSource, PasteSource, PodcastSource, TextSummary, type TextSource } from "./text-sources";
 
 // The bucket name, written out here: the actions file is a "use server" module and can only export async functions.
 const BOOKS_BUCKET = "books";
@@ -25,6 +25,7 @@ const KINDS = [
   ["file", "File"],
   ["paste", "Paste text"],
   ["link", "Link"],
+  ["podcast", "Podcast"],
 ] as const;
 
 /**
@@ -228,11 +229,11 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add a book</DialogTitle>
-          <DialogDescription>Add a PDF, EPUB, TXT or Markdown file up to 50 MB, pasted text, or a link. It is turned into lessons and cards for you to study.</DialogDescription>
+          <DialogDescription>Add a PDF, EPUB, TXT or Markdown file up to 50 MB, pasted text, a link, or a podcast episode that has a transcript. It is turned into lessons and cards for you to study.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
           {!file ? (
-            <div className="flex gap-1.5" role="group" aria-label="What to add">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="What to add">
               {KINDS.map(([id, label]) => (
                 <Button key={id} type="button" size="sm" aria-pressed={kind === id} variant={kind === id ? "default" : "outline"} onClick={() => (setKind(id), setError(null))} className="min-h-11 flex-1">
                   {label}
@@ -242,6 +243,7 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
           ) : null}
           {!file && kind === "paste" ? <PasteSource onText={handleText} /> : null}
           {!file && kind === "link" ? <LinkSource onText={handleText} /> : null}
+          {!file && kind === "podcast" ? <PodcastSource onText={handleText} /> : null}
           {!file && kind === "file" ? (
             <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-4 py-8 text-center">
               <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
