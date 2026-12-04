@@ -1,0 +1,71 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getAuthedUser } from "@/lib/supabase/auth";
+import { bearerToken, runAsPhone } from "@/lib/supabase/phone-token";
+import { getApiKeyStatuses, removeApiKey, saveApiKey, testStoredKey } from "@/app/(app)/settings/api-key-actions";
+import { makeOwnExample, removeOwnExample } from "@/app/(app)/library/[bookId]/example-actions";
+import { finishRecall, suggestRecallMarks } from "@/app/(app)/library/[bookId]/recall/actions";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * The phone app's one door to the server (POST { action, args }). The phone signs in with Supabase itself and sends its access
+ * token; this route runs one of the web's OWN actions as that person (runAsPhone: createClient uses the token, so requireUser,
+ * the row rules and every check inside the action are the web's). Only the actions listed here can be run, each with its own
+ * argument shape. No cookie is read, so a browser cannot be tricked into calling it (it never sends a bearer token by itself).
+ * An action's answer goes back as JSON; an error is never echoed (only a plain message).
+ */
+const MAX_BODY_BYTES = 64 * 1024;
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** Each action: how the phone's JSON arguments become the web action's arguments. A null-prototype map, so "constructor" etc. are not actions. */
+const ACTIONS: Record<string, (args: unknown[]) => Promise<unknown>> = Object.assign(Object.create(null), {
+  getApiKeyStatuses: () => getApiKeyStatuses(),
+  // The web takes the key inside a FormData (so it is never printed in a dev log); the phone's JSON is turned into one here.
+  saveApiKey: ([o]: unknown[]) => {
+    const input = (o && typeof o === "object" ? o : {}) as Record<string, unknown>;
+    const form = new FormData();
+    for (const k of ["provider", "key", "label", "modelTier"]) form.set(k, str(input[k]));
+    return saveApiKey(form);
+  },
+  removeApiKey: ([provider]: unknown[]) => removeApiKey(str(provider)),
+  testStoredKey: ([provider, tier]: unknown[]) => testStoredKey(str(provider), (str(tier) || "cheap") as Parameters<typeof testStoredKey>[1]),
+  makeOwnExample: ([lessonId]: unknown[]) => makeOwnExample(str(lessonId)),
+  removeOwnExample: ([lessonId]: unknown[]) => removeOwnExample(str(lessonId)),
+  suggestRecallMarks: ([bookId, recallId]: unknown[]) => suggestRecallMarks(str(bookId), str(recallId)),
+  finishRecall: ([bookId, recallId, written]: unknown[]) => finishRecall(str(bookId), str(recallId), str(written)),
+});
+
+const refuse = (message: string, status: number) => NextResponse.json({ ok: false, error: message }, { status });
+
+export async function POST(request: NextRequest) {
+  const token = bearerToken(request.headers.get("authorization"));
+  if (!token) return refuse("Not signed in.", 401);
+
+  return runAsPhone(token, async () => {
+    const user = await getAuthedUser().catch(() => undefined);
+    if (user === undefined) return refuse("ULM can't be reached right now. Wait a moment and try again.", 503);
+    if (!user) return refuse("Not signed in.", 401);
+
+    const declared = Number(request.headers.get("content-length") ?? "0");
+    if (declared > MAX_BODY_BYTES) return refuse("That request is too large.", 413);
+    const text = await request.text();
+    if (text.length > MAX_BODY_BYTES) return refuse("That request is too large.", 413);
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return refuse("That request couldn't be read.", 400);
+    }
+    const { action, args } = (body && typeof body === "object" ? body : {}) as { action?: unknown; args?: unknown };
+    const run = typeof action === "string" ? ACTIONS[action] : undefined;
+    if (!run) return refuse("Unknown action.", 404);
+
+    try {
+      const result = await run(Array.isArray(args) ? args : []);
+      return NextResponse.json({ ok: true, result });
+    } catch {
+      return refuse("Something went wrong. Try again.", 500);
+    }
+  });
+}

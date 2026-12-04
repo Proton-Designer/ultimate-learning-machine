@@ -42,11 +42,18 @@ export const OAUTH_ROUTES: readonly string[] = [
   "/api/mcp/oauth/authorize",
   "/api/mcp",
 ];
+/**
+ * PHONE_ROUTES: the phone app's door (app/api/phone). The phone has no cookie session, so the proxy cannot ask for one; the route is its
+ * own wall (the source guard checks): every handler first reads the bearer token and refuses without one, then runs inside runAsPhone
+ * and checks the person with getAuthedUser (the token is verified there, signature and expiry).
+ */
+export const PHONE_ROUTES: readonly string[] = ["/api/phone"];
 export const PUBLIC_ROUTE_HANDLERS: readonly string[] = [
   ...SESSION_CREATING_ROUTES,
   ...OPEN_STATUS_ROUTES,
   ...Object.keys(SECRET_GUARDED_ROUTES),
   ...OAUTH_ROUTES,
+  ...PHONE_ROUTES,
 ];
 
 /** Where a signed-in person lands by default. */
