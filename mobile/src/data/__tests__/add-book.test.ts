@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as web from "../../../../lib/self-mastery/upload-sources";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { addBook, attemptUuid, EMPTY_FILE_MESSAGE, GENERIC_UPLOAD_ERROR, UPLOAD_CUT_OFF_MESSAGE } from "../add-book";
 
 const { calls, upload, answers } = vi.hoisted(() => ({
   calls: [] as { action: string; args: unknown[] }[],
@@ -16,8 +19,6 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/supabase", () => ({ supabase: { storage: { from: () => ({ uploadToSignedUrl: (...a: unknown[]) => upload(...a) }) } } }));
 
-import { addBook, attemptUuid, EMPTY_FILE_MESSAGE, GENERIC_UPLOAD_ERROR, UPLOAD_CUT_OFF_MESSAGE } from "../add-book";
-
 const TEXT = "Spacing helps. ".repeat(20);
 const ID = "11111111-1111-4111-8111-111111111111";
 
@@ -30,7 +31,10 @@ beforeEach(() => {
 
 describe("add a book from the phone", () => {
   it("uses the web's own words", () => {
-    expect([GENERIC_UPLOAD_ERROR, EMPTY_FILE_MESSAGE, UPLOAD_CUT_OFF_MESSAGE]).toEqual([web.GENERIC_UPLOAD_ERROR, web.EMPTY_FILE_MESSAGE, web.UPLOAD_CUT_OFF_MESSAGE]);
+    // read as text: importing that web file would pull its type chain (the web's file readers) into the phone's typecheck
+    const src = readFileSync(join(__dirname, "../../../../lib/self-mastery/upload-sources.ts"), "utf8");
+    const web = (name: string) => new RegExp(`export const ${name} = "([^"]+)";`).exec(src)?.[1];
+    expect([GENERIC_UPLOAD_ERROR, EMPTY_FILE_MESSAGE, UPLOAD_CUT_OFF_MESSAGE]).toEqual([web("GENERIC_UPLOAD_ERROR"), web("EMPTY_FILE_MESSAGE"), web("UPLOAD_CUT_OFF_MESSAGE")]);
   });
 
   it("pasted text: prepare as a .txt from the title, upload to the signed address, then finalize", async () => {
