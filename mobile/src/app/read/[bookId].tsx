@@ -195,11 +195,14 @@ function Reader({ start, onBack }: { start: ReaderStart; onBack: () => void }) {
             <Ctl pal={pal} label="Back one sentence" text="⏮" onPress={() => moveTo(backSentence(dw, index))} />
             <Ctl pal={pal} big label={running ? "Pause" : "Play"} text={running ? "❚❚" : "▶"} onPress={toggleRunning} />
             <Ctl pal={pal} label="Forward one sentence" text="⏭" onPress={() => moveTo(forwardSentence(dw, index))} />
-            <Ctl pal={pal} label="Slower" text="−" onPress={() => change({ wpm: clampWpm(settings.wpm - WPM_STEP) })} />
-            <Text accessibilityLiveRegion="polite" style={{ color: pal.fg, minWidth: 70, textAlign: "center" }}>
-              {settings.wpm} wpm
-            </Text>
-            <Ctl pal={pal} label="Faster" text="+" onPress={() => change({ wpm: clampWpm(settings.wpm + WPM_STEP) })} />
+            {/* the speed stays together when the row wraps */}
+            <View style={s.speed}>
+              <Ctl pal={pal} label="Slower" text="−" onPress={() => change({ wpm: clampWpm(settings.wpm - WPM_STEP) })} />
+              <Text accessibilityLiveRegion="polite" style={{ color: pal.fg, minWidth: 70, textAlign: "center" }}>
+                {settings.wpm} wpm
+              </Text>
+              <Ctl pal={pal} label="Faster" text="+" onPress={() => change({ wpm: clampWpm(settings.wpm + WPM_STEP) })} />
+            </View>
           </View>
         ) : null}
         <Pressable accessibilityRole="button" accessibilityState={{ selected: voice.listening }} onPress={toggleListening} style={[s.listen, { borderColor: voice.listening ? pal.focal : pal.border }]}>
@@ -384,6 +387,7 @@ const s = StyleSheet.create({
   segItem: { minHeight: 44, paddingHorizontal: 12, borderRadius: 999, alignItems: "center", justifyContent: "center" },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 8, alignItems: "center" },
   listen: { minHeight: TOUCH, paddingHorizontal: 20, borderWidth: 1, borderRadius: 999, alignItems: "center", justifyContent: "center" },
+  speed: { flexDirection: "row", alignItems: "center", gap: 8 },
   controls: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "center" },
   ctl: { minWidth: TOUCH, minHeight: TOUCH, borderWidth: 1, borderRadius: 10, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   fast: { flex: 1, justifyContent: "center", paddingHorizontal: 12, gap: 16 },
