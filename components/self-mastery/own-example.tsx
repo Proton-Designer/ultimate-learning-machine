@@ -27,8 +27,9 @@ const subscribe = (changed: () => void) => {
 };
 const useOnline = () => useSyncExternalStore(subscribe, () => navigator.onLine, () => true);
 
+// part of the sentence it sits in: an inline link wraps with the words; its padding gives a finger room without moving any line
 const aboutLink = (
-  <Link href="/settings#about-you" className="inline-flex min-h-11 items-center underline underline-offset-4">
+  <Link href="/settings#about-you" className="py-3 underline underline-offset-4">
     About you, in Settings
   </Link>
 );

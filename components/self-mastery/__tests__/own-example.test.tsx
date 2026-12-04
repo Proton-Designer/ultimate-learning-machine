@@ -30,6 +30,12 @@ beforeEach(() => {
 });
 
 describe("From your world", () => {
+  it("with nothing under About you, the link is part of its sentence: no box of its own that would drop to a new line", () => {
+    view({ hasProfile: false });
+    const link = screen.getByRole("link", { name: "About you, in Settings" });
+    expect(link.closest("p")).toHaveTextContent("if you say a little about it under About you, in Settings.");
+    expect(link.className).not.toMatch(/(^| )(inline-)?(flex|block|grid)( |$)|min-h-/);
+  });
   it("asks nothing by itself and says what a press sends", () => {
     view();
     expect(makeOwnExample).not.toHaveBeenCalled();
