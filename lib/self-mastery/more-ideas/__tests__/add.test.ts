@@ -89,6 +89,11 @@ describe("adding one idea", () => {
     gatewayChat.mockReset().mockResolvedValueOnce(around({ verdict: "SUPPORTS" })).mockResolvedValueOnce(around(CARDS));
     expect(await addIdea(db(fine).client, "u", "l")).toEqual({ status: "added" });
   });
+  it("a bare answer followed by a sign-off is read: the request was paid for", async () => {
+    const signed = (o: unknown) => ({ ok: true, attempts: 1, content: `${JSON.stringify(o)}\n\nLet me know if you need more.` });
+    gatewayChat.mockReset().mockResolvedValueOnce(signed({ verdict: "SUPPORTS" })).mockResolvedValueOnce(signed(CARDS));
+    expect(await addIdea(db(fine).client, "u", "l")).toEqual({ status: "added" });
+  });
   it("leftover cards of an earlier try can't be cleared: nothing new is saved and the idea goes back to waiting", async () => {
     const { client, writes } = db({ ...fine, "cards delete": { error: { message: "x" } } });
     expect(await addIdea(client, "u", "l")).toMatchObject({ status: "failed" });

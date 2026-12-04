@@ -537,6 +537,18 @@ isOneToOne: false
  Insert: { "anchor_id": string,"lesson_id": string,"reason": string,"user_id": string }
  Update: { "anchor_id"?: string,"lesson_id"?: string,"reason"?: string,"user_id"?: string }
  Relationships: [ { foreignKeyName: "comparison_reasons_head_fkey"; columns: ["user_id","anchor_id"]; isOneToOne: false; referencedRelation: "concept_comparisons"; referencedColumns: ["user_id","anchor_id"] }, { foreignKeyName: "comparison_reasons_lesson_fkey"; columns: ["user_id","lesson_id"]; isOneToOne: false; referencedRelation: "lessons"; referencedColumns: ["user_id","id"] } ]
+ },"pair_comparisons": {
+ Row: { "compared_at": string,"lesson_a": string,"lesson_b": string,"print_a": string,"print_b": string,"reason_a": string,"reason_b": string,"user_id": string,"verdict": string }
+ ComputedFields: never
+ Insert: { "compared_at"?: string,"lesson_a": string,"lesson_b": string,"print_a": string,"print_b": string,"reason_a": string,"reason_b": string,"user_id": string,"verdict": string }
+ Update: { "compared_at"?: string,"lesson_a"?: string,"lesson_b"?: string,"print_a"?: string,"print_b"?: string,"reason_a"?: string,"reason_b"?: string,"user_id"?: string,"verdict"?: string }
+ Relationships: [ { foreignKeyName: "pair_comparisons_lesson_a_fkey"; columns: ["user_id","lesson_a"]; isOneToOne: false; referencedRelation: "lessons"; referencedColumns: ["user_id","id"] }, { foreignKeyName: "pair_comparisons_lesson_b_fkey"; columns: ["user_id","lesson_b"]; isOneToOne: false; referencedRelation: "lessons"; referencedColumns: ["user_id","id"] } ]
+ },"pair_searches": {
+ Row: { "claim": string | null,"claimed_at": string | null,"user_id": string }
+ ComputedFields: never
+ Insert: { "claim"?: string | null,"claimed_at"?: string | null,"user_id": string }
+ Update: { "claim"?: string | null,"claimed_at"?: string | null,"user_id"?: string }
+ Relationships: []
  },"concept_comparisons": {
  Row: { "anchor_id": string,"claim": string | null,"claimed_at": string | null,"compared_at": string | null,"lesson_count": number | null,"stance": string | null,"user_id": string }
  ComputedFields: never
@@ -1143,6 +1155,12 @@ isOneToOne: false
 { Args: { "p_book_id": string }; Returns: { "learned": boolean,"lesson_id": string }[] },
 "book_test_overview":
 { Args: { "p_book_id": string }; Returns: Json },
+"claim_pair_search":
+{ Args: { "p_claim": string }; Returns: string },
+"release_pair_search":
+{ Args: { "p_claim": string }; Returns: undefined },
+"save_pair_comparisons":
+{ Args: { "p_claim": string,"p_rows": Json }; Returns: string },
 "claim_comparison":
 { Args: { "p_anchor": string,"p_claim": string }; Returns: string },
 "claim_prerequisites":

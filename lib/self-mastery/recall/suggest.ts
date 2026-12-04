@@ -8,6 +8,7 @@ import { MAX_LESSON_FIELD_CHARS } from "@/lib/self-mastery/own-context/example";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import { AI_MAX_IDEAS, isMark, type Mark } from "./rules";
 import { loadRecall, type Idea } from "./store";
+import { replyJson } from "@/lib/ai/json-text";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -39,7 +40,7 @@ const Answer = z.object({ ideas: z.array(z.object({ n: z.number(), group: z.stri
 
 /** Number in the list -> group, from the AI's answer; null when the answer is not readable. An idea it does not name, or names twice differently, stays out. */
 export function readSuggestions(content: string, asked: number): Map<number, Mark> | null {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  const text = replyJson(content);
   let json: unknown;
   try {
     json = JSON.parse(text);

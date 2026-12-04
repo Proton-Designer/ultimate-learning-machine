@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/shell/page-header";
 import { ConceptMatching, SplitButton } from "./concept-matching";
 import { ConceptCompare, FAILED_WORDS as COMPARE_FAILED_WORDS, NOT_SET_UP_WORDS as COMPARE_NOT_SET_UP_WORDS } from "./concept-compare";
 import type { MapComparisons } from "@/lib/self-mastery/compare/for-map";
+import { PairClash } from "./pair-clash";
+import type { MapPairs } from "@/lib/self-mastery/pairs/for-map";
 import { ConceptStep, FAILED_WORDS, SkillSummary, type SkillState } from "./skill-tree";
 import { conceptProgress } from "@/lib/self-mastery/skill/concept-steps";
 import { STEPS, type LessonProgress, type StepKey } from "@/lib/self-mastery/skill/steps";
@@ -88,7 +90,7 @@ function Group({ title, concepts, byLesson, comparisons }: { title: string; conc
   );
 }
 
-export function ConceptMapView({ map, skill = null, filter = null, comparisons = null }: { map: ConceptMap; skill?: SkillState | null; filter?: StepKey | null; comparisons?: MapComparisons | null }) {
+export function ConceptMapView({ map, skill = null, filter = null, comparisons = null, pairs = null }: { map: ConceptMap; skill?: SkillState | null; filter?: StepKey | null; comparisons?: MapComparisons | null; pairs?: MapPairs | null }) {
   const byLesson = skill?.status === "ok" ? skill.byLesson : null;
   // without progress there is nothing to filter by: everything is shown
   const shown = byLesson && filter ? map.concepts.filter((c) => STEPS[conceptProgress(c, byLesson)?.step ?? 0].key === filter) : map.concepts;
@@ -118,6 +120,7 @@ export function ConceptMapView({ map, skill = null, filter = null, comparisons =
         </Link>
       ) : null}
       {map.bookCount > 1 && map.matchingAvailable ? <ConceptMatching /> : null}
+      {pairs ? <PairClash view={pairs} /> : null}
       {map.rankingsFailed ? (
         <p role="status" className="text-sm text-muted-foreground" data-testid="concept-rankings-failed">
           Your AI rankings couldn&apos;t be loaded just now: ideas are placed by the lesson lists.

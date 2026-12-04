@@ -1,6 +1,7 @@
 // A podcast part as text: what is saved, and what is taken from the AI's answer. Pure.
 import { z } from "zod";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
+import { replyJson } from "@/lib/ai/json-text";
 
 export type Speaker = "a" | "b";
 export interface Line {
@@ -52,7 +53,7 @@ function speakerOf(name: string): Speaker | null {
  * left out. A long one keeps its first whole lines up to the limits.
  */
 export function readEpisode(content: string, fallbackTitle: string): { title: string; lines: Line[] } | null {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  const text = replyJson(content);
   let json: unknown;
   try {
     json = JSON.parse(text);

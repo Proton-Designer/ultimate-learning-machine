@@ -236,6 +236,14 @@ describe("GatewayLlmProvider.extractLessons", () => {
     expect(candidates).toHaveLength(1);
   });
 
+  it("reads a bare object followed by a sign-off at the first try: no second paid request", async () => {
+    gatewayChatSpy.mockResolvedValue(okResult(`${validExtractJson()}\n\nLet me know if you'd like more.`));
+    const provider = new GatewayLlmProvider(FAKE_SUPABASE, USER_ID);
+    const candidates = await provider.extractLessons({ chunkText: CHUNK_TEXT, pageStart: 1, pageEnd: 1, sourceChunkId: "chunk-1" });
+    expect(candidates).toHaveLength(1);
+    expect(gatewayChatSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("still treats a reply with no JSON object at all as unparseable (null path), never as an empty success", async () => {
     gatewayChatSpy.mockResolvedValue(okResult("I could not find a lesson in this passage."));
     const provider = new GatewayLlmProvider(FAKE_SUPABASE, USER_ID);

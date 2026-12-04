@@ -73,8 +73,8 @@ export const WORDS = {
 export type CompareResult = { status: "saved" } | { status: "failed"; message: string };
 const failed = (message: string): CompareResult => ({ status: "failed", message });
 
-/** The person's own active lessons with these ids, in ready books that are not in the bin; null when any is not there. */
-async function lessonsOf(client: TypedClient, userId: string, ids: readonly string[]): Promise<ComparedLesson[] | null> {
+/** Those of these ids that are the person's own active lessons in ready books that are not in the bin. */
+export async function findLessons(client: TypedClient, userId: string, ids: readonly string[]): Promise<Map<string, ComparedLesson>> {
   const { data, error } = await client
     .from("lessons")
     .select("id, book_id, title, core_claim, mechanism, provenance_quote, books!inner(title, status, deleted_at)")
@@ -90,6 +90,12 @@ async function lessonsOf(client: TypedClient, userId: string, ids: readonly stri
       return [l.id, { lessonId: l.id, bookId: l.book_id, bookTitle: book?.title ?? "", title: l.title, idea: l.core_claim, why: l.mechanism, quote: l.provenance_quote }] as const;
     }),
   );
+  return found;
+}
+
+/** All of them, in the order given; null when any is not there. */
+export async function lessonsOf(client: TypedClient, userId: string, ids: readonly string[]): Promise<ComparedLesson[] | null> {
+  const found = await findLessons(client, userId, ids);
   return ids.every((id) => found.has(id)) ? ids.map((id) => found.get(id)!) : null;
 }
 

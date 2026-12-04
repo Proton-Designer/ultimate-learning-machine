@@ -6,7 +6,7 @@ import { foundationsFirst } from "@/lib/self-mastery/foundations/rules";
 import type { Needs } from "@/lib/self-mastery/foundations/store";
 import { pickIdeas } from "./pick";
 import { loadSeen } from "./seen-store";
-import { shortIdea } from "./short";
+import { quoteForShort, shortIdea } from "./short";
 
 type TypedClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -21,6 +21,8 @@ export interface FeedLesson {
   bookId?: string;
   /** `why` or `action` is cut at a sentence so the card reads in about a minute; the book's page has the whole idea. */
   shortened?: boolean;
+  /** The book's own words, only on a card of the swipe feed that is short without them (see quoteForShort). */
+  quote?: string;
 }
 
 /** A question from a card that is due now. It carries the prompt only, never the answer (the answer is fetched after the person has tried: revealCardAnswer). */
@@ -64,6 +66,7 @@ interface LessonRow {
   title: string;
   mechanism: string | null;
   action_template: string | null;
+  provenance_quote?: string;
   books: { title: string } | { title: string }[] | null;
 }
 
@@ -79,6 +82,8 @@ const ownIdeas = (client: TypedClient, userId: string, columns: string) =>
     .eq("books.status", "ready");
 
 const LESSON_COLUMNS = "id, book_id, title, mechanism, action_template, books!inner(title, deleted_at, status)";
+/** The swipe feed also reads the quote; the offline download, which shares the columns above, stays as it was. */
+const SWIPE_COLUMNS = `${LESSON_COLUMNS}, provenance_quote`;
 
 function toFeedLesson(row: LessonRow): FeedLesson {
   const book = Array.isArray(row.books) ? row.books[0] : row.books;
@@ -162,7 +167,7 @@ export async function fetchSwipeLessons(client: TypedClient, userId: string, ran
   };
   const ids = pickIdeas(ideas.map((i) => ({ id: i.id, tier: feedPlace(rankings.tiers.get(i.id)), seenAt: seenAt(i.id) })), needs, FEED_MAX_LESSONS, swipes.available ? () => 0 : random);
   if (ids.length === 0) return [];
-  const { data, error } = await ownIdeas(client, userId, LESSON_COLUMNS).in("id", ids);
+  const { data, error } = await ownIdeas(client, userId, SWIPE_COLUMNS).in("id", ids);
   if (error) throw error;
   const rows = new Map(((data ?? []) as unknown as LessonRow[]).map((r) => [r.id, r]));
   return ids.flatMap((id) => {
@@ -170,7 +175,9 @@ export async function fetchSwipeLessons(client: TypedClient, userId: string, ran
     if (!row) return [];
     const lesson = toFeedLesson(row);
     const { shortened, ...cut } = shortIdea(lesson);
-    return [shortened ? { ...lesson, ...cut, shortened } : lesson];
+    if (shortened) return [{ ...lesson, ...cut, shortened }];
+    const quote = quoteForShort(lesson, row.provenance_quote);
+    return [quote === null ? lesson : { ...lesson, quote }];
   });
 }
 

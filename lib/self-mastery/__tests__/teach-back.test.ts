@@ -53,6 +53,15 @@ afterEach(() => {
 });
 
 describe("evaluateTeachBack (P2-18)", () => {
+  it("an answer with a sentence before it and a sign-off is read: the request was paid for", async () => {
+    gatewayChatSpy.mockResolvedValue(okResult(VALID_RESPONSE));
+    const plain = await evaluateTeachBack(makeSupabase(), USER_ID, "lesson-1", "My explanation of spaced repetition.");
+    gatewayChatSpy.mockResolvedValue(okResult(`Here is my feedback:\n${VALID_RESPONSE}\nGood luck!`));
+    const wordy = await evaluateTeachBack(makeSupabase(), USER_ID, "lesson-1", "My explanation of spaced repetition.");
+    expect(plain.status).toBe("evaluated");
+    expect(wordy).toEqual(plain);
+  });
+
   it("calls gatewayChat with the teach-back feature name once real lesson content is found", async () => {
     gatewayChatSpy.mockResolvedValue(okResult(VALID_RESPONSE));
     const supabase = makeSupabase();
