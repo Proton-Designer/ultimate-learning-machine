@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/shell/page-header";
 import type { Podcast } from "@/lib/self-mastery/podcast/store";
 import { LESSONS_PER_PART, WHOLE_BOOK } from "@/lib/self-mastery/podcast/topics";
 import { USUAL_LENGTH } from "@/lib/self-mastery/podcast/script";
-import { PodcastMake } from "./podcast-make";
+import { ONE_PRESS, PodcastMake } from "./podcast-make";
 import { PodcastPlayer, type PlayerPart } from "./podcast-player";
 
 export const FAILED_WORDS = "This book's podcast couldn't be loaded just now. Reload to try again.";
@@ -62,6 +62,7 @@ export function PodcastView({ podcast }: { podcast: Podcast }) {
             <p className="text-sm text-muted-foreground">
               {whole ? "This book's saved lessons name no chapters, so the parts follow the book from the start." : "Parts follow the book's chapters."} One part talks through up to {LESSONS_PER_PART} lessons and {USUAL_LENGTH}.
             </p>
+            {topics.some((t) => t.next.length > 0) ? <p className="text-sm text-muted-foreground">{ONE_PRESS}</p> : null}
             <ul className="flex min-w-0 flex-col gap-3">
               {topics.map((t) => (
                 <li key={t.key} className="flex min-w-0 flex-col items-start gap-2 rounded-2xl border border-border/60 bg-card p-4" data-testid="podcast-topic">

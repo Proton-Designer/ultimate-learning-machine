@@ -15,6 +15,8 @@ export const BLOCKER_WORDS: Record<PodcastBlocker, string> = {
   changed: "The next part here is no longer the one listed, perhaps because another tab made a part. Nothing was sent. Reload the page.",
   no_key: "Making a part needs your own AI key. You can add one in Settings. Nothing was sent.",
 };
+/** Said once above the list of chapters (podcast-view.tsx), not under every one. */
+export const ONE_PRESS = "Each press of a Make button is one request with your own AI key, sending only the lessons listed above that button.";
 export const NO_ANSWER = "ULM didn't answer in time, so we can't tell whether a part was made. Reload the page to see.";
 export const resultWords = (r: PodcastResult): string | null => (r.status === "made" ? null : r.status === "blocked" ? BLOCKER_WORDS[r.blocker] : r.message);
 
@@ -46,10 +48,7 @@ export function PodcastMake({ bookId, topicKey, topicTitle, number, lessons, par
       <Button type="button" variant="outline" className="min-h-11" disabled={!online || busy} aria-label={`Make part ${number}: ${topicTitle}`} onClick={() => void make()}>
         {busy ? "Writing the conversation…" : `Make part ${number}`}
       </Button>
-      <p className="text-xs text-muted-foreground">
-        One press is one request with your own AI key, sending these lessons only.
-        {partsLeft > 1 ? ` The ${partsLeft} parts still to make here take ${partsLeft} presses and ${partsLeft} requests.` : ""}
-      </p>
+      {partsLeft > 1 ? <p className="text-xs text-muted-foreground">{`The ${partsLeft} parts still to make here take ${partsLeft} presses and ${partsLeft} requests.`}</p> : null}
       {online ? null : <p className="text-sm text-muted-foreground">You are offline. Making a part needs a connection.</p>}
       <p aria-live="polite" className="text-sm empty:hidden" data-testid="podcast-make-result">
         {words}

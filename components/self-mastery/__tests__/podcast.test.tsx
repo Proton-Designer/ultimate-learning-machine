@@ -4,7 +4,7 @@ import { SLOW_SAVE_TIMEOUT_MS } from "@/lib/client/run-save";
 import { CANCEL_TO_SPEAK_GAP_MS } from "@/lib/reader/narration";
 import type { Podcast } from "@/lib/self-mastery/podcast/store";
 import { buildTopics } from "@/lib/self-mastery/podcast/topics";
-import { BLOCKER_WORDS, NO_ANSWER } from "../podcast-make";
+import { BLOCKER_WORDS, NO_ANSWER, ONE_PRESS } from "../podcast-make";
 import { CANNOT_READ, NO_VOICES, ONE_VOICE, REMOVE_WORDS, TWO_VOICES, TWO_VOICES_NAMED } from "../podcast-player";
 import { FAILED_WORDS, PodcastFailed, PodcastView } from "../podcast-view";
 
@@ -68,12 +68,23 @@ describe("the podcast page", () => {
     expect(screen.getAllByTestId("podcast-part")[1]).toHaveTextContent("The whole book · part 2 · about 1 min");
     const box = screen.getByTestId("podcast-make");
     expect(within(box).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Lesson 4", "Lesson 5", "Lesson 6"]);
-    expect(box).toHaveTextContent("One press is one request with your own AI key, sending these lessons only.");
+    // said once above the chapters, not inside each one
+    expect(screen.getAllByText(ONE_PRESS)).toHaveLength(1);
+    expect(box).not.toHaveTextContent("request with your own AI key");
     expect(box).not.toHaveTextContent("presses and");
     expect(screen.getByText(/saved lessons name no chapters/)).toHaveTextContent("usually lasts about 3 to 5 minutes.");
     expect(screen.getByText(/Made by your AI; it can be wrong/)).toBeInTheDocument();
     expect(said).toHaveLength(0);
     expect(make).not.toHaveBeenCalled();
+  });
+  it("what one press costs is said once above the chapters, however many there are, and not at all when nothing is left to make", () => {
+    const rows = [{ id: "l1", title: "A", active: true, sectionId: "s" }, { id: "l2", title: "B", active: true, sectionId: null }];
+    const open = view(podcast([], { topics: buildTopics(rows, [{ id: "s", title: "Chapter One", sortOrder: 1 }], []) }));
+    expect(screen.getAllByTestId("podcast-make")).toHaveLength(2);
+    expect(screen.getAllByText(ONE_PRESS)).toHaveLength(1);
+    open.unmount();
+    view(podcast([], { topics: buildTopics(rows.slice(0, 1), [{ id: "s", title: "Chapter One", sortOrder: 1 }], [part(1, ["l1"])]) }));
+    expect(screen.queryByText(ONE_PRESS)).toBeNull();
   });
   it("several parts still to make: the true number of presses and requests", () => {
     view(podcast([]));
