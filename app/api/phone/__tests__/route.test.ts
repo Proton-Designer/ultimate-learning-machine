@@ -23,6 +23,8 @@ vi.mock("@/app/(app)/settings/api-key-actions", () => ({
 vi.mock("@/app/(app)/library/[bookId]/example-actions", () => ({ makeOwnExample: record("makeOwnExample"), removeOwnExample: record("removeOwnExample") }));
 vi.mock("@/app/(app)/library/[bookId]/recall/actions", () => ({ finishRecall: record("finishRecall"), suggestRecallMarks: record("suggestRecallMarks") }));
 vi.mock("@/app/(app)/personal/answer-feedback-actions", () => ({ getAnswerFeedback: record("getAnswerFeedback"), getCardFeedbackState: record("getCardFeedbackState"), markCardFeedbackSeen: record("markCardFeedbackSeen") }));
+vi.mock("@/app/(app)/personal/self-mastery-actions", () => ({ prepareBookUpload: record("prepareBookUpload"), finalizeBookUpload: record("finalizeBookUpload"), cancelBookUpload: record("cancelBookUpload"), retryBookIngestion: record("retryBookIngestion") }));
+vi.mock("@/app/(app)/library/source-actions", () => ({ readLink: record("readLink") }));
 vi.mock("@/app/(app)/personal/promotion-actions", () => ({ recordVerdict: record("recordVerdict"), promoteLesson: record("promoteLesson") }));
 
 import { POST } from "../route";
@@ -103,6 +105,23 @@ describe("POST /api/phone", () => {
       ["markCardFeedbackSeen", [[]]],
       ["recordVerdict", [{ promotionId: "p1", verdict: "kept", reason: "", answered: 1 }]],
       ["promoteLesson", [{ lessonId: "l1", acceptedText: "try it" }]],
+    ]);
+  });
+
+  it("adding a book: the web's three steps get their arguments in the web's shape; junk becomes safe defaults", async () => {
+    await POST(req({ action: "prepareBookUpload", args: ["Title", "Author", "batch", 1234, "b.pdf", "11111111-1111-4111-8111-111111111111", { from: "paste" }] }));
+    await POST(req({ action: "prepareBookUpload", args: [{}, null, "turbo", "big", 7] }));
+    await POST(req({ action: "finalizeBookUpload", args: ["book-1", "u1/book-1/source.pdf"] }));
+    await POST(req({ action: "cancelBookUpload", args: ["book-1"] }));
+    await POST(req({ action: "retryBookIngestion", args: ["book-1"] }));
+    await POST(req({ action: "readLink", args: ["https://example.com/a"] }));
+    expect(seen.map((x) => [x.action, x.args])).toEqual([
+      ["prepareBookUpload", ["Title", "Author", "batch", 1234, "b.pdf", "11111111-1111-4111-8111-111111111111", { from: "paste" }]],
+      ["prepareBookUpload", ["", "", "standard", 0, "", undefined, undefined]],
+      ["finalizeBookUpload", ["book-1", "u1/book-1/source.pdf"]],
+      ["cancelBookUpload", ["book-1"]],
+      ["retryBookIngestion", ["book-1"]],
+      ["readLink", ["https://example.com/a"]],
     ]);
   });
 

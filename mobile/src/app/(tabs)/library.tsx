@@ -1,8 +1,10 @@
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Cover, Failed, Row, SignedIn, StrengthBar, useLoad } from "@/components/library/parts";
 import { Button, Card, Loading, Screen, T } from "@/components/ui";
+import { retryBook } from "@/data/add-book";
 import { loadLibrary } from "@/data/library";
 import { supabase } from "@/lib/supabase";
 import { formatDay } from "@/lib/self-mastery/book-test/dates";
@@ -11,7 +13,7 @@ import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-st
 import { contentTypeLabel, percentReadSuffix, type LibraryBook } from "@/lib/self-mastery/types";
 import { space } from "@/lib/theme";
 
-const ON_THE_WEB = "Adding books, stories, search, asking your library and sharing are in the web app for now.";
+const ON_THE_WEB = "Stories, search, asking your library and sharing are in the web app for now.";
 
 function statusLine(book: LibraryBook, now: Date): string {
   if (book.status === "failed") return "Couldn't process";
@@ -36,6 +38,7 @@ function Library({ userId }: { userId: string }) {
         <T tone="title">Library</T>
         <T tone="muted">Your books and what you remember from them.</T>
       </View>
+      <Button title="Add a book" onPress={() => router.push("/add-book")} />
       {state.status === "loading" ? <Loading /> : null}
       {state.status === "failed" ? <Failed words="Your library couldn't be loaded just now." onRetry={reload} /> : null}
       {state.status === "ok" ? (
@@ -44,7 +47,7 @@ function Library({ userId }: { userId: string }) {
           {state.data.books.length === 0 ? (
             <Card>
               <T tone="heading">Your library is empty</T>
-              <T tone="muted">Books you add show up here with their lessons and how well you remember them. Add them in the web app.</T>
+              <T tone="muted">Books you add show up here with their lessons and how well you remember them.</T>
             </Card>
           ) : (
             state.data.books.map((book) => (
@@ -75,6 +78,7 @@ function Library({ userId }: { userId: string }) {
                   )}
                 </Pressable>
                 {book.status === "failed" && book.errorMessage ? <T tone="small">{book.errorMessage}</T> : null}
+                {book.status === "failed" ? <RetryButton bookId={book.id} onDone={reload} /> : null}
                 {book.canRead ? (
                   <Button
                     title={book.readProgress ? (book.readProgress.pct ? `Continue · ${book.readProgress.pct}%` : "Continue") : "Read"}
@@ -91,6 +95,30 @@ function Library({ userId }: { userId: string }) {
         </>
       ) : null}
     </Screen>
+  );
+}
+
+/** "Try again" on a book that couldn't be processed (the web's retry, through the phone route). */
+function RetryButton({ bookId, onDone }: { bookId: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      {error ? <T tone="error">{error}</T> : null}
+      <Button
+        title="Try again"
+        variant="outline"
+        busy={busy}
+        onPress={async () => {
+          setBusy(true);
+          setError(null);
+          const r = await retryBook(bookId);
+          setBusy(false);
+          if (r.ok) onDone();
+          else setError(r.message);
+        }}
+      />
+    </>
   );
 }
 
