@@ -67,6 +67,13 @@ describe("what is sent and how the answer is read", () => {
     expect(readAnswer(answer({ b: "x ".repeat(400) }), sent)![0]!.b.length).toBeLessThanOrEqual(MAX_REASON_CHARS);
   });
   it.each([
+    ["a sentence before it", "Here is the result: " + answer()],
+    ["a fence and a sign-off", "```json\n" + answer() + "\n```\nHope this helps!"],
+    ["a sentence on each side", "Sure.\n\n" + answer() + "\n\nLet me know if you need more."],
+  ])("a whole answer with %s is read: the request was paid for", (_name, content) => {
+    expect(readAnswer(content, sent)).toHaveLength(1);
+  });
+  it.each([
     ["prose", "They disagree."],
     ["an unknown verdict", answer({ verdict: "clash-ish" })],
     ["an empty reason", answer({ a: "  " })],

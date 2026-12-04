@@ -1,5 +1,6 @@
 // Agree or clash across books: which pairs of ideas are looked at (without AI), what is sent, and how the answer is read. Pure.
 import { z } from "zod";
+import { stripJsonFence } from "@/lib/ai/json-text";
 import type { Concept, LessonIdea } from "@/lib/self-mastery/concepts/build-concepts";
 import { CLOSE_VECTOR, CLOSE_WORDS } from "@/lib/self-mastery/concepts/ask";
 import { cosine, overlap, prepare } from "@/lib/self-mastery/concepts/similarity";
@@ -82,10 +83,10 @@ const Answer = z.object({ pairs: z.array(z.object({ n: z.number(), verdict: z.st
 
 /** The AI's answer about `sent` pairs, or null when it is not whole: every pair exactly once, a known verdict, both reasons, no quoted words that were not sent for that side. */
 export function readAnswer(content: string, sent: readonly { a: Side; b: Side }[]): { verdict: PairVerdict; a: string; b: string }[] | null {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
   let json: unknown;
   try {
-    json = JSON.parse(text);
+    // some models have no JSON mode and add a sentence before or after: the request has been paid for, so the object is looked for
+    json = JSON.parse(stripJsonFence(content));
   } catch {
     return null;
   }
