@@ -1,5 +1,5 @@
 // The web's feed on the phone: one card per screen, swiped upwards; a card longer than the screen is scrolled through by the feed itself.
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -9,12 +9,13 @@ import { Button, Card, Loading, T } from "@/components/ui";
 import { feedChoices, gradeCard, loadFeed, noteSeen, revealCardAnswer, startFeedSession, type Feed, type FeedItem } from "@/data/feed";
 import type { Confidence as Sure, Rating } from "@/data/review";
 import { save } from "@/data/save";
-import { cardAt, CHOICES_FAILED, comesBack, FEED_EMPTY, FEED_EMPTY_TITLE, FEED_NOT_SAVED, FEED_PLACEHOLDER, FEED_RATINGS, FEED_REVEAL_FAILED, FEED_REVEAL_TIMEOUT, FEED_REVEAL_UNREACHABLE, FEED_SAVED, FEED_UNSURE, feedStops, FOUNDATIONS_FAILED, NO_CHOICES, NOTHING_SAVED_SIGNED_OUT, RANKINGS_FAILED, SAY_FIRST, THINK_FIRST } from "@/data/words";
+import { AUTO_LABEL, cardAt, CHOICES_FAILED, comesBack, FEED_EMPTY, FEED_EMPTY_TITLE, FEED_NOT_SAVED, FEED_PLACEHOLDER, FEED_RATINGS, FEED_REVEAL_FAILED, FEED_REVEAL_TIMEOUT, FEED_REVEAL_UNREACHABLE, FEED_SAVED, FEED_UNSURE, feedStops, FOUNDATIONS_FAILED, NO_CHOICES, NOTHING_SAVED_SIGNED_OUT, RANKINGS_FAILED, SAY_FIRST, THINK_FIRST } from "@/data/words";
 import { ANSWER_BOX_MAX } from "@/lib/client/speech";
 import { AI_EXAMPLE_NOTE } from "@/lib/self-mastery/example-note";
 import { sameAnswer } from "@/lib/self-mastery/feed/choices";
 import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import { colors, radius, space, TOUCH } from "@/lib/theme";
+import { useAutoAdvance } from "@/lib/use-auto-advance";
 
 type Lesson = Extract<FeedItem, { kind: "lesson" }>;
 type Quiz = Extract<FeedItem, { kind: "quiz" }>;
@@ -95,12 +96,33 @@ function Cards({ feed }: { feed: Feed }) {
     return session.current;
   }, []);
 
+  /** The card a button or the voice is scrolling to: the first frames of that scroll are still nearest the card being left. A hand on the feed ends it. */
+  const heading = useRef<number | null>(null);
+  const at = useRef(0);
   const goTo = (next: number) => {
     const clamped = Math.max(0, Math.min(items.length - 1, next));
-    scroller.current?.scrollTo({ y: topOf(clamped), animated: true });
+    const top = topOf(clamped);
+    heading.current = Math.abs(at.current - top) < 1 ? null : clamped; // already there: nothing will scroll
+    scroller.current?.scrollTo({ y: top, animated: true });
     setIndex(clamped);
   };
-  const follow = (e: NativeSyntheticEvent<NativeScrollEvent>) => setIndex(cardAt(tall, e.nativeEvent.contentOffset.y + screen / 2));
+  const follow = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    at.current = e.nativeEvent.contentOffset.y;
+    const here = cardAt(tall, at.current + screen / 2);
+    if (heading.current !== null && here !== heading.current) return;
+    heading.current = null;
+    setIndex(here);
+  };
+
+  const auto = useAutoAdvance(items, index, goTo);
+  /** A touch or a swipe pauses auto-advance; the switch itself is outside the cards. */
+  const takeOver = () => {
+    heading.current = null;
+    auto.takeOver();
+  };
+  // another screen (a tab, a session) over the feed: it stops talking
+  const pause = auto.takeOver;
+  useFocusEffect(useCallback(() => () => pause(), [pause]));
   const measure = (i: number) => (e: LayoutChangeEvent) => {
     const h = Math.round(e.nativeEvent.layout.height);
     setHeights((all) => (all[i] === h ? all : all.map((x, k) => (k === i ? h : x))));
@@ -117,6 +139,8 @@ function Cards({ feed }: { feed: Feed }) {
         snapToOffsets={screen ? feedStops(tall, screen) : undefined}
         decelerationRate="fast"
         keyboardShouldPersistTaps="handled"
+        onTouchStart={takeOver}
+        onScrollBeginDrag={takeOver}
         scrollEventThrottle={64}
         onScroll={follow}
         onMomentumScrollEnd={follow}>
@@ -132,10 +156,20 @@ function Cards({ feed }: { feed: Feed }) {
             ))
           : null}
       </ScrollView>
+      {auto.words ? (
+        <T tone="small" accessibilityLiveRegion="polite" style={s.autoWords}>
+          {auto.words}
+        </T>
+      ) : null}
       <View style={s.bar}>
-        <Step words="▲" label="Previous card" disabled={index <= 0} onPress={() => goTo(index - 1)} />
-        <T tone="small" accessibilityLiveRegion="polite" style={{ minWidth: 64, textAlign: "center" }}>{`${Math.min(index + 1, items.length)} / ${items.length}`}</T>
-        <Step words="▼" label="Next card" disabled={index >= items.length - 1} onPress={() => goTo(index + 1)} />
+        <Step words="▲" label="Previous card" disabled={index <= 0} onPress={() => { takeOver(); goTo(index - 1); }} />
+        <T tone="small" accessibilityLiveRegion="polite" style={{ minWidth: 56, textAlign: "center" }}>{`${Math.min(index + 1, items.length)} / ${items.length}`}</T>
+        <Step words="▼" label="Next card" disabled={index >= items.length - 1} onPress={() => { takeOver(); goTo(index + 1); }} />
+        <Pressable accessibilityRole="switch" accessibilityLabel={AUTO_LABEL} accessibilityState={{ checked: auto.on }} aria-checked={auto.on} onPress={auto.toggle} style={[s.auto, auto.on && s.autoOn]}>
+          <T tone="label" style={auto.on ? { color: colors.primaryForeground } : undefined}>
+            {AUTO_LABEL}
+          </T>
+        </Pressable>
       </View>
     </View>
   );
@@ -322,6 +356,9 @@ const s = StyleSheet.create({
   cap: { letterSpacing: 1 },
   input: { minHeight: 88, textAlignVertical: "top", borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: space(3), color: colors.foreground, fontSize: 16 },
   choice: { minHeight: TOUCH, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, justifyContent: "center", padding: space(3) },
-  bar: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(4), paddingVertical: space(1), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  autoWords: { textAlign: "center", paddingHorizontal: space(4), paddingTop: space(1) },
+  auto: { minHeight: TOUCH, paddingHorizontal: space(3), borderRadius: 999, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
+  autoOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  bar: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(3), paddingVertical: space(1), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   step: { minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center" },
 });

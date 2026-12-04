@@ -57,6 +57,8 @@ export interface GradeInput {
   elapsedMs: number;
   answeredText: string;
   confidence: Confidence | null;
+  /** The AI's feedback on this answer, if it had arrived when the person rated. */
+  ai?: { feedback: string; suggestedRating: 1 | 2 | 3 | 4 | null } | null;
 }
 
 /**
@@ -76,8 +78,8 @@ export async function grade(built: BuiltSession, sequence: SessionCard[], input:
     rating,
     elapsedMs: input.elapsedMs,
     answeredText: input.answeredText,
-    aiFeedback: null,
-    aiSuggestedRating: null,
+    aiFeedback: input.ai?.feedback ?? null,
+    aiSuggestedRating: input.ai?.suggestedRating ?? null,
     confidence: input.confidence,
     nextState: toRpcNextState(next),
   });

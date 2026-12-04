@@ -9,7 +9,9 @@ import { READER_PALETTES, READER_THEME_LABEL, READER_THEMES } from "../../../../
 import type { ReaderBlock, ReaderSettings, ReaderTheme } from "../../../../lib/reader/types";
 import { Button, Loading, Screen, T } from "@/components/ui";
 import { loadReader, savePosition, saveReaderSettings, type ReaderStart } from "@/data/reader";
+import { LISTEN, STOP_LISTENING, VOICE_STOPPED } from "@/data/words";
 import { TOUCH } from "@/lib/theme";
+import { useListening } from "@/lib/use-listening";
 
 type Mode = "page" | "fast";
 const SAVE_EVERY_MS = 10_000;
@@ -99,9 +101,32 @@ function Reader({ start, onBack }: { start: ReaderStart; onBack: () => void }) {
     };
   }, [flush]);
 
+  const voice = useListening(
+    dw,
+    settings,
+    (i) => {
+      indexRef.current = i;
+      setIndex(i);
+    },
+    flush,
+  );
+  const toggleListening = () => {
+    if (voice.listening) return voice.stop();
+    setPlaying(false);
+    voice.speakFrom(index);
+  };
+  // a move the person makes while listening is spoken from there
+  const moveTo = (i: number) => (voice.listening ? voice.speakFrom(i) : setIndex(i));
+  const running = voice.listening ? voice.speaking : playing;
+  const toggleRunning = () => {
+    if (!voice.listening) return setPlaying((p) => !p);
+    if (voice.speaking) voice.pause();
+    else voice.speakFrom(index);
+  };
+
   // Fast mode: one word at a time, timed like the web (lib/reader/rsvp delayMs).
   useEffect(() => {
-    if (mode !== "fast" || !playing) return;
+    if (mode !== "fast" || !playing || voice.listening) return;
     // the last word stays on screen for its time, then playing stops
     const last = index >= total - 1;
     const t = setTimeout(
@@ -109,7 +134,7 @@ function Reader({ start, onBack }: { start: ReaderStart; onBack: () => void }) {
       delayMs(dw.words[index] ?? "", settings.wpm, { paragraphEnd: isParagraphEnd(dw, index) }),
     );
     return () => clearTimeout(t);
-  }, [mode, playing, index, total, dw, settings.wpm]);
+  }, [mode, playing, voice.listening, index, total, dw, settings.wpm]);
 
   const change = (patch: Partial<ReaderSettings>) => {
     setSettings((s) => ({ ...s, ...patch }));
@@ -153,18 +178,23 @@ function Reader({ start, onBack }: { start: ReaderStart; onBack: () => void }) {
       </View>
 
       {mode === "page" ? (
-        <PageView blocks={doc.blocks} startWord={index} fontScale={settings.fontScale} pal={pal} onWord={setIndex} />
+        <PageView blocks={doc.blocks} startWord={index} fontScale={settings.fontScale} pal={pal} onWord={setIndex} spoken={voice.listening ? index : null} onPick={(i) => voice.speakFrom(i)} />
       ) : (
         <FastView word={dw.words[index] ?? ""} focal={settings.focalLines} fontScale={settings.fontScale} pal={pal} />
       )}
 
       <View style={[s.footer, { borderColor: pal.border }]}>
         <Text style={{ color: pal.muted, fontSize: 13 }}>{footer}</Text>
-        {mode === "fast" ? (
+        {voice.failed ? (
+          <Text accessibilityRole="alert" style={{ color: pal.fg, fontSize: 13 }}>
+            {VOICE_STOPPED}
+          </Text>
+        ) : null}
+        {mode === "fast" || voice.listening ? (
           <View style={s.controls}>
-            <Ctl pal={pal} label="Back one sentence" text="⏮" onPress={() => setIndex(backSentence(dw, index))} />
-            <Ctl pal={pal} big label={playing ? "Pause" : "Play"} text={playing ? "❚❚" : "▶"} onPress={() => setPlaying((p) => !p)} />
-            <Ctl pal={pal} label="Forward one sentence" text="⏭" onPress={() => setIndex(forwardSentence(dw, index))} />
+            <Ctl pal={pal} label="Back one sentence" text="⏮" onPress={() => moveTo(backSentence(dw, index))} />
+            <Ctl pal={pal} big label={running ? "Pause" : "Play"} text={running ? "❚❚" : "▶"} onPress={toggleRunning} />
+            <Ctl pal={pal} label="Forward one sentence" text="⏭" onPress={() => moveTo(forwardSentence(dw, index))} />
             <Ctl pal={pal} label="Slower" text="−" onPress={() => change({ wpm: clampWpm(settings.wpm - WPM_STEP) })} />
             <Text accessibilityLiveRegion="polite" style={{ color: pal.fg, minWidth: 70, textAlign: "center" }}>
               {settings.wpm} wpm
@@ -172,6 +202,9 @@ function Reader({ start, onBack }: { start: ReaderStart; onBack: () => void }) {
             <Ctl pal={pal} label="Faster" text="+" onPress={() => change({ wpm: clampWpm(settings.wpm + WPM_STEP) })} />
           </View>
         ) : null}
+        <Pressable accessibilityRole="button" accessibilityState={{ selected: voice.listening }} onPress={toggleListening} style={[s.listen, { borderColor: voice.listening ? pal.focal : pal.border }]}>
+          <Text style={{ color: pal.fg, fontSize: 15, fontWeight: "500" }}>{voice.listening ? STOP_LISTENING : LISTEN}</Text>
+        </Pressable>
       </View>
 
       <Modal visible={showSettings} transparent animationType="slide" onRequestClose={() => setShowSettings(false)}>
@@ -216,10 +249,11 @@ function Reader({ start, onBack }: { start: ReaderStart; onBack: () => void }) {
 type Pal = (typeof READER_PALETTES)[ReaderTheme];
 
 /**
- * Page mode: the whole book as paragraphs, opened at the bookmark. The bookmark follows the paragraph at the top of the screen.
+ * Page mode: the whole book as paragraphs, opened at the bookmark. The bookmark follows the paragraph at the top of the screen. While listening
+ * (`spoken` is the word being said) it is the other way round: the page follows the voice, its paragraph is marked, and a tap reads from a paragraph.
  * A plain scroll view (not a virtualised list): a list that opens partway draws nothing above the bookmark, so you couldn't scroll back.
  */
-function PageView({ blocks, startWord, fontScale, pal, onWord }: { blocks: ReaderBlock[]; startWord: number; fontScale: number; pal: Pal; onWord: (i: number) => void }) {
+function PageView({ blocks, startWord, fontScale, pal, onWord, spoken, onPick }: { blocks: ReaderBlock[]; startWord: number; fontScale: number; pal: Pal; onWord: (i: number) => void; spoken: number | null; onPick: (i: number) => void }) {
   const target = useMemo(() => {
     let at = 0;
     for (let i = 0; i < blocks.length; i++) if (blocks[i].firstWord <= startWord) at = i;
@@ -232,9 +266,20 @@ function PageView({ blocks, startWord, fontScale, pal, onWord }: { blocks: Reade
   // Until the page has jumped to the bookmark, scroll events are layout, not reading: they must not move the bookmark.
   const placed = useRef(target === 0);
   const size = 18 * fontScale;
+  const said = useMemo(() => {
+    if (spoken === null) return -1;
+    let at = 0;
+    for (let i = 0; i < blocks.length; i++) if (blocks[i].firstWord <= spoken) at = i;
+    return at;
+  }, [blocks, spoken]);
+  useEffect(() => {
+    const y = tops.current[said];
+    if (said >= 0 && y !== undefined) ref.current?.scrollTo({ y: Math.max(0, y - 80), animated: true });
+  }, [said]);
 
   const onScroll = (y: number) => {
-    if (!placed.current) return;
+    // while listening, looking around the page moves nothing
+    if (!placed.current || spoken !== null) return;
     const t = tops.current;
     let at = 0;
     for (let i = 0; i < t.length; i++) {
@@ -254,6 +299,8 @@ function PageView({ blocks, startWord, fontScale, pal, onWord }: { blocks: Reade
       {blocks.map((item, i) => (
         <Text
           key={i}
+          onPress={spoken === null ? undefined : () => onPick(item.firstWord)}
+          accessibilityState={{ selected: i === said }}
           onLayout={(e) => {
             tops.current[i] = e.nativeEvent.layout.y;
             if (!placed.current && i === target) {
@@ -262,7 +309,7 @@ function PageView({ blocks, startWord, fontScale, pal, onWord }: { blocks: Reade
               setTimeout(() => (placed.current = true), 300);
             }
           }}
-          style={{ color: pal.fg, marginBottom: 14, fontSize: item.kind === "h" ? size * 1.25 : size, lineHeight: (item.kind === "h" ? size * 1.25 : size) * 1.55, fontWeight: item.kind === "h" ? "600" : "400" }}>
+          style={{ backgroundColor: i === said ? pal.surface : "transparent", color: pal.fg, marginBottom: 14, fontSize: item.kind === "h" ? size * 1.25 : size, lineHeight: (item.kind === "h" ? size * 1.25 : size) * 1.55, fontWeight: item.kind === "h" ? "600" : "400" }}>
           {item.text}
         </Text>
       ))}
@@ -336,6 +383,7 @@ const s = StyleSheet.create({
   seg: { flexDirection: "row", borderWidth: 1, borderRadius: 999, padding: 2 },
   segItem: { minHeight: 44, paddingHorizontal: 12, borderRadius: 999, alignItems: "center", justifyContent: "center" },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 8, alignItems: "center" },
+  listen: { minHeight: TOUCH, paddingHorizontal: 20, borderWidth: 1, borderRadius: 999, alignItems: "center", justifyContent: "center" },
   controls: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "center" },
   ctl: { minWidth: TOUCH, minHeight: TOUCH, borderWidth: 1, borderRadius: 10, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   fast: { flex: 1, justifyContent: "center", paddingHorizontal: 12, gap: 16 },

@@ -10,6 +10,8 @@ vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({}));
 const web = (file: string) =>
   readFileSync(resolve(__dirname, "../../../..", file), "utf8")
     .replace(/&apos;|&rsquo;/g, "'")
+    .replace(/&ldquo;/g, "“")
+    .replace(/&rdquo;/g, "”")
     .replace(/\\u2019/g, "’")
     .replace(/\\"/g, '"');
 const flat = (s: string) => s.replace(/’/g, "'");
@@ -25,7 +27,10 @@ const FIXED: [string, string[]][] = [
   ["components/self-mastery/goal-points.tsx", [W.GOAL_POINTS_FAILED, W.GOAL_POINTS_NONE]],
   ["components/self-mastery/calibration-card.tsx", [W.COMPARE_FAILED, W.SURE_FAILED, W.SURE_NONE, W.SURE_ABOUT, W.TOO_FEW_SURE]],
   ["components/self-mastery/weak-spots-view.tsx", [W.WEAK_FAILED, W.WAITING_WORDS, W.WEAK_NONE]],
-  ["components/promotions/verdict-card.tsx", [W.CHECK_INS_FAILED]],
+  ["components/promotions/verdict-card.tsx", [W.CHECK_INS_FAILED, W.DID_IT_WORK, W.FINAL_ANSWERS, W.WHAT_HAPPENED, W.NEEDS_REASON, W.ADOPTED, W.STILL_TESTING, W.DIDNT_STICK, W.SAVE_DIDNT_STICK, W.VERDICT_FAILED]],
+  ["components/promotions/promote-lesson-sheet.tsx", [W.TRY_THIS, W.TRYING, W.IF_THIS, W.CUE_PLACEHOLDER, W.ACTION_PLACEHOLDER, W.BOOK_WORDING, W.YOUR_PLAN, W.WRITE_BOTH, W.SHORTEN, W.NOT_NOW, W.SAVING, W.START_TRYING, W.PROMOTE_FAILED]],
+  [SESSION, [W.FEEDBACK_QUEUED, W.AGENT_NOTES_TITLE]],
+  ["components/feed/use-auto-advance.ts", [W.SAY_QUOTE, W.SAY_EXAMPLE, W.AUTO_WORDS.paused!, W.AUTO_WORDS.question!, W.AUTO_WORDS.end!]],
 ];
 
 describe("words repeated from the web", () => {

@@ -6,6 +6,7 @@ import { FinalTest } from "@/components/library/final-test";
 import { Goal } from "@/components/library/goal";
 import { Lesson } from "@/components/library/lesson";
 import { Back, Cover, Failed, Fold, Row, SignedIn, StrengthBar, useLoad } from "@/components/library/parts";
+import { TryThis } from "@/components/try-this";
 import { Button, Card, Loading, Screen, T } from "@/components/ui";
 import { loadBookDetail, loadBookExtras, orderLessons, type LessonOrder } from "@/data/book";
 import { supabase } from "@/lib/supabase";
@@ -62,6 +63,7 @@ function Book({ userId, bookId, lessonId }: { userId: string; bookId: string; le
       own={!extras || extras.own === "failed" ? "failed" : extras.own ? { example: extras.own.examples.get(lesson.id) ?? null, hasProfile: extras.own.hasProfile } : null}
       ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null}
       buildsOn={needs?.get(lesson.id)?.map((id) => titles.get(id) ?? "") ?? []}
+      tryThis={extras ? <TryThis lessonId={lesson.id} lessonTitle={lesson.title} actionTemplate={lesson.actionTemplate} existing={extras.trying === "failed" ? "failed" : (extras.trying[lesson.id] ?? null)} onSaved={reload} /> : null}
     />
   );
   // asked for one lesson (from a recall's ideas): that lesson alone, open

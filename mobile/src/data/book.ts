@@ -26,6 +26,9 @@ import {
 
 import { STATE_COLUMNS, toStrength, type StateRow } from "./card-state";
 import { allRows, rowsOfIds, type Client } from "./client";
+import { safeTimezone } from "@/lib/promotions/check-in";
+import { getActivePromotionsByBookCore } from "@/lib/promotions/read-core";
+import type { PromotionOfLesson } from "@/lib/promotions/types";
 
 // The web's book page (lib/self-mastery/get-book-detail.ts and components/self-mastery/book-detail-view.tsx), read with the person's own session.
 
@@ -189,12 +192,14 @@ export interface BookExtras {
   ranking: { byLesson: Map<string, IdeaRank> | null } | "failed";
   /** Which ideas build on which: null = none to show. */
   foundations: { needs: Map<string, string[]> | null } | "failed";
+  /** What the person is trying, by lesson id ("Try this"). */
+  trying: Record<string, PromotionOfLesson> | "failed";
 }
 
 const orFailed = <T>(read: () => Promise<T>): Promise<T | "failed"> => read().catch(() => "failed" as const);
 
 export async function loadBookExtras(client: Client, userId: string, bookId: string, lessonIds: readonly string[]): Promise<BookExtras> {
-  const [own, finalTest, goal, ranking, foundations] = await Promise.all([
+  const [own, finalTest, goal, ranking, foundations, trying] = await Promise.all([
     orFailed(async () => {
       const [about, saved] = await Promise.all([loadAbout(client, userId), loadExamples(client, userId, lessonIds)]);
       return about.available && saved.available ? { hasProfile: !isEmptyAbout(about.about), examples: saved.examples } : null;
@@ -224,8 +229,13 @@ export async function loadBookExtras(client: Client, userId: string, bookId: str
       }
       return { needs };
     }),
+    orFailed(async () => {
+      const { data, error } = await client.from("profiles").select("timezone").eq("user_id", userId).maybeSingle();
+      if (error) throw error;
+      return getActivePromotionsByBookCore(client, userId, safeTimezone(data?.timezone), [...lessonIds]);
+    }),
   ]);
-  return { own, finalTest, goal, ranking, foundations };
+  return { own, finalTest, goal, ranking, foundations, trying };
 }
 
 export type LessonOrder = "usual" | "list" | "foundations";

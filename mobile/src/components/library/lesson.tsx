@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { StrengthBar } from "@/components/library/parts";
@@ -22,7 +22,7 @@ function Part({ label, children }: { label: string; children: string }) {
 }
 
 /** One lesson: short until opened, then in the web's reading order. */
-export function Lesson({ lesson, startOpen, own, ranking, buildsOn }: { lesson: BookDetailLesson; startOpen: boolean; own: Own; ranking: IdeaRank | "unranked" | null; buildsOn: string[] }) {
+export function Lesson({ lesson, startOpen, own, ranking, buildsOn, tryThis }: { lesson: BookDetailLesson; startOpen: boolean; own: Own; ranking: IdeaRank | "unranked" | null; buildsOn: string[]; tryThis?: ReactNode }) {
   const [open, setOpen] = useState(startOpen);
   const reviewed = lesson.cards.filter((c) => c.state !== "new").length;
   const strength = lesson.cards.length > 0 ? <StrengthBar value={lesson.memoryStrength} label="This lesson" reviewed={reviewed} total={lesson.cards.length} /> : null;
@@ -90,6 +90,7 @@ export function Lesson({ lesson, startOpen, own, ranking, buildsOn }: { lesson: 
         </View>
       ) : null}
       {lesson.actionTemplate ? <Part label="How to use it">{lesson.actionTemplate}</Part> : null}
+      {tryThis}
       {lesson.evidenceStrength ? <T tone="small">{EVIDENCE[lesson.evidenceStrength]}</T> : null}
       {strength}
       {toggle}

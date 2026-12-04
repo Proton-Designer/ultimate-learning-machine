@@ -4,10 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AnswerFeedbackPanel } from "@/components/answer-feedback";
 import { Choice, Confidence } from "@/components/confidence";
 import { Button, Card, Loading, T } from "@/components/ui";
 import { buildCardSequence, finishSession, flush, grade, loadDrillSession, loadTodaysSession, logSelfExplanation, reveal, rollNextInterstitialGap, type BuiltSession, type Confidence as Sure, type FinishSessionResult, type LessonContext, type Rating, type SessionCard } from "@/data/review";
 import { save, SLOW_SAVE_TIMEOUT_MS } from "@/data/save";
+import type { AnswerFeedback } from "@/data/server-actions";
 import { ANSWER_PLACEHOLDER, DRILL_LOAD_FAILED, GRADE_FAILED, LOAD_FAILED, OWN_WORDS_PLACEHOLDER, OWN_WORDS_PROMPT, RATING_LABEL, REVEAL_FAILED, SUMMARY_FAILED, winWords } from "@/data/words";
 import { ANSWER_BOX_MAX } from "@/lib/client/speech";
 import { elapsedMs, pauseTimer, resumeTimer, startTimer } from "@/lib/self-mastery/session/timer";
@@ -39,6 +41,8 @@ export default function Session() {
   const timer = useRef(startTimer(0));
   const gap = useRef(rollNextInterstitialGap());
   const since = useRef(0);
+  /** The AI feedback on the card on screen, once it has arrived: saved with the rating. */
+  const ai = useRef<AnswerFeedback | null>(null);
   const card = cards[index] ?? null;
 
   useEffect(() => {
@@ -93,6 +97,7 @@ export default function Session() {
   }, []);
 
   function clearCard() {
+    ai.current = null;
     setElapsed("0:00");
     setText("");
     setSure(null);
@@ -117,7 +122,7 @@ export default function Session() {
     setError(null);
     setNotice(null);
     setBusy(true);
-    const out = await save(() => grade(built, cards, { card, rating, elapsedMs: elapsedMs(timer.current, Date.now()), answeredText: text, confidence: sure }));
+    const out = await save(() => grade(built, cards, { card, rating, elapsedMs: elapsedMs(timer.current, Date.now()), answeredText: text, confidence: sure, ai: ai.current }));
     setBusy(false);
     // nothing was kept: what was typed stays and the same buttons are still live
     if (!out.ok) return setError(out.failure === "failed" ? GRADE_FAILED : out.message);
@@ -216,6 +221,7 @@ export default function Session() {
                       <T>{context.actionTemplate}</T>
                     </Card>
                   ) : null}
+                  <AnswerFeedbackPanel key={card.id} cardId={card.id} answer={text} onFeedback={(f) => (ai.current = f)} />
                 </>
               )}
             </>

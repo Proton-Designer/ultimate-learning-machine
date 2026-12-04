@@ -39,6 +39,10 @@ describe("saving a rating", () => {
     expect(JSON.stringify(rpc.mock.calls[0]![1])).toContain(String(expected.stability));
     expect(await loadPendingReviews(phoneQueue)).toEqual([]);
   });
+  it("the AI feedback that had arrived is saved with the rating, and none when none had", async () => {
+    await grade(built, [card], { ...input, ai: { feedback: "You got the recall part.", suggestedRating: 3 } }, { now: () => now });
+    expect(JSON.stringify(rpc.mock.calls[0]![1])).toContain("You got the recall part.");
+  });
   it("a card answered elsewhere since a drill began is not saved, and says so", async () => {
     const out = await grade(built, [card], { ...input, card: { ...(card as object), repsAtLoad: 2 } as never });
     expect(out).toEqual({ counted: false, notice: ANSWERED_ELSEWHERE, lost: null });

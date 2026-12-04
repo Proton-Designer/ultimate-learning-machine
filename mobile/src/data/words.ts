@@ -192,5 +192,70 @@ export const FEED_REVEAL_TIMEOUT = "The answer did not load in time. Nothing was
 export const FEED_REVEAL_UNREACHABLE = "ULM can't be reached right now. Nothing was saved. Try again in a moment.";
 export const NOTHING_SAVED_SIGNED_OUT = "You were signed out. Nothing was saved.";
 export const CHECK_INS_FAILED = "Check-ins couldn't be loaded just now. Reload to try again.";
-/** Saving an answer to a check-in needs the web server: until the phone has a route to it, the answer is given on the web. */
-export const CHECK_IN_ON_WEB = "Answer this on the web for now. The phone app can't save a check-in answer yet.";
+
+// Feed auto-advance. The web speaks of "the browser voice"; here it is the phone's, and leaving the app pauses it.
+/** After a move the card is given this long to arrive before it is read. */
+export const AUTO_SETTLE_MS = 500;
+export type AutoState = "off" | "on" | "paused" | "question" | "end" | "voice";
+export const AUTO_LABEL = "Auto-advance";
+export const AUTO_WORDS: Record<AutoState, string | null> = {
+  off: null,
+  on: "Reading each idea aloud, then moving on. A touch or swipe pauses it. So does leaving the app.",
+  paused: "Auto-advance paused.",
+  question: "Auto-advance stopped at a question. It waits for you.",
+  end: "That was the last card.",
+  voice: "The phone's voice stopped, so auto-advance is off.",
+};
+/** Said before the words that are not the idea's own, so a listener can tell the book's from the AI's. */
+export const SAY_QUOTE = "From the book.";
+export const SAY_EXAMPLE = "An example written by your AI.";
+/** What is read aloud for one feed idea: the web's text, in its order. */
+export function spokenCard(card: { title: string; idea?: string | null; why?: string | null; action?: string | null; quote?: string | null; example?: string | null }): { title: string; story: string } {
+  const cued = (cue: string, words: string | null | undefined) => (words ? [cue, words] : []);
+  return { title: card.title, story: [card.idea, card.why, card.action, ...cued(SAY_QUOTE, card.quote), ...cued(SAY_EXAMPLE, card.example)].filter(Boolean).join("\n") };
+}
+
+// Listening in the reader.
+export const LISTEN = "Listen";
+export const STOP_LISTENING = "Stop listening";
+export const VOICE_STOPPED = "The phone's voice stopped. Press Listen to try again.";
+
+// AI feedback on a typed answer (the session).
+export const aiSuggests = (rating: 1 | 2 | 3 | 4) => `AI suggests: ${RATING_LABEL[rating]}`;
+export const FEEDBACK_QUEUED = "Your agent will add feedback on its next run. It will show here the next time you open this card.";
+export const AGENT_NOTES_TITLE = "Feedback from your agent on an earlier answer";
+export const youWrote = (attempt: string) => `You wrote: “${attempt.length > 120 ? `${attempt.slice(0, 119)}…` : attempt}”`;
+export const suggestedThen = (rating: 1 | 2 | 3 | 4) => `Suggested then: ${RATING_LABEL[rating]} (your call)`;
+
+// A check-in on something the person is trying.
+export const deferredWords = (times: number) => `You said “still testing” ${times === 1 ? "once" : `${times} times`} before.`;
+export const DID_IT_WORK = "Did this work for you?";
+export const FINAL_ANSWERS = "“I do this now” and “Didn’t stick” are final: they can’t be changed afterwards.";
+export const WHAT_DIDNT = "What didn’t work?";
+export const WHAT_HAPPENED = "What happened? (optional)";
+export const NEEDS_REASON = "“Didn’t stick” needs this. Write it, then save.";
+export const ADOPTED = "I do this now";
+export const STILL_TESTING = "Still testing";
+export const DIDNT_STICK = "Didn't stick";
+export const SAVE_DIDNT_STICK = "Save: it didn't stick";
+export const VERDICT_FAILED = "That didn't go through. Nothing was saved, and what you wrote is still here: try again.";
+
+// "Try this" on one idea.
+export const TRY_THIS = "Try this for a few days";
+export const TRYING = "You’re trying this";
+export const checkInOn = (day: string) => `Check in on ${day}`;
+export const tryFrom = (lesson: string) => `From “${lesson}”. In a few days we’ll ask you whether it worked.`;
+export const IF_THIS = "If this happens";
+export const I_WILL = "I’ll";
+export const CUE_PLACEHOLDER = "a meeting ends";
+export const ACTION_PLACEHOLDER = "write down the next step";
+export const BOOK_WORDING = "The book’s wording is filled in as far as it goes. Change both to yours: you’re the one doing it.";
+export const YOUR_PLAN = "Your plan:";
+export const WRITE_BOTH = "Write both parts to see your plan.";
+export const SHORTEN = "Shorten what is too long to see your plan.";
+export const NOT_NOW = "Not now";
+export const SAVING = "Saving…";
+export const START_TRYING = "Start trying it";
+export const tooLong = (by: number) => `${by} ${by === 1 ? "character" : "characters"} too long.`;
+export const PROMOTE_FAILED = "That didn't go through. What you wrote is still here: try again.";
+export const TRYING_UNKNOWN = "What you're trying couldn't be loaded just now.";

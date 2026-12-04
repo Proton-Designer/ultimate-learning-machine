@@ -35,13 +35,13 @@ export default function Review() {
             <Button title="Try again" variant="outline" onPress={() => { setHome("loading"); void load(); }} />
           </>
         ) : null}
-        {typeof home === "object" ? <Home home={home} /> : null}
+        {typeof home === "object" ? <Home home={home} onSaved={() => void load()} /> : null}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function Home({ home }: { home: ReviewHome }) {
+function Home({ home, onSaved }: { home: ReviewHome; onSaved: () => void }) {
   const { due, more } = home;
   if (!more)
     return (
@@ -62,7 +62,7 @@ function Home({ home }: { home: ReviewHome }) {
         {start.canStart ? <Button title="Start" onPress={() => router.push("/session")} /> : null}
       </Card>
       <Row title="Weak spots" words="The ideas you keep missing, and a short drill on them." onPress={() => router.push("/weak-spots")} />
-      <CheckIns promotions={checkIns} />
+      <CheckIns promotions={checkIns} onSaved={onSaved} />
 
       <Card>
         <T tone="label">Streak</T>
