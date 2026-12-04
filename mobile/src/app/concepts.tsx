@@ -204,6 +204,8 @@ function ConceptMapPage({ userId }: { userId: string }) {
   return (
     <Screen scroll={false} edges={["top", "bottom"]}>
       <FlatList
+        // the list runs to the bottom of the screen: its own padding is the space under the last card
+        style={{ marginBottom: -space(10) }}
         data={items}
         keyExtractor={(i) => i.key}
         ListHeaderComponent={head}

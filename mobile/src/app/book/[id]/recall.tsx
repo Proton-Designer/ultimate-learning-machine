@@ -149,9 +149,12 @@ function Compare({ userId, recall }: { userId: string; recall: Recall }) {
           <T tone="heading">{i.title}</T>
           {i.claim ? <T tone="muted">{i.claim}</T> : null}
         </View>
-        <View accessibilityLabel={`Your mark for ${i.title}`} style={{ gap: space(2) }}>
+        {/* side by side where the phone is wide enough, wrapping where it isn't */}
+        <View accessibilityLabel={`Your mark for ${i.title}`} style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
           {MARKS.map((m) => (
-            <Button key={m} title={MARK_WORDS[m]} variant={mark === m ? "primary" : "outline"} accessibilityState={{ selected: mark === m, disabled: saving.has(i.lessonId) }} disabled={saving.has(i.lessonId)} onPress={() => void save(i.lessonId, mark === m ? null : m)} />
+            <View key={m} style={{ flexGrow: 1 }}>
+              <Button title={MARK_WORDS[m]} variant={mark === m ? "primary" : "outline"} accessibilityState={{ selected: mark === m, disabled: saving.has(i.lessonId) }} disabled={saving.has(i.lessonId)} onPress={() => void save(i.lessonId, mark === m ? null : m)} />
+            </View>
           ))}
         </View>
         {failed === i.lessonId ? (
