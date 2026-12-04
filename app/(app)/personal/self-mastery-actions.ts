@@ -1,5 +1,6 @@
 "use server";
 
+import { originColumns, type TextOrigin } from "@/lib/self-mastery/sources/origin";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/supabase/auth";
 import { untypedFrom, untypedRpc } from "@/lib/self-mastery/untyped-from";
@@ -115,6 +116,8 @@ export async function prepareBookUpload(
    * the retry carries the same id, finds that row and reuses it, so one attempt can never make two books. Anything that is not a UUID is ignored.
    */
   attemptId?: string,
+  /** For a .txt made here from a paste, a link or a podcast transcript: where it came from, so the library can say it. */
+  origin?: TextOrigin,
 ): Promise<PrepareBookUploadResult | UploadBookError> {
   const { supabase, userId } = await requireUser();
 
@@ -149,6 +152,7 @@ export async function prepareBookUpload(
       progress_pct: 0,
       ingestion_mode: resolvedIngestionMode,
       reader_source: sourceKindForExtension(sourceExt),
+      ...(sourceExt === "txt" ? originColumns(origin) : null),
     })
     .select("id")
     .single()

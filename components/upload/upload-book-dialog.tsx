@@ -170,7 +170,9 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
         ({ bookId, path } = uploaded.current);
       } else {
         attemptId.current ??= crypto.randomUUID();
-        const prepared = await runSave(() => prepareBookUpload(title.trim(), author.trim(), ingestionMode, file.size, file.name, attemptId.current ?? undefined), {
+        // a text made here says where it came from; a picked file has nothing to add
+        const origin = textSource ? ([{ from: textSource.from, link: textSource.link }] as const) : ([] as const);
+        const prepared = await runSave(() => prepareBookUpload(title.trim(), author.trim(), ingestionMode, file.size, file.name, attemptId.current ?? undefined, ...origin), {
           failedMessage: UPLOAD_CUT_OFF_MESSAGE,
         });
         if (!prepared.ok) return fail(prepared.message, prepared.failure);
