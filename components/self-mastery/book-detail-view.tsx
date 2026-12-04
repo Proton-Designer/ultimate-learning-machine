@@ -72,7 +72,8 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
   const aboutSent = ownState === "failed" ? "unknown" : ownState?.hasProfile ? "sent" : "none";
 
   return (
-    <PageContainer>
+    // text lines stay at a width that can be read, on a screen of any width
+    <PageContainer className="[&_p]:max-w-[70ch]">
       <Link
         href={libraryHref}
         className="-mb-2 inline-flex w-fit items-center gap-1.5 max-sm:min-h-11 text-sm text-muted-foreground transition-colors hover:text-foreground"
@@ -186,9 +187,9 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
             </p>
           ) : null}
           <div className="flex flex-col gap-4">
-            {lessons.map((lesson) => (
+            {lessons.map((lesson, place) => (
               <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">
-                <LessonCard lesson={lesson} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} angles={angles?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} buildsOn={needs?.get(lesson.id)?.map((id) => ({ id, title: titleOf.get(id) ?? "" })) ?? null} />
+                <LessonCard lesson={lesson} foldable startOpen={place === 0} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} angles={angles?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} buildsOn={needs?.get(lesson.id)?.map((id) => ({ id, title: titleOf.get(id) ?? "" })) ?? null} />
               </div>
             ))}
           </div>
