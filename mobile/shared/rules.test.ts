@@ -17,6 +17,7 @@ describe("how the phone imports web files", () => {
     expect(mapImport("server-only", web)!.name).toBe(path.join(MOBILE, "src/shims/server-only.ts"));
     expect(mapImport("@/lib/supabase/service-role", web)!.name).toBe(path.join(MOBILE, "src/shims/supabase-service-role.ts"));
     expect(mapImport("@/lib/supabase/client", web)!.name).toBe(path.join(MOBILE, "src/shims/supabase-client.ts"));
+    expect(mapImport("@/lib/self-mastery/ingestion/agent-stage", web)!.name).toBe(path.join(MOBILE, "src/shims/agent-stage.ts"));
     expect(mapImport("next/cache", web)!.name).toBe(path.join(MOBILE, "src/shims/next-cache.ts"));
     expect(mapImport("react", web)!.name).toBe(path.join(MOBILE, "src/shims/react-cache.ts"));
     for (const name of ["next/headers", "node:crypto", "react-dom"]) expect(() => mapImport(name, web)).toThrow(/needs a server or a browser/);

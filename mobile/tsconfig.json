@@ -21,6 +21,9 @@
       "@/lib/supabase/service-role": [
         "./src/shims/supabase-service-role.ts"
       ],
+      "@/lib/self-mastery/ingestion/agent-stage": [
+        "./src/shims/agent-stage.ts"
+      ],
       "@/assets/*": [
         "./assets/*"
       ],
@@ -30,6 +33,9 @@
       ],
       "@supabase/supabase-js": [
         "./node_modules/@supabase/supabase-js"
+      ],
+      "react": [
+        "./node_modules/@types/react"
       ],
       "zod": [
         "./node_modules/zod"
