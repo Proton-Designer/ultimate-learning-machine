@@ -13,6 +13,8 @@ Nothing here has been done for you: no hosting account exists, nothing is deploy
 | An email sending service (only if the free email Supabase sends is too limited for you) | Confirm-your-email and reset-password emails | Check the price |
 | An AI provider key for each person who uses the AI features | Each person adds their own key inside the app; it is stored encrypted | Check the price with that provider |
 
+**Put the app and the database in the same place.** Every page reads the database several times, one after another, so the distance between them is paid on each read. `vercel.json` runs the app in Vercel's `pdx1` (Oregon), next to a Supabase project in AWS `us-west-2`. If your Supabase project is in another region, change `pdx1` to the Vercel region closest to it.
+
 You also need, on the computer you set up from: Node 22 or newer, `openssl` (to make secrets), and the database editor page of your Supabase project.
 
 ## 2. The settings (names only)
