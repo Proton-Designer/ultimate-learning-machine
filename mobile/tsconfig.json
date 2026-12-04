@@ -1,0 +1,55 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "paths": {
+      "server-only": [
+        "./src/shims/server-only.ts"
+      ],
+      "next/cache": [
+        "./src/shims/next-cache.ts"
+      ],
+      "@/lib/supabase/client": [
+        "./src/shims/supabase-client.ts"
+      ],
+      "@/lib/supabase/auth": [
+        "./src/shims/supabase-auth.ts"
+      ],
+      "@/lib/supabase/server": [
+        "./src/shims/supabase-server.ts"
+      ],
+      "@/lib/supabase/service-role": [
+        "./src/shims/supabase-service-role.ts"
+      ],
+      "@/lib/self-mastery/ingestion/agent-stage": [
+        "./src/shims/agent-stage.ts"
+      ],
+      "@/assets/*": [
+        "./assets/*"
+      ],
+      "@/*": [
+        "./src/*",
+        "../*"
+      ],
+      "@supabase/supabase-js": [
+        "./node_modules/@supabase/supabase-js"
+      ],
+      "react": [
+        "./node_modules/@types/react"
+      ],
+      "zod": [
+        "./node_modules/zod"
+      ],
+      "ts-fsrs": [
+        "./node_modules/ts-fsrs"
+      ]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts",
+    "**/*.mts"
+  ]
+}
