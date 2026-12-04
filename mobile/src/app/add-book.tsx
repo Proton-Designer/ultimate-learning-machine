@@ -33,10 +33,14 @@ function AddBook() {
   // one attempt, one book: kept across retries; a changed title, author or text starts a new one (data/add-book.ts)
   const attempt = useRef(newAttempt());
   // leaving the screen takes an unfinished attempt back out, as closing the web's dialog does
+  // ...but never an add that is still working: leaving mid-upload lets it finish (the web won't close its dialog while it works)
+  const working = useRef(false);
+  const gone = useRef(false);
   useEffect(() => {
     const a = attempt.current;
     return () => {
-      if (a.id || a.uploaded) void cancelAttempt(a);
+      gone.current = true;
+      if (!working.current && (a.id || a.uploaded)) void cancelAttempt(a);
     };
   }, []);
 
@@ -74,14 +78,22 @@ function AddBook() {
     if (!source) return;
     if (!title.trim()) return setError(NO_TITLE);
     setBusy(true);
+    working.current = true;
     try {
       const r = await addBook({ title, author, mode: "standard", source }, attempt.current);
+      if (gone.current) {
+        // the person left while it worked: a finished book stays (it is in the library); an unfinished one is taken out
+        if (!r.ok) void cancelAttempt(attempt.current);
+        return;
+      }
       if (!r.ok) return setError(r.message);
       router.replace(`/book/${r.bookId}`);
     } catch {
+      if (gone.current) return void cancelAttempt(attempt.current);
       setError("Something went wrong. Try again.");
     } finally {
-      setBusy(false);
+      working.current = false;
+      if (!gone.current) setBusy(false);
     }
   }
 
