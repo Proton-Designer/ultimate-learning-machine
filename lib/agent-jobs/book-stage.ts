@@ -2,11 +2,11 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   GatewayLlmProvider,
-  stripJsonFence,
   EXTRACT_LESSONS_SYSTEM_PROMPT,
   GENERATE_CARDS_SYSTEM_PROMPT,
   ENTAILMENT_SYSTEM_PROMPT,
 } from "@/lib/self-mastery/ingestion/llm/gateway-provider";
+import { replyJson } from "@/lib/ai/json-text";
 import { classifyEvidenceStrength } from "@/lib/self-mastery/ingestion/evidence-strength";
 import { applyExtractedLessons, applyGeneratedCards, applyEntailmentVerdict } from "@/lib/self-mastery/ingestion/stage-apply";
 import type { CandidateLesson, EntailmentCheckResult, GeneratedCard } from "@/lib/self-mastery/ingestion/llm/types";
@@ -31,7 +31,7 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 function parseJson(value: unknown): { ok: true; value: unknown } | { ok: false; message: string } {
   if (typeof value !== "string") return { ok: true, value };
   try {
-    return { ok: true, value: JSON.parse(stripJsonFence(value)) };
+    return { ok: true, value: JSON.parse(replyJson(value)) };
   } catch {
     return { ok: false, message: "result is not valid JSON." };
   }
