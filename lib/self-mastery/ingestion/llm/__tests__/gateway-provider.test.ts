@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { GatewayLlmProvider } from "../gateway-provider";
+import { GatewayLlmProvider, NOT_THE_BOOK_RULE } from "../gateway-provider";
 import * as gatewayModule from "@/lib/ai/gateway";
 import type { GatewayChatResult } from "@/lib/ai/gateway";
 
@@ -613,5 +613,23 @@ describe("GatewayLlmProvider — mergeLessons/triageChunk/gradeAnswer are verifi
       /not implemented/,
     );
     expect(gatewayChatSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("licence and publisher's pages are not the book's ideas", () => {
+  const input = { chunkText: "TEXT", pageStart: 1, pageEnd: 1, sourceChunkId: "c" };
+  it("the rule is asked with a passage, before the passage", () => {
+    const prompt = GatewayLlmProvider.extractLessonsUserPrompt(input);
+    expect(prompt.indexOf(NOT_THE_BOOK_RULE)).toBeGreaterThan(0);
+    expect(prompt.indexOf(NOT_THE_BOOK_RULE)).toBeLessThan(prompt.indexOf("TEXT"));
+    expect(NOT_THE_BOOK_RULE).toContain("A book whose own subject is copyright, licensing or publishing keeps those ideas.");
+  });
+  it("and with several passages in one request", async () => {
+    const chat = vi.spyOn(gatewayModule, "gatewayChat").mockResolvedValue({ ok: true, content: '{"results":[{"lessons":[]},{"lessons":[]}]}', attempts: 1 } as GatewayChatResult);
+    await new GatewayLlmProvider({} as SupabaseClient, "u").extractLessonsBatch([input, input]);
+    const prompt = chat.mock.calls[0]![3][1]!.content;
+    expect(prompt.indexOf(NOT_THE_BOOK_RULE)).toBeGreaterThan(0);
+    expect(prompt.indexOf(NOT_THE_BOOK_RULE)).toBeLessThan(prompt.indexOf("TEXT"));
+    chat.mockRestore();
   });
 });

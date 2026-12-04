@@ -65,3 +65,19 @@ describe("chunkBook", () => {
     expect(result.at(-1)!.pageEnd).toBe(2);
   });
 });
+
+describe("an edition's own pages", () => {
+  const rights = "The text is believed to be in the public domain. The creators of this ebook dedicate their work to it. Check your local laws.";
+  const advice = "Save a little every week before you spend. Money kept that way grows without effort.";
+  it.each(["Imprint", "Colophon", " Uncopyright "])("%j that speaks of rights is left out; the chapter beside it stays", (title) => {
+    const chunks = chunkBook([makePage(1, rights), makePage(2, advice)], [section(title, 1, 1, 0), section("Saving", 2, 2, 1)]);
+    expect(chunks.map((c) => c.sectionIndex)).toEqual([1]);
+    expect(chunks[0]!.text).not.toContain("public domain");
+  });
+  it("nothing is left out unless the title is exactly that, the section is short, and it speaks of rights or of the file", () => {
+    expect(chunkBook([makePage(1, rights)], [section("Imprint on young minds", 1, 1)])).toHaveLength(1);
+    expect(chunkBook([makePage(1, advice)], [section("Imprint", 1, 1)])).toHaveLength(1);
+    expect(chunkBook([makePage(1, rights), makePage(2, advice), makePage(3, advice)], [section("Imprint", 1, 3)])).toHaveLength(1);
+    expect(chunkBook([makePage(1, rights)], [section("Chapter 1", 1, 1)])).toHaveLength(1);
+  });
+});

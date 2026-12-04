@@ -113,3 +113,16 @@ const SKIPPABLE_SECTION_TITLE =
 export function isSkippableSectionTitle(title: string): boolean {
   return SKIPPABLE_SECTION_TITLE.test(title.trim());
 }
+
+/** Names only an edition's own pages carry, whole: a chapter that merely starts with one of these words is not matched. */
+const EDITION_TITLE = /^(imprint|colophon|uncopyright)$/i;
+const EDITION_WORDS = /copyright|public domain|\bcc0\b|licen[cs]e|\bebook\b|typeface|typeset/i;
+const EDITION_MOST_PAGES = 2;
+
+/**
+ * The pages about this file or edition (who made it, its rights): left out only when all three hold, so a chapter is not lost: the title is exactly one
+ * of those names, the section is at most two pages (a longer one has swallowed real text), and its text speaks of rights or of the making of the file.
+ */
+export function isEditionMatter(title: string, pageTexts: readonly string[]): boolean {
+  return EDITION_TITLE.test(title.trim()) && pageTexts.length <= EDITION_MOST_PAGES && pageTexts.some((text) => EDITION_WORDS.test(text));
+}

@@ -186,6 +186,10 @@ export interface DeepSeekUsage {
 
 export { stripJsonFence };
 
+/** Asked of every passage: a file's own licence and publisher's pages are advice-shaped, and were taken for the book's ideas (real test, Dec 3). */
+export const NOT_THE_BOOK_RULE =
+  "Take no lesson from text about this file or edition itself (its licence, copyright or public domain notice, publisher, producers, colophon), even where it reads like advice: it is not what the book teaches. A book whose own subject is copyright, licensing or publishing keeps those ideas.";
+
 export const EXTRACT_LESSONS_SYSTEM_PROMPT =
   "You extract teachable lessons from book passages. Respond entirely in English regardless of the source language.";
 
@@ -248,7 +252,8 @@ Rules:
 - "mechanism" must actually explain WHY the claim is true, staying on the same topic as the claim.
 - "title" must be short and imperative where natural (e.g. "Use the two-minute rule", not "On starting"), AND must be about the exact same specific point as core_claim.
 - "action_template" must be a specific, concrete action tied to this exact claim, not generic advice.
-- If the passage has no extractable lesson, return an empty lessons array.${strictnessNote}
+- If the passage has no extractable lesson, return an empty lessons array.
+- ${NOT_THE_BOOK_RULE}${strictnessNote}
 
 Passage (${input.locationLabel ?? `page ${input.pageStart}`}):
 """
@@ -561,6 +566,7 @@ Rules (apply to every passage separately):
 - "mechanism" must explain WHY the claim is true, staying on the same topic.
 - "title" must be short and imperative where natural, about the exact same specific point as core_claim.
 - "action_template" must be a specific, concrete action tied to this exact claim, not generic advice.
+- ${NOT_THE_BOOK_RULE}
 
 ${passages}
 

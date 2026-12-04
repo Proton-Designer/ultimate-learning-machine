@@ -1,5 +1,5 @@
 import type { Chunk, DetectedSection, ExtractedPage } from "./types";
-import { isSkippableSectionTitle, looksLikeHeading } from "./structure";
+import { isEditionMatter, isSkippableSectionTitle, looksLikeHeading } from "./structure";
 import { splitIntoSentences as splitTextIntoSentences } from "./sentences";
 import { cutWhole } from "@/lib/self-mastery/storable-text";
 
@@ -153,7 +153,7 @@ function chunkSentences(
  * ~2-4k token chunks, ~150-token overlap, aligned to section boundaries
  * (chunking resets per-section rather than carrying overlap across a
  * section break), never splitting mid-sentence. Skippable sections
- * (front/back matter) are dropped entirely.
+ * (front/back matter, an edition's own pages) are dropped entirely.
  */
 export function chunkBook(pages: ExtractedPage[], sections: DetectedSection[]): Chunk[] {
   const chunks: Chunk[] = [];
@@ -166,6 +166,7 @@ export function chunkBook(pages: ExtractedPage[], sections: DetectedSection[]): 
     const sectionPages = pages.filter(
       (p) => p.page >= section.pageStart && p.page <= section.pageEnd,
     );
+    if (isEditionMatter(section.title, sectionPages.map((p) => p.text))) continue;
     const sentences = splitIntoSentences(sectionPages);
     if (sentences.length === 0) continue;
 
