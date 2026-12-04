@@ -52,6 +52,18 @@ describe("ImportReaderDialog", () => {
     upload.mockReset().mockResolvedValue({ data: {}, error: null });
   });
 
+  it.each([["page.html", "text/html", "text/plain"], ["notes.md", "", "text/markdown"], ["deep.epub", "", "application/epub+zip"]])("%s (the browser says '%s'): what is sent carries the server's type", async (name, browsers, named) => {
+    createImport.mockResolvedValue({ ok: true, bookId: "b-1", upload: { path: "u/b-1/source", token: "t", contentType: named } });
+    const user = userEvent.setup({ applyAccept: false });
+    render(<ImportReaderDialog />);
+    await user.click(screen.getByTestId("import-to-read-trigger"));
+    await user.upload(screen.getByTestId("import-file-input") as HTMLInputElement, new File(["some words"], name, { type: browsers }));
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(upload).toHaveBeenCalled());
+    const body = (upload.mock.calls[0] as unknown[])[2] as File;
+    expect([body.type, body.name, await body.text()]).toEqual([named, name, "some words"]);
+  });
+
   it("file: create -> upload with the server's content type -> prepare -> preview -> start reading opens /read/<id>", async () => {
     const user = userEvent.setup();
     await openWithFile(user);
