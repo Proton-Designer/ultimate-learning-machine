@@ -69,11 +69,30 @@ function controls(){if(!canSpeak||!queue.length)return;var c=el("section","",han
 var bar=el("div","",document.body);bar.id="bar";
 el("button","Previous",bar).onclick=function(){move(-1)};startButton=el("button","",bar);startButton.onclick=function(){if(playing)stop("Paused.");else play(at)};el("button","Next",bar).onclick=function(){move(1)};said=el("p","",bar);said.setAttribute("role","status");paint("")
 ;["pointerdown","touchstart","keydown","wheel"].forEach(function(kind){document.addEventListener(kind,function(e){if(playing&&!bar.contains(e.target))stop("Paused.")},true)})}
+// ratings given here: one entry each in this browser, sent by the app when it is next open online (lib/offline/ratings-rules.ts holds the same names and numbers; a test runs both)
+var RATE="ulm-rating:",MOST=200,GRADES=["Again","Hard","Good","Easy"],painters=[],count=null,store=null;
+try{localStorage.setItem("ulm-probe","1");localStorage.removeItem("ulm-probe");store=localStorage}catch(e){}
+function waiting(owner){var out=[];for(var i=0;i<store.length;i++){var k=store.key(i);if(k&&k.indexOf(RATE)===0){try{var r=JSON.parse(store.getItem(k));if(r&&r.v===1&&r.owner===owner)out.push(r)}catch(e){}}}return out}
+function newId(){var b=crypto.getRandomValues(new Uint8Array(16)),h="";b[6]=b[6]&15|64;b[8]=b[8]&63|128;for(var i=0;i<16;i++){h+=(b[i]+256).toString(16).slice(1);if(i===3||i===5||i===7||i===9)h+="-"}return h}
+function repaint(owner){var n=waiting(owner).length;count.textContent=n?n+(n===1?" rating":" ratings")+" kept on this device, not saved yet.":"";painters.forEach(function(f){f()})}
+function rate(p,k,d){var box=el("div","",d),opened=0,problem="";
+d.addEventListener("toggle",function(){if(d.open&&!opened)opened=Date.now()});
+function press(grade){problem="";var all=waiting(p.owner);
+// one waiting rating a card: another tab may just have kept one
+if(!all.some(function(r){return r.card===k.id})){if(all.length>=MOST)problem="This browser holds "+MOST+" ratings already. Go online to save them first.";else try{var id=newId();store.setItem(RATE+id,JSON.stringify({v:1,id:id,card:k.id,rating:grade,at:Date.now(),elapsed:opened?Math.min(600000,Date.now()-opened):0,owner:p.owner,downloadedAt:p.madeAt}))}catch(e){problem="This browser couldn't keep that rating, so it isn't saved."}}
+repaint(p.owner)}
+painters.push(function(){box.textContent="";var mine=waiting(p.owner).filter(function(r){return r.card===k.id})[0];
+if(mine){el("p","Kept on this device as "+GRADES[mine.rating-1]+". Not saved yet.",box);return}
+el("p","How did you do?",box);GRADES.forEach(function(name,i){el("button",name,box).onclick=function(){press(i+1)}});if(problem)el("p",problem,box).setAttribute("role","alert")})}
 function entry(section,title,album,text){var d=el("details","",section);el("summary",title,d);el("small",album,d);listen(text,el("button","Read aloud or stop",d));queue.push({box:d,title:title,album:album,text:text});return d}
 caches.match("/offline-pack.json",{cacheName:"ulm-offline"}).then(function(r){return r.json()}).then(function(p){
-note.textContent="Kept on "+new Date(p.madeAt).toLocaleString()+". Practice here isn't saved and doesn't change your reviews.";
+var ids=!!p.owner&&p.cards.some(function(k){return k.id}),saves=ids&&!!store;
+note.textContent="Kept on "+new Date(p.madeAt).toLocaleString()+"."+(!p.cards.length?"":!ids?" This download is from before practice could be saved: practice here isn't saved. Download again in Settings when you have internet.":!store?" This browser can't keep ratings, so practice here isn't saved.":" A rating you give a card here is kept on this device and saved the next time you open ULM online, signed in; it counts for the day you practised. Signing out or clearing this browser's data loses the ratings not saved yet; one not saved within 30 days is dropped.");
 var c=el("section");el("h2","Cards ("+p.cards.length+")",c);if(!p.cards.length)el("p","No cards were due when this was kept.",c);
-p.cards.forEach(function(k){var d=el("details","",c);el("summary",k.prompt,d);el("p",k.answer,d)});
+if(saves){count=el("p","",c);count.id="waiting";count.setAttribute("role","status")}
+p.cards.forEach(function(k){var d=el("details","",c);el("summary",k.prompt,d);el("p",k.answer,d);if(saves&&k.id)rate(p,k,d)});
+// another tab kept one, or the app saved some
+if(saves){repaint(p.owner);window.addEventListener("storage",function(){repaint(p.owner)})}
 var t=el("section");el("h2","Stories ("+p.stories.length+")",t);if(!p.stories.length)el("p","No stories were kept.",t);
 p.stories.forEach(function(s){var d=entry(t,s.title,s.book,s.title+". "+s.story);s.story.split(/\\n+/).forEach(function(x){el("p",x,d)})});
 var q=p.podcasts||[],o=el("section");el("h2","Podcast parts ("+q.length+")",o);if(!q.length)el("p","No podcast parts were kept.",o);

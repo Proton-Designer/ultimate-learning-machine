@@ -2,8 +2,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toSend, waitingRatings } from "../ratings";
+import { KEEP_DAYS, MAX_WAITING, RATING_PREFIX } from "../ratings-rules";
+import { Sent } from "../save-ratings";
 
 async function offlinePage() {
   const handlers: Record<string, (e: unknown) => void> = {};
@@ -163,5 +166,106 @@ describe("the offline page", () => {
     expect(document.body.textContent).not.toContain("Hands-free");
     expect(screen.queryByRole("button", { name: /Read aloud|auto-advance/ })).toBeNull();
     expect(document.body.textContent).toContain("It began.");
+  });
+});
+
+const card = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const able = { ...pack, owner: "me", cards: [{ id: card(1), prompt: "Ask?", answer: "Yes." }, { id: card(2), prompt: "Why?", answer: "So." }] };
+const details = (prompt: string) => screen.getByText(prompt).closest("details")!;
+const grade = (prompt: string, name: string) => fireEvent.click(within(details(prompt)).getByRole("button", { name }));
+const count = () => document.getElementById("waiting")!.textContent;
+
+describe("the offline page: practice that is saved later", () => {
+  beforeEach(() => localStorage.clear());
+  it("says beforehand what happens to a rating, and offers the four after each answer", async () => {
+    await open(able);
+    expect(document.body.textContent).toContain("A rating you give a card here is kept on this device and saved the next time you open ULM online, signed in; it counts for the day you practised.");
+    expect(document.body.textContent).toContain(`Signing out or clearing this browser's data loses the ratings not saved yet; one not saved within ${KEEP_DAYS} days is dropped.`);
+    expect(within(details("Ask?")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Again", "Hard", "Good", "Easy"]);
+    expect(count()).toBe("");
+    expect(localStorage.length).toBe(0);
+  });
+  it("a press keeps one rating the app and the server can read, with an id made then and no question or answer text", async () => {
+    await open(able);
+    const before = Date.now();
+    details("Ask?").open = true;
+    fireEvent(details("Ask?"), new Event("toggle"));
+    grade("Ask?", "Good");
+    const [r, ...rest] = waitingRatings("me");
+    expect(rest).toEqual([]);
+    expect(r).toMatchObject({ v: 1, card: card(1), rating: 3, owner: "me", downloadedAt: pack.madeAt });
+    expect(r!.at).toBeGreaterThanOrEqual(before);
+    expect(r!.elapsed).toBeGreaterThanOrEqual(0);
+    expect(localStorage.key(0)).toBe(RATING_PREFIX + r!.id);
+    expect(Sent.safeParse(toSend(r!)).success).toBe(true);
+    expect(localStorage.getItem(localStorage.key(0)!)).not.toMatch(/Ask|Yes/);
+    expect(details("Ask?").textContent).toContain("Kept on this device as Good. Not saved yet.");
+    expect(within(details("Ask?")).queryByRole("button", { name: "Good" })).toBeNull();
+    expect(count()).toBe("1 rating kept on this device, not saved yet.");
+    grade("Why?", "Again");
+    expect(count()).toBe("2 ratings kept on this device, not saved yet.");
+    const [a, b] = waitingRatings("me");
+    expect(a!.id).not.toBe(b!.id);
+  });
+  it("every press makes a new id of its own: the same card practised again later is a second rating, not the first one sent twice", async () => {
+    await open(able);
+    grade("Ask?", "Good");
+    const first = waitingRatings("me")[0]!.id;
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(first).not.toBe(card(1));
+    // the app saved it
+    localStorage.clear();
+    act(() => void window.dispatchEvent(new Event("storage")));
+    grade("Ask?", "Good");
+    expect(waitingRatings("me")[0]!.id).not.toBe(first);
+  });
+  it("a card another tab has kept a rating for takes no second one; one the app saved can be practised again", async () => {
+    await open(able);
+    const stale = within(details("Ask?")).getByRole("button", { name: "Easy" });
+    const other = { v: 1, id: card(50), card: card(1), rating: 2, at: Date.now(), elapsed: 0, owner: "me", downloadedAt: pack.madeAt };
+    localStorage.setItem(RATING_PREFIX + other.id, JSON.stringify(other));
+    fireEvent.click(stale);
+    expect(waitingRatings("me")).toHaveLength(1);
+    expect(details("Ask?").textContent).toContain("Kept on this device as Hard.");
+    localStorage.clear();
+    act(() => void window.dispatchEvent(new Event("storage")));
+    expect(within(details("Ask?")).getByRole("button", { name: "Easy" })).toBeTruthy();
+    expect(count()).toBe("");
+  });
+  it("another person's ratings are neither shown nor counted", async () => {
+    localStorage.setItem(RATING_PREFIX + "x", JSON.stringify({ v: 1, id: "x", card: card(1), rating: 1, at: 1, elapsed: 0, owner: "them", downloadedAt: pack.madeAt }));
+    await open(able);
+    expect(details("Ask?").textContent).not.toContain("Kept on this device");
+    expect(count()).toBe("");
+  });
+  it(`holds ${MAX_WAITING} at most and says so`, async () => {
+    for (let i = 0; i < MAX_WAITING; i++) localStorage.setItem(RATING_PREFIX + i, JSON.stringify({ v: 1, id: String(i), card: `other-${i}`, rating: 1, at: 1, elapsed: 0, owner: "me", downloadedAt: pack.madeAt }));
+    await open(able);
+    grade("Ask?", "Good");
+    expect(within(details("Ask?")).getByRole("alert", { hidden: true }).textContent).toBe(`This browser holds ${MAX_WAITING} ratings already. Go online to save them first.`);
+    expect(waitingRatings("me")).toHaveLength(MAX_WAITING);
+  });
+  it("a browser that won't keep the rating says it isn't saved", async () => {
+    await open(able);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("full");
+    });
+    grade("Ask?", "Good");
+    expect(within(details("Ask?")).getByRole("alert", { hidden: true }).textContent).toBe("This browser couldn't keep that rating, so it isn't saved.");
+    expect(waitingRatings("me")).toEqual([]);
+  });
+  it("a browser that can keep nothing offers no ratings and says so", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    await open(able);
+    expect(document.body.textContent).toContain("This browser can't keep ratings, so practice here isn't saved.");
+    expect(within(details("Ask?")).queryByRole("button")).toBeNull();
+  });
+  it("a download from before ratings could be saved offers none and says to download again", async () => {
+    await open({ ...pack, owner: "me" });
+    expect(document.body.textContent).toContain("This download is from before practice could be saved: practice here isn't saved. Download again in Settings when you have internet.");
+    expect(within(details("Ask?")).queryByRole("button")).toBeNull();
+    expect(localStorage.length).toBe(0);
   });
 });

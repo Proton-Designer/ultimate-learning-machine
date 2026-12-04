@@ -13,6 +13,8 @@ Nothing here has been done for you: no hosting account exists, nothing is deploy
 | An email sending service (only if the free email Supabase sends is too limited for you) | Confirm-your-email and reset-password emails | Check the price |
 | An AI provider key for each person who uses the AI features | Each person adds their own key inside the app; it is stored encrypted | Check the price with that provider |
 
+**Put the app and the database in the same place.** Every page reads the database several times, one after another, so the distance between them is paid on each read. `vercel.json` runs the app in Vercel's `pdx1` (Oregon), next to a Supabase project in AWS `us-west-2`. If your Supabase project is in another region, change `pdx1` to the Vercel region closest to it.
+
 You also need, on the computer you set up from: Node 22 or newer, `openssl` (to make secrets), and the database editor page of your Supabase project.
 
 ## 2. The settings (names only)
@@ -87,8 +89,9 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 21. `20261203001600_test_answer_confidence.sql` (a final test's answer keeps how sure you said you were; until it is applied the test asks and goes on, and the answer is saved without it; safe to run twice)
 22. `20261203001700_pair_comparisons.sql` (agree or clash across books: your AI's answers about pairs of ideas from different books; until it is applied the concept map works as before and says this isn't set up; safe to run twice)
 23. `20261203001800_lesson_ai_example.sql` (a short example with each new idea, written by your AI in the request that writes its questions; until it is applied no example is kept or shown; safe to run twice)
+24. `20261203001900_offline_reviews.sql` (ratings given without internet are saved as reviews when the person is back online: a column on reviews and one function; until it is applied the ratings stay in the browser and ULM says they can't be saved on this server yet; safe to run twice)
 
-**Already applied to the real project: files 1 to 23. Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
+**Already applied to the real project: files 1 to 24. Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers
