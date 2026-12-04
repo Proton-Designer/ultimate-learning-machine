@@ -51,7 +51,7 @@ export default function ReaderScreen() {
     return (
       <Screen edges={["top", "bottom"]}>
         <T tone="heading">{start.book.title}</T>
-        <T tone="muted">This book isn't ready to read yet. Try again in a minute.</T>
+        <T tone="muted">{"This book isn't ready to read yet. Try again in a minute."}</T>
         <Button title="Back to library" variant="outline" onPress={() => router.back()} />
       </Screen>
     );
@@ -73,8 +73,10 @@ function Reader({ start, onBack }: { start: ReaderStart; onBack: () => void }) {
   const indexRef = useRef(index);
   const savedRef = useRef(start.wordIndex);
   const wpmRef = useRef(settings.wpm);
-  indexRef.current = index;
-  wpmRef.current = settings.wpm;
+  useEffect(() => {
+    indexRef.current = index;
+    wpmRef.current = settings.wpm;
+  }, [index, settings.wpm]);
   const flush = useCallback(() => {
     if (indexRef.current === savedRef.current) return;
     const at = indexRef.current;
@@ -100,11 +102,12 @@ function Reader({ start, onBack }: { start: ReaderStart; onBack: () => void }) {
   // Fast mode: one word at a time, timed like the web (lib/reader/rsvp delayMs).
   useEffect(() => {
     if (mode !== "fast" || !playing) return;
-    if (index >= total - 1) {
-      setPlaying(false);
-      return;
-    }
-    const t = setTimeout(() => setIndex((i) => Math.min(total - 1, i + 1)), delayMs(dw.words[index] ?? "", settings.wpm, { paragraphEnd: isParagraphEnd(dw, index) }));
+    // the last word stays on screen for its time, then playing stops
+    const last = index >= total - 1;
+    const t = setTimeout(
+      () => (last ? setPlaying(false) : setIndex((i) => Math.min(total - 1, i + 1))),
+      delayMs(dw.words[index] ?? "", settings.wpm, { paragraphEnd: isParagraphEnd(dw, index) }),
+    );
     return () => clearTimeout(t);
   }, [mode, playing, index, total, dw, settings.wpm]);
 
