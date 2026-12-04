@@ -263,14 +263,25 @@ describe("SelfMasteryLibrary", () => {
     });
   });
 
-  it("the weekly recap sits above the grid of books", async () => {
+  it("the books come right after the review card; the other things and last week after them", async () => {
     getLibrary.mockResolvedValue([book({})]);
     getDueSummary.mockResolvedValue(summary);
     render(await SelfMasteryLibrary());
-    const recap = screen.getByTestId("weekly-recap-card");
     const list = screen.getByRole("list", { name: "Books" });
-    expect(recap.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(recap).toHaveTextContent("Last week");
+    const comesBefore = (first: Element, second: Element) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(comesBefore(screen.getByText("3 cards due, ~2 min"), list)).toBe(true);
+    for (const id of ["concept-map-link", "stories-link", "ask-link", "shared-link", "weekly-recap-card"]) expect(comesBefore(list, screen.getByTestId(id)), id).toBe(true);
+    expect(screen.getByTestId("weekly-recap-card")).toHaveTextContent("Last week");
+  });
+  it("says what tells 'Add a book' from 'Import to read', where both are offered", async () => {
+    getLibrary.mockResolvedValue([book({})]);
+    getDueSummary.mockResolvedValue(summary);
+    const first = render(await SelfMasteryLibrary());
+    expect(screen.getByTestId("add-or-import")).toHaveTextContent("“Add a book” makes lessons and cards from it. “Import to read” keeps it for reading only.");
+    first.unmount();
+    ingestionAvailable.mockResolvedValue(false);
+    render(await SelfMasteryLibrary());
+    expect(screen.queryByTestId("add-or-import")).toBeNull();
   });
 
   it("an empty library has no recap (and the recap is not even asked for)", async () => {

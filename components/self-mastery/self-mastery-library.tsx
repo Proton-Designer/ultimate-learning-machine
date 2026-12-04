@@ -26,6 +26,9 @@ import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-st
 import { getDueSummary } from "@/app/(app)/personal/self-mastery-session-actions";
 import { contentTypeLabel, percentReadSuffix, type LibraryBook } from "@/lib/self-mastery/types";
 
+/** What tells the two buttons beside the title apart. */
+export const ADD_OR_IMPORT = "“Add a book” makes lessons and cards from it. “Import to read” keeps it for reading only.";
+
 const STATUS_LABEL: Record<LibraryBook["status"], string> = {
   uploading: "Uploading…",
   processing: "Processing…",
@@ -42,9 +45,10 @@ function statusLine(book: LibraryBook, now: Date): string {
 
 /**
  * The library: every book with its state, the review entry card, and rename / delete / retry on each book.
+ * The books come right after the review card and what is due; the other things (concept map, stories, search, ask, shared, last week) after them.
  * "Add a book" sits next to the title and in the empty library; while book processing is not running it is replaced by a plain
- * message (a button that fails is worse than none). Search and "Explain it back" sit above the grid. A book that can be opened in the reader has a Read / Continue button; "Import to read" (file, pasted text, link) sits beside
- * "Add a book" and needs no processing service. Above the grid: last week's recap (worked out from the person's own reviews; see weekly-recap.ts).
+ * message (a button that fails is worse than none).  A book that can be opened in the reader has a Read / Continue button; "Import to read" (file, pasted text, link) sits beside
+ * "Add a book" and needs no processing service. Last week's recap is worked out from the person's own reviews (weekly-recap.ts).
  */
 export async function SelfMasteryLibrary() {
   const books = await getSelfMasteryLibrary();
@@ -76,51 +80,15 @@ export async function SelfMasteryLibrary() {
         </p>
       )}
 
+      {canAddBooks && books.length > 0 ? (
+        <p className="-mt-3 max-w-prose text-xs text-muted-foreground" data-testid="add-or-import">
+          {ADD_OR_IMPORT}
+        </p>
+      ) : null}
+
       <SessionEntryCard dueSummary={dueSummary} />
 
       <CheckInList promotions={checkIns} />
-
-      {books.some((b) => b.status === "ready") ? (
-        <Link href="/library/concepts" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="concept-map-link">
-          <Network className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium text-foreground">Concept map</span>
-            <span className="text-xs text-muted-foreground">Every idea from your books in one list.</span>
-          </span>
-        </Link>
-      ) : null}
-
-      {books.some((b) => b.status === "ready") ? (
-        <Link href="/library/stories" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="stories-link">
-          <Headphones className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium text-foreground">Stories</span>
-            <span className="text-xs text-muted-foreground">Listen to short stories made from your lessons.</span>
-          </span>
-        </Link>
-      ) : null}
-
-      {books.length > 0 ? <SemanticSearchPanel /> : null}
-
-      {books.some((b) => b.status === "ready") ? (
-        <Link href="/library/ask" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="ask-link">
-          <MessageCircleQuestion className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium text-foreground">Ask your library</span>
-            <span className="text-xs text-muted-foreground">Your AI answers from your books and names the passage.</span>
-          </span>
-        </Link>
-      ) : null}
-
-      <Link href="/library/shared" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="shared-link">
-        <Users className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="flex min-w-0 flex-col">
-          <span className="text-sm font-medium text-foreground">Shared library</span>
-          <span className="text-xs text-muted-foreground">Share books&apos; main ideas and points in a group you make or join.</span>
-        </span>
-      </Link>
-
-      {books.length > 0 ? <WeeklyRecapCard recap={recap} /> : null}
 
       {marks.failed ? (
         <p className="text-sm text-muted-foreground" role="status" data-testid="mastered-marks-failed">
@@ -189,6 +157,48 @@ export async function SelfMasteryLibrary() {
           ))}
         </ul>
       )}
+
+      {books.some((b) => b.status === "ready") ? (
+        <Link href="/library/concepts" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="concept-map-link">
+          <Network className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-sm font-medium text-foreground">Concept map</span>
+            <span className="text-xs text-muted-foreground">Every idea from your books in one list.</span>
+          </span>
+        </Link>
+      ) : null}
+
+      {books.some((b) => b.status === "ready") ? (
+        <Link href="/library/stories" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="stories-link">
+          <Headphones className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-sm font-medium text-foreground">Stories</span>
+            <span className="text-xs text-muted-foreground">Listen to short stories made from your lessons.</span>
+          </span>
+        </Link>
+      ) : null}
+
+      {books.length > 0 ? <SemanticSearchPanel /> : null}
+
+      {books.some((b) => b.status === "ready") ? (
+        <Link href="/library/ask" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="ask-link">
+          <MessageCircleQuestion className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-sm font-medium text-foreground">Ask your library</span>
+            <span className="text-xs text-muted-foreground">Your AI answers from your books and names the passage.</span>
+          </span>
+        </Link>
+      ) : null}
+
+      <Link href="/library/shared" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="shared-link">
+        <Users className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="flex min-w-0 flex-col">
+          <span className="text-sm font-medium text-foreground">Shared library</span>
+          <span className="text-xs text-muted-foreground">Share books&apos; main ideas and points in a group you make or join.</span>
+        </span>
+      </Link>
+
+      {books.length > 0 ? <WeeklyRecapCard recap={recap} /> : null}
 
       <TeachBackPanel books={books.filter((b) => b.status === "ready").map((b) => ({ id: b.id, title: b.title }))} />
     </PageContainer>

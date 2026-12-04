@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -49,6 +50,8 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
   const [ingestionMode, setIngestionMode] = useState<"standard" | "batch">("standard");
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
+  /** The book is added and its page is on the way: the window stays and says so, so that the library behind it is never taken for the answer. */
+  const [opening, setOpening] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   /**
    * One random id per attempt, kept for every retry of it: the server makes the book with this id, so a retry after "no answer" finds the
@@ -92,6 +95,7 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
     setIngestionMode("standard");
     setError(null);
     setRoute(null);
+    setOpening(null);
   }
 
   function handleOpenChange(next: boolean) {
@@ -211,7 +215,7 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
       }
       attemptId.current = null; // done: closing must not cancel it
       uploaded.current = null;
-      handleOpenChange(false);
+      setOpening(result.value.bookId);
       router.push(`/library/${result.value.bookId}`);
     });
   }
@@ -232,101 +236,114 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
           <DialogTitle>Add a book</DialogTitle>
           <DialogDescription>Add a PDF, EPUB, TXT or Markdown file up to 50 MB, pasted text, a link, or a podcast episode that has a transcript. It is turned into lessons and cards for you to study.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-4">
-          {!file ? (
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="What to add">
-              {KINDS.map(([id, label]) => (
-                <Button key={id} type="button" size="sm" aria-pressed={kind === id} variant={kind === id ? "default" : "outline"} onClick={() => (setKind(id), setError(null))} className="min-h-11 flex-1">
-                  {label}
-                </Button>
-              ))}
-            </div>
-          ) : null}
-          {!file && kind === "paste" ? <PasteSource onText={handleText} /> : null}
-          {!file && kind === "link" ? <LinkSource onText={handleText} /> : null}
-          {!file && kind === "podcast" ? <PodcastSource onText={handleText} /> : null}
-          {!file && kind === "file" ? (
-            <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-4 py-8 text-center">
-              <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
-              <p className="text-sm text-muted-foreground">Choose a PDF, EPUB, TXT or Markdown file to get started.</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-                Choose file
-              </Button>
-              <p className="text-xs text-muted-foreground">Works best with non-fiction. A scanned PDF (pictures of pages, no text) can&apos;t be read.</p>
-            </div>
-          ) : null}
-          {file ? (
-            <div className="flex flex-col gap-3">
-              {textSource ? <TextSummary source={textSource} /> : <p className="break-all text-sm text-foreground">{file.name}</p>}
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="book-title">Title</Label>
-                <Input id="book-title" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={300} />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="book-author">Author (optional)</Label>
-                <Input id="book-author" value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={300} />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label>Processing mode</Label>
-                <div className="flex gap-1.5">
-                  <Button type="button" size="sm" aria-pressed={ingestionMode === "standard"} variant={ingestionMode === "standard" ? "default" : "outline"} onClick={() => setIngestionMode("standard")}>
-                    Standard
-                  </Button>
-                  <Button type="button" size="sm" aria-pressed={ingestionMode === "batch"} variant={ingestionMode === "batch" ? "default" : "outline"} onClick={() => setIngestionMode("batch")}>
-                    Batch (lower cost)
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">Batch combines several sections per AI call to cost less. It can take longer to see your first cards.</p>
-              </div>
-              {route === "queue" ? (
-                <p data-testid="agent-estimate" className="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
-                  You have no AI key, so your connected agent will process this book. {agentEstimateMessage(estimateAgentSteps({ bytes: file.size, filename: file.name }))} The exact number is shown on the book page once it has
-                  been read.
-                </p>
-              ) : null}
-              {route === "none" ? (
-                <p data-testid="no-ai-warning" className="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
-                  The book will upload, but it can&apos;t be turned into lessons until you add an AI key in Settings or connect an agent. You can add a key later and tap Try again.
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf,.epub,.txt,.md,.markdown"
-            className="hidden"
-            aria-label="Choose a book file"
-            onChange={(e) => {
-              const picked = e.target.files?.[0];
-              if (picked) handlePickFile(picked);
-              e.target.value = ""; // so picking the same file again after a refusal fires again
-            }}
-          />
-          {error ? (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-              {signedOut ? (
-                <>
-                  {" "}
-                  <SignInLink />
-                </>
-              ) : null}
+        {opening ? (
+          <div className="flex flex-col items-start gap-2">
+            <p role="status" className="text-sm">
+              Your book is added. Opening its page…
             </p>
-          ) : null}
-        </div>
-        {file ? (
-          <DialogFooter>
-            {isPending ? (
-              <p role="status" className="text-xs text-muted-foreground">
-                Uploading…
+            <Link href={`/library/${opening}`} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+              Open it now
+            </Link>
+          </div>
+        ) : (
+          <>
+          <div className="flex flex-col gap-4">
+            {!file ? (
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="What to add">
+                {KINDS.map(([id, label]) => (
+                  <Button key={id} type="button" size="sm" aria-pressed={kind === id} variant={kind === id ? "default" : "outline"} onClick={() => (setKind(id), setError(null))} className="min-h-11 flex-1">
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+            {!file && kind === "paste" ? <PasteSource onText={handleText} /> : null}
+            {!file && kind === "link" ? <LinkSource onText={handleText} /> : null}
+            {!file && kind === "podcast" ? <PodcastSource onText={handleText} /> : null}
+            {!file && kind === "file" ? (
+              <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-4 py-8 text-center">
+                <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
+                <p className="text-sm text-muted-foreground">Choose a PDF, EPUB, TXT or Markdown file to get started.</p>
+                <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                  Choose file
+                </Button>
+                <p className="text-xs text-muted-foreground">Works best with non-fiction. A scanned PDF (pictures of pages, no text) can&apos;t be read.</p>
+              </div>
+            ) : null}
+            {file ? (
+              <div className="flex flex-col gap-3">
+                {textSource ? <TextSummary source={textSource} /> : <p className="break-all text-sm text-foreground">{file.name}</p>}
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="book-title">Title</Label>
+                  <Input id="book-title" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={300} />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="book-author">Author (optional)</Label>
+                  <Input id="book-author" value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={300} />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label>Processing mode</Label>
+                  <div className="flex gap-1.5">
+                    <Button type="button" size="sm" aria-pressed={ingestionMode === "standard"} variant={ingestionMode === "standard" ? "default" : "outline"} onClick={() => setIngestionMode("standard")}>
+                      Standard
+                    </Button>
+                    <Button type="button" size="sm" aria-pressed={ingestionMode === "batch"} variant={ingestionMode === "batch" ? "default" : "outline"} onClick={() => setIngestionMode("batch")}>
+                      Batch (lower cost)
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">Batch combines several sections per AI call to cost less. It can take longer to see your first cards.</p>
+                </div>
+                {route === "queue" ? (
+                  <p data-testid="agent-estimate" className="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
+                    You have no AI key, so your connected agent will process this book. {agentEstimateMessage(estimateAgentSteps({ bytes: file.size, filename: file.name }))} The exact number is shown on the book page once it has
+                    been read.
+                  </p>
+                ) : null}
+                {route === "none" ? (
+                  <p data-testid="no-ai-warning" className="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
+                    The book will upload, but it can&apos;t be turned into lessons until you add an AI key in Settings or connect an agent. You can add a key later and tap Try again.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.epub,.txt,.md,.markdown"
+              className="hidden"
+              aria-label="Choose a book file"
+              onChange={(e) => {
+                const picked = e.target.files?.[0];
+                if (picked) handlePickFile(picked);
+                e.target.value = ""; // so picking the same file again after a refusal fires again
+              }}
+            />
+            {error ? (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+                {signedOut ? (
+                  <>
+                    {" "}
+                    <SignInLink />
+                  </>
+                ) : null}
               </p>
             ) : null}
-            <Button type="button" disabled={!title.trim() || isPending} onClick={handleSubmit} className="w-full sm:w-auto">
-              {isPending ? "Uploading…" : "Add to library"}
-            </Button>
-          </DialogFooter>
-        ) : null}
+          </div>
+          {file ? (
+            <DialogFooter>
+              {isPending ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Uploading…
+                </p>
+              ) : null}
+              <Button type="button" disabled={!title.trim() || isPending} onClick={handleSubmit} className="w-full sm:w-auto">
+                {isPending ? "Uploading…" : "Add to library"}
+              </Button>
+            </DialogFooter>
+          ) : null}
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
