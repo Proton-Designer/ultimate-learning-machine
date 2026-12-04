@@ -99,3 +99,18 @@ describe("reading the answer", () => {
     expect(readSuggestions('{"ideas":"all"}', 1)).toBeNull();
   });
 });
+
+describe("a wrong or opposite statement", () => {
+  it("the AI is told it is neither partly nor remembered, and has its own word for it", () => {
+    expect(SYSTEM_PROMPT).toContain('"wrong" (they write about its subject but say the opposite of it');
+    expect(SYSTEM_PROMPT).toContain('A wrong or opposite statement is never "partly" or "remembered".');
+  });
+  it("what the AI calls wrong is suggested as missed", async () => {
+    gatewayChat.mockResolvedValue(reply([{ n: 1, group: "remembered" }, { n: 2, group: "wrong" }]));
+    expect(await ask()).toEqual({ status: "suggested", suggestions: { l1: "remembered", l2: "missed" }, asked: 3 });
+  });
+  it("wrong and missed agree; wrong beside partly leaves the idea unmarked", () => {
+    const out = readSuggestions(JSON.stringify({ ideas: [{ n: 1, group: "wrong" }, { n: 1, group: "missed" }, { n: 2, group: "partly" }, { n: 2, group: "wrong" }] }), 2);
+    expect([...out!]).toEqual([[1, "missed"]]);
+  });
+});
