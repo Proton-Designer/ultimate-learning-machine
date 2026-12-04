@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { Card, T } from "@/components/ui";
-import { answerFeedback, cardFeedback, markFeedbackSeen, type AnswerFeedback, type FeedbackState } from "@/data/server-actions";
+import { answerFeedback, cardFeedback, markFeedbackSeen, type AnswerFeedback, type FeedbackState } from "@/data/server";
 import { AGENT_NOTES_TITLE, aiSuggests, FEEDBACK_QUEUED, suggestedThen, youWrote } from "@/data/words";
 import { space } from "@/lib/theme";
 

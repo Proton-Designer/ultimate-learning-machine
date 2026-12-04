@@ -5,7 +5,7 @@ import { StyleSheet, TextInput, View } from "react-native";
 import { Choice } from "@/components/confidence";
 import { Card, T } from "@/components/ui";
 import { save } from "@/data/save";
-import { sendVerdict } from "@/data/server-actions";
+import { sendVerdict } from "@/data/server";
 import { ADOPTED, CHECK_INS_FAILED, deferredWords, DID_IT_WORK, DIDNT_STICK, FINAL_ANSWERS, NEEDS_REASON, SAVE_DIDNT_STICK, STILL_TESTING, VERDICT_FAILED, WHAT_DIDNT, WHAT_HAPPENED } from "@/data/words";
 import type { DuePromotion, Verdict } from "@/lib/promotions/types";
 import { colors, radius, space, TOUCH } from "@/lib/theme";

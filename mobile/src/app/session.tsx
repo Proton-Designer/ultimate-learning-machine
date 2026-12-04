@@ -9,7 +9,7 @@ import { Choice, Confidence } from "@/components/confidence";
 import { Button, Card, Loading, T } from "@/components/ui";
 import { buildCardSequence, finishSession, flush, grade, loadDrillSession, loadTodaysSession, logSelfExplanation, reveal, rollNextInterstitialGap, type BuiltSession, type Confidence as Sure, type FinishSessionResult, type LessonContext, type Rating, type SessionCard } from "@/data/review";
 import { save, SLOW_SAVE_TIMEOUT_MS } from "@/data/save";
-import type { AnswerFeedback } from "@/data/server-actions";
+import type { AnswerFeedback } from "@/data/server";
 import { ANSWER_PLACEHOLDER, DRILL_LOAD_FAILED, GRADE_FAILED, LOAD_FAILED, OWN_WORDS_PLACEHOLDER, OWN_WORDS_PROMPT, RATING_LABEL, REVEAL_FAILED, SUMMARY_FAILED, winWords } from "@/data/words";
 import { ANSWER_BOX_MAX } from "@/lib/client/speech";
 import { elapsedMs, pauseTimer, resumeTimer, startTimer } from "@/lib/self-mastery/session/timer";

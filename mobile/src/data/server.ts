@@ -1,7 +1,10 @@
-// The jobs the phone asks the web server to do (AI keys, an example from your world, the AI's suggestion for a recall's marks), each
-// ending in the web's words. The result shapes are written out here: importing them from the web's server files would drag the AI
+// The jobs the phone asks the web server to do (AI keys, an example from your world, the AI's suggestion for a recall's marks, feedback on a
+// typed answer, check-ins and "Try this"), each ending in the web's words. The result shapes are written out here: importing them from the web's server files would drag the AI
 // packages into the phone's type check.
 import { phoneAction } from "@/lib/api";
+import type { ActionResult, Verdict } from "@/lib/promotions/types";
+import type { AnswerFeedback } from "@/lib/self-mastery/answer-feedback-parse";
+import type { FeedbackState } from "@/lib/self-mastery/feedback-notes";
 import type { Mark } from "@/lib/self-mastery/recall/rules";
 
 import { save, SLOW_SAVE_TIMEOUT_MS } from "./save";
@@ -80,3 +83,16 @@ export async function suggestMarks(bookId: string, recallId: string): Promise<{ 
   if (r.status === "suggested") return { ok: true, suggestions: r.suggestions, asked: r.asked };
   return { ok: false, message: r.status === "blocked" ? (SUGGEST_BLOCKERS[r.blocker] ?? SUGGEST_NO_ANSWER) : r.message };
 }
+
+// ── AI feedback on a typed answer (the session) ──
+export type { AnswerFeedback, FeedbackState };
+/** No AI key but a connected agent: the attempt is saved for it. */
+type Queued = { queued: true };
+/** null = none (no key, a provider error, a limit): the screen then shows nothing. */
+export const answerFeedback = (cardId: string, answer: string) => phoneAction<AnswerFeedback | Queued | null>("getAnswerFeedback", [cardId, answer]);
+export const cardFeedback = (cardId: string) => phoneAction<FeedbackState>("getCardFeedbackState", [cardId]);
+export const markFeedbackSeen = (noteIds: string[]) => phoneAction<void>("markCardFeedbackSeen", [noteIds]);
+
+// ── check-ins and "Try this" (components/promotions): the screen saves these through data/save.ts ──
+export const sendVerdict = (input: { promotionId: string; verdict: Verdict; reason: string; answered: number }) => phoneAction<ActionResult>("recordVerdict", [input]);
+export const sendPromotion = (input: { lessonId: string; cue: string; action: string }) => phoneAction<ActionResult<{ promotionId: string }>>("promoteLesson", [input]);

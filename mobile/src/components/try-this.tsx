@@ -4,7 +4,7 @@ import { StyleSheet, TextInput, View } from "react-native";
 
 import { Button, Card, T } from "@/components/ui";
 import { save } from "@/data/save";
-import { sendPromotion } from "@/data/server-actions";
+import { sendPromotion } from "@/data/server";
 import { ACTION_PLACEHOLDER, BOOK_WORDING, checkInOn, CUE_PLACEHOLDER, I_WILL, IF_THIS, NOT_NOW, PROMOTE_FAILED, SAVING, SHORTEN, START_TRYING, tooLong, TRY_THIS, tryFrom, TRYING, TRYING_UNKNOWN, WRITE_BOTH, YOUR_PLAN } from "@/data/words";
 import { actionOver, cueOver, fromBookAction, planSentence } from "@/lib/promotions/plan";
 import { hasAction, type PromotionOfLesson } from "@/lib/promotions/types";
