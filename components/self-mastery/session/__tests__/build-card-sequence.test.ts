@@ -76,6 +76,29 @@ describe("two cards of one idea are kept apart", () => {
   it("one idea only: all of its cards, in order", () => {
     expect(ids(buildCardSequence(session([of("a1", "A"), of("a2", "A")], of("a3", "A"))))).toBe("a1 a2 a3");
   });
+  it("the session walked in the browser: six ideas of three cards each end apart too, not clumped at the end", () => {
+    const queue = "1 2 3 4 1 2 3 4 1 5 6 2 3 5 6 4 5".split(" ").map((l, i) => of(`c${i}`, l, i === 0 ? "warm_up" : "due"));
+    const out = buildCardSequence(session(queue.slice(1), of("closer", "6"), queue.slice(0, 1)));
+    expect(out).toHaveLength(18);
+    expect(out.at(-1)!.id).toBe("closer");
+    expect(closest(out)).toBeGreaterThanOrEqual(SIBLING_GAP);
+  });
+  it("many mixed sessions where an order exists: it is found, and every card is there once", () => {
+    let seed = 7;
+    const roll = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let run = 0; run < 200; run++) {
+      // built from a round of ideas, so an order with the gap exists; then shuffled
+      const ideas = 4 + roll(5);
+      const cards = Array.from({ length: 6 + roll(30) }, (_, i) => of(`r${i}`, `L${i % ideas}`));
+      for (let i = cards.length - 1; i > 0; i--) {
+        const j = roll(i + 1);
+        [cards[i], cards[j]] = [cards[j]!, cards[i]!];
+      }
+      const out = buildCardSequence(session(cards));
+      expect(new Set(out.map((c) => c.id)).size).toBe(cards.length);
+      expect(closest(out), cards.map((c) => c.lessonId).join(" ")).toBeGreaterThanOrEqual(SIBLING_GAP);
+    }
+  });
   it("nothing moves in a session whose cards are apart already", () => {
     const due = ["A", "B", "C", "D", "A", "B"].map((l, i) => of(`${l}${i}`, l));
     expect(ids(buildCardSequence(session(due)))).toBe(due.map((c) => c.id).join(" "));
