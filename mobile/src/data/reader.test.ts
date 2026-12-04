@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { readerDocPath as webDocPath } from "../../../lib/reader/server/paths";
+import { loadReader, readerDocPath } from "./reader";
+
 const BOOK = "11111111-1111-4111-8111-111111111111";
 const state = { bookError: null as unknown, positionError: null as unknown };
 
@@ -22,8 +25,6 @@ vi.mock("@/lib/supabase", () => ({
   },
 }));
 
-import { readerDocPath as webDocPath } from "../../../lib/reader/server/paths";
-import { loadReader, readerDocPath } from "./reader";
 
 beforeEach(() => {
   state.bookError = null;
