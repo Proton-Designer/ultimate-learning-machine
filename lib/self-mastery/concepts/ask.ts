@@ -2,6 +2,7 @@ import { z } from "zod";
 import { cosine, overlap, prepare, sameIdea } from "./similarity";
 import { pairKey, type Verdicts } from "./verdicts";
 import type { LessonIdea } from "./build-concepts";
+import { replyJson } from "@/lib/ai/json-text";
 
 /**
  * Which pairs of ideas are worth asking the person's AI about, what is sent, and how the answer is read. Pure; the calls live in run-matching.ts.
@@ -70,11 +71,9 @@ const Answers = z.object({ answers: z.array(z.object({ pair: z.number().int(), s
 
 /** The answers for the pairs that were asked, or null when the reply cannot be read at all. A pair the reply skips, repeats with two answers, or invents is left out. */
 export function readAnswers(content: string, asked: readonly Pair[]): { a: string; b: string; same: boolean }[] | null {
-  const trimmed = content.trim();
-  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
   let json: unknown;
   try {
-    json = JSON.parse(fenced ? fenced[1]! : trimmed);
+    json = JSON.parse(replyJson(content));
   } catch {
     return null;
   }

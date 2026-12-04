@@ -6,6 +6,7 @@ import { NOT_SENT, notSent } from "@/lib/ai/not-sent";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import type { Database } from "@/lib/supabase/database.types";
 import { POINTS_MAX, POINT_CHARS, REPLY_MAX, SAY_MAX, SITUATION_MAX, TURNS_MAX, type FeedbackResult, type Line, type Point, type Refused, type TurnResult } from "./rules";
+import { replyJson } from "@/lib/ai/json-text";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -89,7 +90,7 @@ async function ask(client: TypedClient, userId: string, lessonId: unknown, rawSi
 
 function json(content: string): unknown {
   try {
-    return JSON.parse(content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, ""));
+    return JSON.parse(replyJson(content));
   } catch {
     return null;
   }

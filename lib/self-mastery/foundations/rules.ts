@@ -1,5 +1,6 @@
 // Prerequisite order (card F20): the reading of the AI's answer, the rule for circles and the order. Pure.
 import { z } from "zod";
+import { replyJson } from "@/lib/ai/json-text";
 
 /** The most ideas of a book one request looks at. */
 export const MAX_IDEAS = 100;
@@ -21,7 +22,7 @@ const Answer = z.object({ ideas: z.array(z.object({ n: z.number(), builds_on: z.
  * out. `dropped` counts those.
  */
 export function readLinks(content: string, asked: number): { links: Link[]; dropped: number } | null {
-  const text = content.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  const text = replyJson(content);
   let json: unknown;
   try {
     json = JSON.parse(text);
