@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { buildDocWords, chapterIndexAt } from "../../../../lib/reader/doc-words";
@@ -273,8 +273,11 @@ function FastView({ word, focal, fontScale, pal }: { word: string; focal: boolea
   const ch = Array.from(word.slice(at))[0] ?? "";
   const before = word.slice(0, at);
   const after = word.slice(at + ch.length);
-  // A long word must fit on a 320-wide phone: past 9 letters the size shrinks with the word, the same for both halves.
-  const size = 40 * fontScale * Math.min(1, 9 / Math.max(1, Array.from(word).length));
+  // The word must fit at any text size on any phone: each half gets half the screen (less the padding), and a letter is about
+  // 0.6 of the font size wide, so the size comes from the longer half. Both halves use the same size, so the focal letter stays put.
+  const { width } = useWindowDimensions();
+  const side = Math.max(Array.from(before).length, Array.from(after).length, 1);
+  const size = Math.min(40 * fontScale, ((width - 24) / 2 - 24) / (side * 0.6));
   return (
     <View style={s.fast} accessibilityLiveRegion="polite" accessibilityLabel={word}>
       {focal ? <View style={[s.guide, { backgroundColor: pal.border }]} /> : null}
