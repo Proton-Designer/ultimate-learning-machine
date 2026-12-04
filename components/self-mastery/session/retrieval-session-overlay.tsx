@@ -490,7 +490,8 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
           }}
           aria-label="Retrieval session"
           className={cn(
-            "fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-background p-6 text-foreground outline-none",
+            // scroll-pb: something reached with the keyboard is not left under the rating bar
+            "fixed inset-0 z-[60] flex flex-col overflow-y-auto scroll-pb-28 bg-background p-6 text-foreground outline-none",
             "duration-200 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none"
           )}
         >
@@ -664,9 +665,10 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
                         ))}
                       </div>
                     )}
-                    <div className="grid grid-cols-4 gap-2">
+                    {/* stays at the foot of the screen while a long answer is read; -bottom-6 and the negative side margin undo the window's own padding */}
+                    <div className="sticky -bottom-6 z-10 -mx-6 -mb-3 grid grid-cols-4 gap-2 bg-background px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" data-testid="rating-bar">
                       {([1, 2, 3, 4] as const).map((r) => (
-                        <Button key={r} type="button" variant="outline" disabled={isSubmitting} onClick={() => handleGrade(r)}>
+                        <Button key={r} type="button" variant="outline" className="min-h-11" disabled={isSubmitting} onClick={() => handleGrade(r)}>
                           {RATING_LABEL[r]}
                         </Button>
                       ))}
