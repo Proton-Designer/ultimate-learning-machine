@@ -9,7 +9,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { classifyPath, OAUTH_ROUTES, OPEN_STATUS_ROUTES, SECRET_GUARDED_ROUTES, SESSION_CREATING_ROUTES } from "./route-access";
+import { classifyPath, OAUTH_ROUTES, OPEN_STATUS_ROUTES, PHONE_ROUTES, SECRET_GUARDED_ROUTES, SESSION_CREATING_ROUTES } from "./route-access";
 
 export const SESSION_CHECK = /\b(?:requireUser|getAuthedUser|requirePageUser)\s*\(/;
 export const HANDLER_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
@@ -246,6 +246,8 @@ export function findAccessProblems(appDir: string): string[] {
         }
       } else if (OAUTH_ROUTES.includes(url)) {
         problems.push(...oauthRouteProblems(where, url, src, handlers));
+      } else if (PHONE_ROUTES.includes(url)) {
+        problems.push(...phoneRouteProblems(where, url, handlers));
       } else if (!SESSION_CREATING_ROUTES.includes(url)) {
         problems.push(`${where}: ${url} is open without a session but is not one of the named kinds in route-access.ts`);
       }
@@ -281,6 +283,31 @@ export function findAccessProblems(appDir: string): string[] {
 
 /** The first statement of every connector handler: while the connector is off it answers "not found" and does nothing else. */
 const CONNECTOR_GATE = /^\s*\{\s*if\s*\(\s*!\s*connectorEnabled\s*\(\s*\)\s*\)\s*return\s+connectorOffResponse\s*\(\s*\)\s*;/;
+
+/**
+ * The phone's door (PHONE_ROUTES): every handler reads the bearer token FIRST (before it awaits or opens a client) and returns the
+ * refusal when there is none, then runs inside runAsPhone and checks the person itself (getAuthedUser / requireUser).
+ */
+export function phoneRouteProblems(where: string, url: string, handlers: ExportedFunction[]): string[] {
+  const problems: string[] = [];
+  for (const h of handlers) {
+    const at = h.body.search(/\bbearerToken\s*\(/);
+    if (at < 0) {
+      problems.push(`${where}: ${h.name} on ${url} must read the bearer token itself (bearerToken)`);
+      continue;
+    }
+    if (/\bawait\b|createServiceRoleClient|createClient|\bfetch\s*\(|\bsupabase\b/.test(h.body.slice(0, at))) {
+      problems.push(`${where}: ${h.name} on ${url} must read the bearer token FIRST, before it awaits or opens a database client`);
+    }
+    const after = h.body.slice(at).replace(/^[^;]*;/, "");
+    if (!/^\s*if\s*\(\s*!\s*\w+\s*\)\s*(?:\{\s*)?return\b/.test(after)) {
+      problems.push(`${where}: ${h.name} on ${url} must return the refusal when there is no token (\`if (!token) return ...;\`)`);
+    }
+    if (!/\brunAsPhone\s*\(/.test(h.body)) problems.push(`${where}: ${h.name} on ${url} must run inside runAsPhone`);
+    if (!SESSION_CHECK.test(h.body)) problems.push(`${where}: ${h.name} on ${url} must check the person itself (getAuthedUser or requireUser)`);
+  }
+  return problems;
+}
 
 /**
  * The AI connector's open routes (OAUTH_ROUTES in route-access.ts), one wall each:
