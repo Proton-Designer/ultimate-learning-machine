@@ -26,6 +26,24 @@ describe("the concept map screen", () => {
     expect(entry).toHaveTextContent("Study spread across several days is remembered better");
     expect(screen.getByText(/1 idea from 2 books, 1 shared between books\./)).toBeInTheDocument();
   });
+  it("an idea is short until pressed: name and one line; why, sources and quotes are in a closed fold", () => {
+    render(<ConceptMapView map={mapOf(shared)} />);
+    const entry = screen.getByTestId("concept");
+    const fold = entry.querySelector(":scope > details")!;
+    expect(fold).not.toHaveAttribute("open");
+    expect(fold.querySelector(":scope > summary")).toHaveTextContent("From 2 books: why here, sources and quotes");
+    expect(fold).toContainElement(screen.getByTestId("concept-why"));
+    expect(fold).toContainElement(within(entry).getByRole("list", { name: /comes from/, hidden: true }));
+    expect(fold).not.toContainElement(within(entry).getByRole("heading", { level: 3 }));
+    expect(within(entry).getByText(shared[0]!.claim, { selector: "li > p" })).toHaveClass("line-clamp-1");
+  });
+  it("a one-book idea names its book once", () => {
+    render(<ConceptMapView map={mapOf([shared[0]!])} />);
+    const entry = screen.getByTestId("concept");
+    // the link's hidden words for a screen reader aside
+    entry.querySelectorAll(".sr-only").forEach((e) => e.remove());
+    expect(entry.textContent!.split("Book A")).toHaveLength(2);
+  });
   it("core ideas come in their own group before the rest", () => {
     const lessons = Array.from({ length: 10 }, (_, i) => lesson(`s${i}`, "A", `t${i}x`, `u${i}x v${i}x`, "q", i));
     render(<ConceptMapView map={mapOf(lessons)} />);

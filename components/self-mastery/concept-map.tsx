@@ -7,7 +7,7 @@ import { ConceptCompare, FAILED_WORDS as COMPARE_FAILED_WORDS, NOT_SET_UP_WORDS 
 import type { MapComparisons } from "@/lib/self-mastery/compare/for-map";
 import { PairClash } from "./pair-clash";
 import type { MapPairs } from "@/lib/self-mastery/pairs/for-map";
-import { ConceptStep, FAILED_WORDS, SkillSummary, type SkillState } from "./skill-tree";
+import { ConceptStep, FAILED_WORDS, SkillSummary, StepMark, type SkillState } from "./skill-tree";
 import { conceptProgress } from "@/lib/self-mastery/skill/concept-steps";
 import { STEPS, type LessonProgress, type StepKey } from "@/lib/self-mastery/skill/steps";
 import type { Concept, ConceptSource } from "@/lib/self-mastery/concepts/build-concepts";
@@ -23,10 +23,10 @@ export function groupingNote(map: Pick<ConceptMap, "bookCount" | "lessonCount" |
 
 const lessonHref = (s: ConceptSource) => `/library/${s.bookId}#lesson-${s.lessonId}`;
 
-function Source({ source, name }: { source: ConceptSource; name: string }) {
+function Source({ source, name, named }: { source: ConceptSource; name: string; /** The book's title is already said just above. */ named: boolean }) {
   return (
     <li className="flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
-      <p className="break-words text-xs font-medium text-muted-foreground">{source.bookTitle}</p>
+      {named ? null : <p className="break-words text-xs font-medium text-muted-foreground">{source.bookTitle}</p>}
       <Link href={lessonHref(source)} className="inline-flex min-h-11 min-w-0 items-center text-sm font-medium text-foreground underline underline-offset-4 [overflow-wrap:anywhere]">
         {source.title}
         <span className="sr-only">{`, lesson in ${source.bookTitle}`}</span>
@@ -44,32 +44,48 @@ function Source({ source, name }: { source: ConceptSource; name: string }) {
   );
 }
 
+/** One idea, short: its name, one line and the step reached. Everything else opens on a press, so a long map can be walked. */
 function Entry({ concept, byLesson, comparisons }: { concept: Concept; byLesson: ReadonlyMap<string, LessonProgress> | null; comparisons: MapComparisons | null }) {
+  const progress = byLesson ? conceptProgress(concept, byLesson) : null;
+  // a one-book idea's "why" line names the book: its source doesn't name it again
+  const named = concept.sources.length === 1 && concept.why.includes(concept.sources[0]!.bookTitle);
   return (
-    <li className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border/60 bg-card p-4 sm:p-5" data-testid="concept">
-      <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="break-words text-base font-semibold text-foreground">{concept.name}</h3>
-        {concept.sentence ? <p className="break-words text-sm text-foreground">{concept.sentence}</p> : null}
-        <p className="break-words text-xs text-muted-foreground" data-testid="concept-why">
-          {concept.why}
-          {concept.joinedBy === "words" ? " Grouped because the wording is close." : concept.joinedBy === "meaning" ? " Grouped because the meaning is close." : ""}
+    <li className="group flex min-w-0 flex-col gap-1 rounded-2xl border border-border/60 bg-card p-4 sm:p-5" data-testid="concept">
+      <h3 className="break-words text-base font-semibold text-foreground">{concept.name}</h3>
+      {concept.sentence ? <p className="line-clamp-1 break-words text-sm text-foreground group-has-[>details[open]]:line-clamp-none">{concept.sentence}</p> : null}
+      {concept.joinedBy === "ai" ? (
+        <p className="break-words text-xs font-medium text-primary" data-testid="concept-ai-match">
+          AI match: your AI said these are the same idea. It can be wrong.
         </p>
-        {concept.joinedBy === "ai" ? (
-          <p className="break-words text-xs font-medium text-primary" data-testid="concept-ai-match">
-            AI match: your AI said these are the same idea. It can be wrong.
-          </p>
-        ) : null}
-      </div>
-      {byLesson ? <ConceptStep concept={concept} byLesson={byLesson} /> : null}
-      <ul className="flex min-w-0 flex-col gap-3" aria-label={`Where “${concept.name}” comes from`}>
-        {concept.sources.map((s) => (
-          <Source key={s.lessonId} source={s} name={concept.name} />
-        ))}
-      </ul>
-      {concept.bookCount > 1 && comparisons?.status === "ok" ? (
-        <ConceptCompare name={concept.name} lessonIds={concept.sources.map((s) => s.lessonId)} books={concept.bookCount} saved={comparisons.byConcept.get(concept.id) ?? null} hasKey={comparisons.hasKey} />
       ) : null}
-      {concept.joinedBy === "ai" ? <SplitButton lessonIds={concept.sources.map((s) => s.lessonId)} name={concept.name} /> : null}
+      {progress ? (
+        <p className="flex flex-wrap items-center gap-2 text-xs font-medium" data-testid="concept-step-short">
+          <StepMark step={progress.step} />
+          {STEPS[progress.step].word}
+        </p>
+      ) : null}
+      <details className="min-w-0">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm text-muted-foreground">
+          {concept.bookCount > 1 ? `From ${concept.bookCount} books: why here, sources and quotes` : "Why here, source and quote"}
+          <span className="sr-only">{`, ${concept.name}`}</span>
+        </summary>
+        <div className="flex min-w-0 flex-col gap-3 pt-1">
+          <p className="break-words text-xs text-muted-foreground" data-testid="concept-why">
+            {concept.why}
+            {concept.joinedBy === "words" ? " Grouped because the wording is close." : concept.joinedBy === "meaning" ? " Grouped because the meaning is close." : ""}
+          </p>
+          {byLesson ? <ConceptStep concept={concept} byLesson={byLesson} /> : null}
+          <ul className="flex min-w-0 flex-col gap-3" aria-label={`Where “${concept.name}” comes from`}>
+            {concept.sources.map((s) => (
+              <Source key={s.lessonId} source={s} name={concept.name} named={named} />
+            ))}
+          </ul>
+          {concept.bookCount > 1 && comparisons?.status === "ok" ? (
+            <ConceptCompare name={concept.name} lessonIds={concept.sources.map((s) => s.lessonId)} books={concept.bookCount} saved={comparisons.byConcept.get(concept.id) ?? null} hasKey={comparisons.hasKey} />
+          ) : null}
+          {concept.joinedBy === "ai" ? <SplitButton lessonIds={concept.sources.map((s) => s.lessonId)} name={concept.name} /> : null}
+        </div>
+      </details>
     </li>
   );
 }
@@ -81,7 +97,7 @@ function Group({ title, concepts, byLesson, comparisons }: { title: string; conc
       <h2 className="text-lg font-semibold">
         {title} <span className="text-sm font-normal text-muted-foreground">({concepts.length})</span>
       </h2>
-      <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <ul className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
         {concepts.map((c) => (
           <Entry key={c.id} concept={c} byLesson={byLesson} comparisons={comparisons} />
         ))}
