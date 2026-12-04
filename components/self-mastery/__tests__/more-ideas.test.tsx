@@ -15,6 +15,14 @@ afterEach(() => {
 });
 
 describe("more ideas", () => {
+  it("an idea that uses much the same words as another says which; the others say nothing", () => {
+    render(<MoreIdeasPanel more={{ total: 2, ideas: [{ id: "i1", title: "Guard your health", like: "Protect your health" }, { id: "i2", title: "Two" }] }} />);
+    open();
+    const rows = screen.getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Uses much the same words as “Protect your health”.");
+    expect(rows[1]).not.toHaveTextContent("same words");
+    expect(screen.getByRole("button", { name: "Add: Guard your health" })).toBeEnabled();
+  });
   it("nothing waiting: nothing shown; a failed read is said", () => {
     const { container, rerender } = render(<MoreIdeasPanel more={{ total: 0, ideas: [] }} />);
     expect(container.innerHTML).toBe("");

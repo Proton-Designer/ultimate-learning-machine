@@ -197,7 +197,10 @@ export function MoreIdeasPanel({ more: loaded }: { more: MoreIdeas | "failed" })
       <ul className="mt-3 flex flex-col gap-3">
         {waiting.map((idea) => (
           <li key={idea.id} className="flex flex-wrap items-center justify-between gap-2">
-            <span className="min-w-0 flex-1 basis-48 text-sm text-foreground [overflow-wrap:anywhere]">{idea.title}</span>
+            <span className="min-w-0 flex-1 basis-48 text-sm text-foreground [overflow-wrap:anywhere]">
+              {idea.title}
+              {idea.like ? <span className="block text-muted-foreground">Uses much the same words as “{idea.like}”.</span> : null}
+            </span>
             <Button type="button" variant="outline" className="min-h-11" onClick={() => add(idea.id)} disabled={busy !== null || !online} aria-label={`Add: ${idea.title}`}>
               {busy === idea.id ? "Adding..." : "Add"}
             </Button>
