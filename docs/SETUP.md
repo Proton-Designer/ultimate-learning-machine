@@ -88,7 +88,7 @@ The files are in `supabase/migrations/`. Run them in the Supabase SQL editor, as
 22. `20261203001700_pair_comparisons.sql` (agree or clash across books: your AI's answers about pairs of ideas from different books; until it is applied the concept map works as before and says this isn't set up; safe to run twice)
 23. `20261203001800_lesson_ai_example.sql` (a short example with each new idea, written by your AI in the request that writes its questions; until it is applied no example is kept or shown; safe to run twice)
 
-**Already applied to the real project: files 1 to 22. Do not run them again there. File 23 is not applied there yet.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
+**Already applied to the real project: files 1 to 23. Do not run them again there.** Files 1 to 3 are meant for an empty project only; running the first one again on the real project is not safe. When a new file is added to this list, run only that one there. You only need them all, in order, for a new empty project (for example a practice one).
 Each file is one transaction: if it fails, nothing is applied. Read any `WARNING` lines it prints; `supabase/README.md` says what to do about each. Afterwards, check the safety net is in place: `select evtname from pg_event_trigger where evtname = 'ensure_rls';` must return one row.
 
 ## 5. The timer secrets and the timers
