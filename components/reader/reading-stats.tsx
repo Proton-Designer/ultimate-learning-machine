@@ -64,7 +64,7 @@ export function ReadingStatsBody({ stats }: { stats: ReadingStats }) {
             <div className="flex w-full flex-1 items-end">
               <div className="w-full rounded-sm bg-foreground/70" style={{ height: `${Math.max(d.words > 0 ? 6 : 2, (d.words / max) * 100)}%` }} title={`${d.words.toLocaleString("en-US")} words`} />
             </div>
-            <span className="text-[10px] text-muted-foreground">{weekday(d.date)}</span>
+            <span className="text-xs text-muted-foreground">{weekday(d.date)}</span>
           </div>
         ))}
       </div>

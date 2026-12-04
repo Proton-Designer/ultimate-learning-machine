@@ -75,7 +75,7 @@ export function ReaderControls({
           <span role="status" className="sr-only" data-testid="reader-status">
             {said}
           </span>
-          <span data-testid="reader-progress">
+          <span data-testid="reader-progress" className="shrink-0 whitespace-nowrap">
             {pct}% · {left === 0 ? "finished" : `~${left} min left`}
           </span>
           {chapterTitle ? <span className="min-w-0 truncate">{chapterTitle}</span> : null}

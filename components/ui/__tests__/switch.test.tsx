@@ -24,6 +24,20 @@ describe("Switch", () => {
     expect(onChange).toHaveBeenLastCalledWith(false);
   });
 
+  it("looks different on and off: the styles are keyed to the state attribute the switch really sets", () => {
+    render(<Switch aria-label="x" />);
+    const sw = screen.getByRole("switch");
+    expect(sw).toHaveAttribute("data-state", "unchecked");
+    const knob = sw.firstElementChild as HTMLElement;
+    expect(sw.className).toContain("data-[state=checked]:bg-primary");
+    expect(sw.className).toContain("data-[state=unchecked]:bg-input");
+    expect(knob.className).toContain("data-[state=unchecked]:bg-foreground");
+    expect(knob.className).toContain("data-[state=checked]:bg-primary-foreground");
+    expect(knob.className).toMatch(/data-\[state=checked\]:translate-x-/);
+    // attributes the switch never sets, and a .dark class the app does not have, left the knob invisible and still
+    expect(sw.className + knob.className).not.toMatch(/data-checked:|data-unchecked:|\bdark:data-/);
+  });
+
   it("a disabled switch cannot be turned on", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

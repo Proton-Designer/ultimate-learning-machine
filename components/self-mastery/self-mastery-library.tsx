@@ -116,7 +116,7 @@ export async function SelfMasteryLibrary() {
                 <div className="flex items-start gap-3">
                   <BookCoverChip title={book.title} author={book.author} coverHue={book.coverHue} />
                   <div className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm font-medium text-foreground">{book.title}</span>
+                    <span className="line-clamp-2 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{book.title}</span>
                     {book.author ? <span className="truncate text-xs text-muted-foreground">{book.author}</span> : null}
                   </div>
                 </div>

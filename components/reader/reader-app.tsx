@@ -371,7 +371,7 @@ function ReaderSession({
       className="flex h-dvh w-full flex-col overflow-hidden overscroll-none"
     >
       {/* On a phone the title gets the first row beside the back button and the controls the row under it (they do not fit on one row at 320 px with 44 px targets) */}
-      <header className="flex items-center gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 max-sm:flex-wrap max-sm:justify-end max-sm:gap-1">
+      <header className="flex items-center gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 max-sm:flex-wrap max-sm:justify-end max-sm:gap-1 max-[359px]:px-2">
         <Link href={backHref} aria-label="Back to library" className={cn(READER_BTN, "size-11")}>
           <ChevronLeft aria-hidden className="size-5" />
         </Link>

@@ -45,7 +45,7 @@ export function MemoryStrengthBar({
         />
       </div>
       {totalCount !== undefined ? (
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {reviewedCount ?? 0} of {totalCount} card{totalCount === 1 ? "" : "s"} reviewed
         </span>
       ) : null}

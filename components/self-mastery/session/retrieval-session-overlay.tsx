@@ -588,7 +588,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
                     value={answeredText}
                     onChange={(e) => setAnsweredText(e.target.value)}
                     disabled={phase === "revealed"}
-                    placeholder="Type what you remember -- an honest 'I don't know' is fine, leave it blank."
+                    placeholder="Type what you remember. If you don't know, leave it blank."
                     rows={4}
                     maxLength={ANSWER_BOX_MAX}
                     className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-70"
@@ -685,7 +685,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
                 <textarea
                   value={explanationText}
                   onChange={(e) => setExplanationText(e.target.value)}
-                  placeholder="No wrong answers here -- this isn't graded."
+                  placeholder="No wrong answers here: this isn't graded."
                   rows={4}
                   className="rounded-md border border-input bg-transparent px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 />

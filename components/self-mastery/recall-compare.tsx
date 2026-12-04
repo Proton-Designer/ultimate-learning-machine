@@ -118,9 +118,9 @@ export function RecallCompare({ recall, hasKey }: { recall: Recall; hasKey: bool
       <li key={i.lessonId} className="flex min-w-0 flex-col items-start gap-2 rounded-2xl border border-border/40 bg-card p-4" data-testid="recall-idea">
         <h3 className="text-base font-semibold">{i.title}</h3>
         {i.claim ? <p className="text-sm text-muted-foreground">{i.claim}</p> : null}
-        <div role="group" aria-label={`Your mark for ${i.title}`} className="flex flex-wrap gap-2">
+        <div role="group" aria-label={`Your mark for ${i.title}`} className="flex flex-wrap gap-1.5">
           {MARKS.map((m) => (
-            <Button key={m} id={`mark-${i.lessonId}-${m}`} type="button" variant={mark === m ? "default" : "outline"} className="min-h-11" aria-pressed={mark === m} disabled={!online || busy} onClick={() => void save(i.lessonId, mark === m ? null : m, `mark-${i.lessonId}-${m}`)}>
+            <Button key={m} id={`mark-${i.lessonId}-${m}`} type="button" variant={mark === m ? "default" : "outline"} className="min-h-11 max-sm:px-2.5" aria-pressed={mark === m} disabled={!online || busy} onClick={() => void save(i.lessonId, mark === m ? null : m, `mark-${i.lessonId}-${m}`)}>
               {MARK_WORDS[m]}
             </Button>
           ))}

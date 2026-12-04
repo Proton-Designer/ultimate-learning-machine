@@ -48,7 +48,7 @@ export function SemanticSearchPanel() {
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search across everything you've read…"
+          placeholder="Search your books…"
           className="flex-1"
           aria-label="Search your library"
         />
@@ -87,9 +87,9 @@ export function SemanticSearchPanel() {
               <li key={hit.chunkId} className="rounded-lg border border-border p-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="truncate text-xs font-medium text-foreground">{hit.bookTitle}</span>
-                  {hit.pageStart !== null ? <span className="shrink-0 text-[11px] text-muted-foreground">p.{hit.pageStart}</span> : null}
+                  {hit.pageStart !== null ? <span className="shrink-0 text-xs text-muted-foreground">p.{hit.pageStart}</span> : null}
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">{hit.excerpt}</p>
+                <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{hit.excerpt}</p>
               </li>
             ))}
           </ul>
@@ -104,9 +104,9 @@ export function SemanticSearchPanel() {
               <li key={hit.chunkId} className="rounded-lg border border-border p-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="truncate text-xs font-medium text-foreground">{hit.bookTitle}</span>
-                  {hit.pageStart !== null ? <span className="shrink-0 text-[11px] text-muted-foreground">p.{hit.pageStart}</span> : null}
+                  {hit.pageStart !== null ? <span className="shrink-0 text-xs text-muted-foreground">p.{hit.pageStart}</span> : null}
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">{hit.excerpt}</p>
+                <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{hit.excerpt}</p>
               </li>
             ))}
           </ul>

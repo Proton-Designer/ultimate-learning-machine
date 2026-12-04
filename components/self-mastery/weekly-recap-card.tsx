@@ -42,7 +42,7 @@ export function WeeklyRecapCard({ recap }: { recap: WeeklyRecap | null }) {
     <section data-testid="weekly-recap-card" aria-label="Last week" className="flex flex-col gap-2 rounded-xl border border-border p-4">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-sm font-medium">Last week · {range}</h2>
-        <span data-testid="weekly-recap-remembered" className="font-mono text-sm font-semibold tabular-nums">
+        <span data-testid="weekly-recap-remembered" className="shrink-0 whitespace-nowrap font-mono text-sm font-semibold tabular-nums">
           {recap.rememberedPct}% remembered
         </span>
       </div>

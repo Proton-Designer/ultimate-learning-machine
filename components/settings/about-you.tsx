@@ -57,7 +57,7 @@ export function AboutYouSettings({ initial }: { initial: AboutYou }) {
         <label key={key} className="flex flex-col gap-1">
           <span className="text-sm">{ABOUT_LABELS[key]}</span>
           <textarea
-            rows={key === "role" ? 1 : 3}
+            rows={key === "role" ? 2 : 3}
             maxLength={ABOUT_LIMITS[key]}
             value={about[key]}
             onChange={(e) => {

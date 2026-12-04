@@ -45,7 +45,7 @@ export function ReaderSettingsDialog({
               value={settings.wpm}
               aria-valuetext={`${settings.wpm} words per minute`}
               onChange={(e) => onChange({ wpm: Number(e.target.value) })}
-              className="h-8 w-full cursor-pointer accent-primary"
+              className="h-11 w-full cursor-pointer accent-primary"
             />
           </div>
 
@@ -63,7 +63,7 @@ export function ReaderSettingsDialog({
               value={settings.fontScale}
               aria-valuetext={`${Math.round(settings.fontScale * 100)}%`}
               onChange={(e) => onChange({ fontScale: Number(e.target.value) })}
-              className="h-8 w-full cursor-pointer accent-primary"
+              className="h-11 w-full cursor-pointer accent-primary"
             />
           </div>
 

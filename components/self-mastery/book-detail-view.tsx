@@ -83,10 +83,10 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
         Library
       </Link>
       {/* On a phone the title takes the width beside the cover (a long one wraps, even one with no spaces) and the Read button gets the row under it: nothing is pushed past the screen edge (15e P11). */}
-      <div className="flex items-center gap-4 max-sm:flex-wrap">
+      <div className="flex items-center gap-4 max-sm:flex-wrap max-sm:items-start">
         <BookCoverChip title={book.title} author={book.author} size="lg" />
         <div className="min-w-0 [overflow-wrap:anywhere] max-sm:flex-1 max-sm:basis-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{book.title}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground max-sm:text-xl">{book.title}</h1>
           {book.author ? <p className="text-sm text-muted-foreground">{book.author}</p> : null}
           <OpenOriginalLink url={book.sourceUrl} />
         </div>

@@ -251,7 +251,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
 function LessonCard({ lesson }: { lesson: FeedLesson }) {
   return (
     <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-lesson">
-      <p className="text-xs uppercase tracking-wide text-muted-foreground">{lesson.bookTitle}</p>
+      <p className="line-clamp-2 shrink-0 text-xs uppercase tracking-wide text-muted-foreground">{lesson.bookTitle}</p>
       <div className="flex flex-col gap-1">
         <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
         {/* the words of this card, which shows less of a lesson than the book page does */}

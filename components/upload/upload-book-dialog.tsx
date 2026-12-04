@@ -251,7 +251,7 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
           <>
           <div className="flex flex-col gap-4">
             {!file ? (
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="What to add">
+              <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap" role="group" aria-label="What to add">
                 {KINDS.map(([id, label]) => (
                   <Button key={id} type="button" size="sm" aria-pressed={kind === id} variant={kind === id ? "default" : "outline"} onClick={() => (setKind(id), setError(null))} className="min-h-11 flex-1">
                     {label}

@@ -209,7 +209,7 @@ export function LessonCard({ lesson, foldable = false, startOpen = true, readerH
             {lesson.cards.map((c) => (
               <li
                 key={c.cardId}
-                className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground"
+                className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground"
                 title={c.promptType}
               >
                 {CARD_STATE_LABEL[c.state] ?? c.state}

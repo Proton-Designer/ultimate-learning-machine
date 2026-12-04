@@ -54,7 +54,7 @@ export function SessionEntryCard({
   // for today" instead of the caught-up "No cards due today".
   const { sessionDueCount: due, sessionNewCount: fresh } = dueSummary;
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  const min = `~${dueSummary.estimatedMinutes} min`;
+  const min = `~${dueSummary.estimatedMinutes}\u00a0min`;
   const label =
     due > 0 && fresh > 0
       ? `${due} due + ${fresh} new, ${min}`

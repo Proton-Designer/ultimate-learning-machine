@@ -111,21 +111,23 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
             Story {here + 1} of {stories.length}: <span className="font-medium">{stories[here]?.title}</span>
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" className="min-h-11" disabled={here === 0} onClick={() => go(here - 1)}>
-              <SkipBack aria-hidden className="size-4" /> Previous
-            </Button>
-            {speaking ? (
-              <Button type="button" className="min-h-11" onClick={() => (at.current = pause())}>
-                <Pause aria-hidden className="size-4" /> Pause
+            <div className="flex items-center gap-1.5">
+              <Button type="button" variant="outline" className="min-h-11 max-sm:gap-1 max-sm:px-2" disabled={here === 0} onClick={() => go(here - 1)}>
+                <SkipBack aria-hidden className="size-4" /> Previous
               </Button>
-            ) : (
-              <Button type="button" className="min-h-11" onClick={() => playFrom(at.current)}>
-                <Play aria-hidden className="size-4" /> Play
+              {speaking ? (
+                <Button type="button" className="min-h-11 max-sm:gap-1 max-sm:px-2" onClick={() => (at.current = pause())}>
+                  <Pause aria-hidden className="size-4" /> Pause
+                </Button>
+              ) : (
+                <Button type="button" className="min-h-11 max-sm:gap-1 max-sm:px-2" onClick={() => playFrom(at.current)}>
+                  <Play aria-hidden className="size-4" /> Play
+                </Button>
+              )}
+              <Button type="button" variant="outline" className="min-h-11 max-sm:gap-1 max-sm:px-2" disabled={here >= stories.length - 1} onClick={() => go(here + 1)}>
+                Next <SkipForward aria-hidden className="size-4" />
               </Button>
-            )}
-            <Button type="button" variant="outline" className="min-h-11" disabled={here >= stories.length - 1} onClick={() => go(here + 1)}>
-              Next <SkipForward aria-hidden className="size-4" />
-            </Button>
+            </div>
             <Button type="button" variant="outline" className="min-h-11" aria-pressed={watch} onClick={() => setWatch(!watch)}>
               {watch ? "Hide the picture" : "Watch"}
             </Button>
