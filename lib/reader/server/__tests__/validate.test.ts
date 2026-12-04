@@ -40,7 +40,7 @@ describe("paths", () => {
     expect(sourceExtension("a.markdown")).toBe("md");
     expect(sourceExtension("a.exe")).toBeNull();
     expect(sourceExtension("noext")).toBeNull();
-    expect(["pdf", "epub", "txt", "md", "html"].map(mimeForExtension)).toEqual(["application/pdf", "application/epub+zip", "text/plain", "text/markdown", "text/html"]);
+    expect(["pdf", "epub", "txt", "md", "html"].map(mimeForExtension)).toEqual(["application/pdf", "application/epub+zip", "text/plain", "text/markdown", "text/plain"]);
     expect(readerDocPath("u", "b")).toBe("u/b/reader-v1.json");
     expect(readerSourcePath("u", "b", "epub")).toBe("u/b/source.epub");
   });

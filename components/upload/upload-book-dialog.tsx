@@ -18,6 +18,7 @@ import { EMPTY_FILE_MESSAGE, UNSUPPORTED_BOOK_TYPE_MESSAGE, UPLOAD_CUT_OFF_MESSA
 import { friendlyUploadError } from "@/lib/self-mastery/upload-errors";
 import { textFileName } from "@/lib/self-mastery/sources/rules";
 import { LinkSource, PasteSource, PodcastSource, TextSummary, type TextSource } from "./text-sources";
+import { asNamedType } from "@/lib/self-mastery/bucket-types";
 
 // The bucket name, written out here: the actions file is a "use server" module and can only export async functions.
 const BOOKS_BUCKET = "books";
@@ -178,7 +179,7 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
         const { token, contentType } = prepared.value;
         try {
           const supabase = createClient();
-          const { error: uploadError } = await supabase.storage.from(BOOKS_BUCKET).uploadToSignedUrl(path, token, file, { contentType });
+          const { error: uploadError } = await supabase.storage.from(BOOKS_BUCKET).uploadToSignedUrl(path, token, asNamedType(file, file.name, contentType), { contentType });
           if (uploadError) throw uploadError;
         } catch (err) {
           // The upload failed: take the unfinished book out; the attempt id is dropped only once that is confirmed (otherwise closing retries it).

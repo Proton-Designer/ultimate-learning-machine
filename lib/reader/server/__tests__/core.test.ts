@@ -221,6 +221,16 @@ describe("prepareReaderDocCore", () => {
     expect(r.preview.warnings.join(" ")).toMatch(/Rebuilt/);
   });
 
+  it("the reading copy is stored under a type the real bucket takes, and still opens", async () => {
+    const sent: { type: string; named: string | undefined }[] = [];
+    const real = fake.storage.from("books");
+    fake.storage.from = () => ({ ...real, upload: async (path: string, body: Blob, options?: { contentType?: string }) => (sent.push({ type: body.type, named: options?.contentType }), real.upload(path, body)) }) as never;
+    const id = await createdPaste();
+    expect((await prepareReaderDocCore(db(), ME, id)).ok).toBe(true);
+    expect(sent).toEqual([{ type: "text/plain", named: "text/plain" }]);
+    expect(JSON.parse(new TextDecoder().decode(fake.objects.get(`${ME}/${id}/reader-v1.json`))).blocks.length).toBeGreaterThan(0);
+  });
+
   it("real size from Storage first: a pasted text over 5 MB, or a file over the book limit, is refused WITHOUT being downloaded (whatever the browser said)", async () => {
     const pasted = await createdPaste();
     fake.reportedSize.set(`${ME}/${pasted}/source.txt`, 5 * 1024 * 1024 + 1);

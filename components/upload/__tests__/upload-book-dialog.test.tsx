@@ -53,6 +53,24 @@ async function openAndPickFile(user: ReturnType<typeof userEvent.setup>, file: F
   await user.upload(fileInput, file);
 }
 
+describe("what the upload is sent as", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    uploadToSignedUrlMock.mockReset().mockResolvedValue({ data: {}, error: null });
+  });
+  it("a .md file the browser calls nothing goes under the server's type, with its name and words", async () => {
+    prepareBookUploadMock.mockResolvedValue({ ok: true, bookId: "book-1", path: "user-1/book-1.md", token: "tok-1", contentType: "text/markdown" });
+    const user = userEvent.setup({ applyAccept: false });
+    await openAndPickFile(user, new File(["# words"], "notes.md", { type: "" }));
+    await user.clear(screen.getByLabelText("Title"));
+    await user.type(screen.getByLabelText("Title"), "Notes");
+    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await waitFor(() => expect(uploadToSignedUrlMock).toHaveBeenCalled());
+    const body = uploadToSignedUrlMock.mock.calls[0]![2] as File;
+    expect([body.type, body.name, await body.text()]).toEqual(["text/markdown", "notes.md", "# words"]);
+  });
+});
+
 describe("UploadBookDialog -- direct-to-storage upload", () => {
   beforeEach(() => {
     vi.clearAllMocks();
