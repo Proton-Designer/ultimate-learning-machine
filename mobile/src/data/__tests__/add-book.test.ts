@@ -11,10 +11,11 @@ const { calls, upload, answers } = vi.hoisted(() => ({
   answers: {} as Record<string, unknown>,
 }));
 vi.mock("@/lib/api", () => ({
-  api: async (_path: string, body: { action: string; args: unknown[] }) => {
-    calls.push(body);
-    const a = answers[body.action];
-    return a instanceof Error ? { ok: false, error: a.message } : { ok: true, data: { ok: true, result: a } };
+  phoneAction: async (action: string, args: unknown[]) => {
+    calls.push({ action, args });
+    const a = answers[action];
+    if (a instanceof Error) throw a;
+    return a;
   },
 }));
 vi.mock("@/lib/supabase", () => ({ supabase: { storage: { from: () => ({ uploadToSignedUrl: (...a: unknown[]) => upload(...a) }) } } }));

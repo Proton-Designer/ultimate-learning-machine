@@ -6,7 +6,7 @@
 import { BOOK_MAX_BYTES, BOOK_MAX_SIZE_MESSAGE } from "@/lib/self-mastery/book-upload-limits";
 import { MIN_SOURCE_CHARS, TOO_SHORT_MESSAGE, textFileName, type LinkText } from "@/lib/self-mastery/sources/rules";
 
-import { api } from "@/lib/api";
+import { phoneAction } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 
 const BOOKS_BUCKET = "books";
@@ -24,11 +24,13 @@ export type Source =
 
 export type Added = { ok: true; bookId: string } | { ok: false; message: string };
 
-/** One call of a web action through the phone route: its answer, or a plain message. */
+/** One call of a web action through the phone route (lib/api.ts phoneAction): its answer, or the plain message it failed with. */
 export async function callAction<T>(action: string, args: unknown[]): Promise<{ ok: true; result: T } | { ok: false; message: string }> {
-  const r = await api<{ ok: boolean; result: T }>("/api/phone", { action, args });
-  if (!r.ok) return { ok: false, message: r.error };
-  return { ok: true, result: r.data.result };
+  try {
+    return { ok: true, result: await phoneAction<T>(action, args) };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error && e.message ? e.message : "Something went wrong. Try again." };
+  }
 }
 
 /** A made-up UUID for this attempt (kept for its retries). Hermes has crypto.getRandomValues. */
