@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
 import { answerBookTest } from "@/app/(app)/library/[bookId]/test-actions";
+import { ConfidenceStep, SAY_FIRST, type Confidence } from "./confidence-step";
 import { revealCardAnswer } from "@/app/(app)/personal/self-mastery-session-actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { useOnline } from "@/lib/client/use-online";
@@ -31,6 +32,8 @@ export function BookTestRunner({ bookId, testId, total, answered, questions }: {
   const online = useOnline();
   const [index, setIndex] = useState(0);
   const [text, setText] = useState("");
+  /** Said before the answer shows; saved with the rating. */
+  const [sure, setSure] = useState<Confidence | null>(null);
   const [answer, setAnswer] = useState<string | null>(null);
   const [busy, setBusy] = useState<"showing" | "saving" | null>(null);
   const [words, setWords] = useState<string | null>(null);
@@ -53,7 +56,7 @@ export function BookTestRunner({ bookId, testId, total, answered, questions }: {
   };
 
   async function show() {
-    if (!question) return;
+    if (!question || sure === null) return;
     begin("showing");
     took.current = Date.now() - shownAt.current;
     const out = await runSave(() => revealCardAnswer(question.cardId), { failedMessage: NOT_SHOWN, messages: { timeout: NOT_SHOWN, unreachable: NOT_SHOWN } });
@@ -65,7 +68,7 @@ export function BookTestRunner({ bookId, testId, total, answered, questions }: {
   async function rate(rating: number) {
     if (!question) return;
     begin("saving");
-    const out = await runSave(() => answerBookTest(testId, question.cardId, rating, text, took.current), { failedMessage: NOT_SAVED, messages: { timeout: NOT_SAVED, unreachable: NOT_SAVED } });
+    const out = await runSave(() => answerBookTest(testId, question.cardId, rating, text, took.current, sure), { failedMessage: NOT_SAVED, messages: { timeout: NOT_SAVED, unreachable: NOT_SAVED } });
     if (!out.ok) {
       setBusy(null);
       return setProblem({ failure: out.failure, message: out.message });
@@ -78,6 +81,7 @@ export function BookTestRunner({ bookId, testId, total, answered, questions }: {
     if (out.value.finished || index + 1 >= questions.length) return router.refresh();
     setIndex(index + 1);
     setText("");
+    setSure(null);
     setAnswer(null);
     setBusy(null);
   }
@@ -106,9 +110,13 @@ export function BookTestRunner({ bookId, testId, total, answered, questions }: {
           />
         </label>
         {answer === null ? (
-          <Button type="button" className="min-h-11 self-start" disabled={!online || busy !== null} onClick={() => void show()}>
-            {busy === "showing" ? "Loading…" : "Show the answer"}
-          </Button>
+          <div className="flex flex-col items-start gap-2">
+            <ConfidenceStep value={sure} onChange={setSure} disabled={busy !== null} buttonClassName="min-h-11" />
+            {sure === null ? <p className="text-sm text-muted-foreground">{SAY_FIRST}</p> : null}
+            <Button type="button" className="min-h-11" disabled={!online || busy !== null || sure === null} onClick={() => void show()}>
+              {busy === "showing" ? "Loading…" : "Show the answer"}
+            </Button>
+          </div>
         ) : (
           <>
             <div className="flex flex-col gap-1">

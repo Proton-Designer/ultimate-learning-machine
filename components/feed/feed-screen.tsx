@@ -17,6 +17,7 @@ import { revealCardAnswer, gradeCard } from "@/app/(app)/personal/self-mastery-s
 import { feedChoices, startFeedSession } from "@/app/(app)/feed/actions";
 import { sameAnswer } from "@/lib/self-mastery/feed/choices";
 import type { FeedItem, FeedLesson, FeedQuiz } from "@/lib/self-mastery/feed/build-feed";
+import { ConfidenceStep, SAY_FIRST, type Confidence } from "@/components/self-mastery/confidence-step";
 
 function subscribeOnline(callback: () => void) {
   window.addEventListener("online", callback);
@@ -282,6 +283,8 @@ type QuizPhase = "asking" | "revealing" | "revealed" | "saving" | "saved" | "uns
 function QuizCard({ quiz, otherCards, active, online, getSessionId, onNext, isLast }: { quiz: FeedQuiz; otherCards: string[]; active: boolean; online: boolean; getSessionId: () => Promise<string>; onNext: () => void; isLast: boolean }) {
   const [phase, setPhase] = useState<QuizPhase>("asking");
   const [answer, setAnswer] = useState("");
+  /** Said before the answer shows; saved with the rating. */
+  const [sure, setSure] = useState<Confidence | null>(null);
   /** What the person typed or spoke before seeing the answer (optional); saved with their rating. */
   const [mine, setMine] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -316,6 +319,7 @@ function QuizCard({ quiz, otherCards, active, online, getSessionId, onNext, isLa
   };
 
   const reveal = async () => {
+    if (sure === null) return;
     setMessage(null);
     setSignedOut(false);
     setPhase("revealing");
@@ -354,7 +358,7 @@ function QuizCard({ quiz, otherCards, active, online, getSessionId, onNext, isLa
         // the screen already gave up on this try (the session came late): the grade must not be sent behind the person's back
         if (abandoned) throw new Error("this try was given up before the grade was sent");
         sent = true;
-        return gradeCard({ cardId: quiz.cardId, sessionId, rating, elapsedMs: elapsedSince(shownAt.current), answeredText: mine, confidence: null });
+        return gradeCard({ cardId: quiz.cardId, sessionId, rating, elapsedMs: elapsedSince(shownAt.current), answeredText: mine, confidence: sure });
       },
       {
         // an answer that arrives after all: the card is done
@@ -416,10 +420,12 @@ function QuizCard({ quiz, otherCards, active, online, getSessionId, onNext, isLa
           {mine.length >= ANSWER_BOX_MAX ? <p className="text-xs text-muted-foreground">{boxFullWords(ANSWER_BOX_MAX)}</p> : null}
           {/* heard only on the card in view and only before its answer is asked for */}
           <SpeakAnswer value={mine} onChange={setMine} max={ANSWER_BOX_MAX} stop={!active || phase !== "asking"} />
+          <ConfidenceStep value={sure} onChange={setSure} disabled={phase !== "asking"} buttonClassName="min-h-11" />
+          {sure === null ? <p className="text-center text-sm text-muted-foreground">{SAY_FIRST}</p> : null}
           {Array.isArray(choices) ? (
             <div role="group" aria-label="Choose one answer" className="flex flex-col gap-2">
               {choices.map((c) => (
-                <Button key={c} type="button" variant="outline" disabled={!online || phase === "revealing"} onClick={() => tap(c)} className={WRAPS}>
+                <Button key={c} type="button" variant="outline" disabled={!online || phase === "revealing" || sure === null} onClick={() => tap(c)} className={WRAPS}>
                   {c}
                 </Button>
               ))}
@@ -431,7 +437,7 @@ function QuizCard({ quiz, otherCards, active, online, getSessionId, onNext, isLa
               {loadingChoices ? "Loading…" : "Give me choices"}
             </Button>
           )}
-          <Button type="button" onClick={reveal} disabled={!online || phase === "revealing" || loadingChoices}>
+          <Button type="button" onClick={reveal} disabled={!online || phase === "revealing" || loadingChoices || sure === null}>
             {phase === "revealing" ? "Loading…" : "Show answer"}
           </Button>
           {!online ? <p className="text-sm text-muted-foreground">You are offline. Answering needs a connection.</p> : null}

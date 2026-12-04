@@ -127,7 +127,7 @@ plant explain_long_text_sent "$EXPLAIN" ' || over > 0}' '}'
 plant explain_box_unlimited "$EXPLAIN" 'max={EXPLANATION_MAX_CHARS}' 'max={100000}'
 plant feed_every_card_listens "$FEED" 'stop={!active || phase !== "asking"}' 'stop={phase !== "asking"}'
 plant feed_hears_after_reveal_asked "$FEED" 'stop={!active || phase !== "asking"}' 'stop={!active}'
-plant feed_answer_not_saved "$FEED" 'answeredText: mine, confidence: null' 'answeredText: "", confidence: null'
+plant feed_answer_not_saved "$FEED" 'answeredText: mine, confidence: sure' 'answeredText: "", confidence: sure'
 plant feed_box_open_while_revealing "$FEED" '            disabled={phase !== "asking"}
 ' ''
 plant feed_own_words_not_shown "$FEED" '{mine.trim() ? (' '{false ? ('
