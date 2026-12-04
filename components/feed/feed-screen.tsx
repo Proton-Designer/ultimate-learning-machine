@@ -34,9 +34,9 @@ export function useOnline(): boolean {
 }
 
 export const RATINGS = [
-  { value: 1, label: "Missed it", hint: "I did not remember" },
+  { value: 1, label: "Again", hint: "I did not remember" },
   { value: 2, label: "Hard", hint: "I remembered with effort" },
-  { value: 3, label: "Got it", hint: "I remembered" },
+  { value: 3, label: "Good", hint: "I remembered" },
   { value: 4, label: "Easy", hint: "I remembered at once" },
 ] as const;
 type Rating = (typeof RATINGS)[number]["value"];
@@ -56,6 +56,26 @@ const WRAPS = "h-auto max-sm:h-auto min-h-11 max-w-full justify-start whitespace
 export const RANKINGS_FAILED = "Your AI rankings couldn't be loaded just now: ideas are in the usual order.";
 
 export const FOUNDATIONS_FAILED = "What builds on what couldn't be loaded just now: ideas may come before their foundations.";
+
+/** A card is one screen tall, or taller when its words need it: the feed is then the only thing that scrolls (no scroll bar inside a card).
+ * A slide the browser has not laid out counts as one screen. */
+function slideAt(el: HTMLElement, index: number): { top: number; height: number } {
+  const slides = el.querySelectorAll<HTMLElement>(":scope > ol > li");
+  const tall = (i: number) => slides[i]?.offsetHeight || el.clientHeight;
+  let top = 0;
+  for (let i = 0; i < index; i++) top += tall(i);
+  return { top, height: tall(index) };
+}
+
+/** The card that holds this height of the feed. */
+function slideHolding(el: HTMLElement, y: number, count: number): number {
+  let bottom = 0;
+  for (let i = 0; i < count; i++) {
+    bottom += slideAt(el, i).height;
+    if (y < bottom) return i;
+  }
+  return Math.max(0, count - 1);
+}
 
 export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsFailed = false }: { items: FeedItem[]; rankingsFailed?: boolean; foundationsFailed?: boolean }) {
   // the list stays as it was when the screen opened: saving an answer refreshes the page's data (the answered card is no longer due), and a list that
@@ -103,7 +123,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
       const el = scroller.current;
       if (!el) return;
       const clamped = Math.max(0, Math.min(items.length - 1, next));
-      const top = clamped * el.clientHeight;
+      const { top } = slideAt(el, clamped);
       heading.current = Math.abs(el.scrollTop - top) < 1 ? null : clamped; // already there: nothing will scroll
       el.scrollTo({ top, behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       setIndex(clamped);
@@ -121,11 +141,11 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
   const onScroll = useCallback(() => {
     const el = scroller.current;
     if (!el || el.clientHeight === 0) return;
-    const at = Math.round(el.scrollTop / el.clientHeight);
+    const at = slideHolding(el, el.scrollTop + el.clientHeight / 2, items.length);
     if (heading.current !== null && at !== heading.current) return;
     heading.current = null;
     setIndex(at);
-  }, []);
+  }, [items.length]);
 
   // The arrow and page keys move one card wherever the focus is on this screen (a person on a computer has clicked nothing yet), except while typing.
   const stopAuto = auto.takeOver;
@@ -137,6 +157,14 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
       e.preventDefault();
       heading.current = null;
       stopAuto();
+      // a card taller than the screen is read to its end (or back to its start) before the next one comes
+      const el = scroller.current;
+      const here = slideAt(el, index);
+      const rest = step === 1 ? here.top + here.height - (el.scrollTop + el.clientHeight) : el.scrollTop - here.top;
+      if (here.height > el.clientHeight + 2 && rest > 2) {
+        el.scrollBy({ top: step * Math.min(rest, el.clientHeight * 0.8), behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        return;
+      }
       goTo(index + step);
     };
     window.addEventListener("keydown", onArrow);
@@ -208,7 +236,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
               aria-label={`${item.kind === "quiz" ? "Question" : "Idea"} ${i + 1} of ${items.length}`}
               // "relative": the screen-reader-only message inside a card is positioned absolutely; without it the page itself grows as tall as the whole feed
               // "pb-[4.5rem]": the room of the floating previous/next buttons. A card that fills the screen ends above them, so its last button can be pressed
-              className={cn("relative flex h-[calc(100dvh-9rem)] snap-start items-center justify-center overflow-hidden px-4 sm:h-[calc(100dvh-6rem)]", auto.words ? "pb-36" : "pb-[4.5rem]")}
+              className={cn("relative flex min-h-[calc(100dvh-9rem)] snap-start items-center justify-center px-4 pt-2 sm:min-h-[calc(100dvh-6rem)]", auto.words ? "pb-36" : "pb-[4.5rem]")}
               data-testid="feed-item"
             >
               {item.kind === "lesson" ? (
@@ -220,7 +248,9 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
           ))}
         </ol>
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-col items-center gap-2 px-4">
+      {/* a solid strip as high as the room each card leaves for it: a card taller than the screen scrolls out of sight behind it, never through the buttons,
+          and nothing hidden under it can be pressed */}
+      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 bg-background px-4 pt-1.5 pb-3" data-testid="feed-bar">
         {/* always there once the switch is offered, so a screen reader hears the words change */}
         {auto.supported ? (
           <p role="status" className={cn("max-w-md rounded-lg border border-border bg-background/95 px-3 py-1.5 text-center text-xs text-muted-foreground shadow-sm", auto.words ? "" : "sr-only")} data-testid="feed-auto-words">
@@ -250,7 +280,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
 
 function LessonCard({ lesson }: { lesson: FeedLesson }) {
   return (
-    <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-lesson">
+    <article className="flex w-full min-w-0 flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-lesson">
       <p className="line-clamp-2 shrink-0 text-xs uppercase tracking-wide text-muted-foreground">{lesson.bookTitle}</p>
       <div className="flex flex-col gap-1">
         <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
@@ -424,26 +454,31 @@ function QuizCard({ quiz, otherCards, active, online, getSessionId, onNext, isLa
   };
 
   return (
-    <article className="flex max-h-full w-full flex-col gap-4 overflow-y-auto rounded-2xl border border-primary/30 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-quiz">
+    <article className="flex w-full min-w-0 flex-col gap-4 rounded-2xl border border-primary/30 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-quiz">
       <p className="text-xs font-medium uppercase tracking-wide text-primary">Question</p>
       <h2 className="text-xl font-semibold leading-snug">{quiz.prompt}</h2>
 
       {phase === "asking" || phase === "revealing" ? (
         <div className="flex flex-col gap-2">
-          <p className="text-sm text-muted-foreground">Think of your answer first, then check it.</p>
-          <textarea
-            value={mine}
-            onChange={(e) => setMine(e.target.value)}
-            disabled={phase !== "asking"}
-            aria-label="Your answer (optional)"
-            placeholder="Your answer, if you like. It is saved with your rating."
-            rows={3}
-            maxLength={ANSWER_BOX_MAX}
-            className="w-full shrink-0 rounded-md border border-input bg-transparent px-3 py-2 text-base"
-          />
-          {mine.length >= ANSWER_BOX_MAX ? <p className="text-xs text-muted-foreground">{boxFullWords(ANSWER_BOX_MAX)}</p> : null}
-          {/* heard only on the card in view and only before its answer is asked for */}
-          <SpeakAnswer value={mine} onChange={setMine} max={ANSWER_BOX_MAX} stop={!active || phase !== "asking"} />
+          {/* once choices are offered, an empty box and the note about speaking make room for them (words already typed stay) */}
+          {Array.isArray(choices) && !mine ? null : (
+            <>
+              <p className="text-sm text-muted-foreground">Think of your answer first, then check it.</p>
+              <textarea
+                value={mine}
+                onChange={(e) => setMine(e.target.value)}
+                disabled={phase !== "asking"}
+                aria-label="Your answer (optional)"
+                placeholder="Your answer, if you like. It is saved with your rating."
+                rows={3}
+                maxLength={ANSWER_BOX_MAX}
+                className="w-full shrink-0 rounded-md border border-input bg-transparent px-3 py-2 text-base"
+              />
+              {mine.length >= ANSWER_BOX_MAX ? <p className="text-xs text-muted-foreground">{boxFullWords(ANSWER_BOX_MAX)}</p> : null}
+              {/* heard only on the card in view and only before its answer is asked for */}
+              <SpeakAnswer value={mine} onChange={setMine} max={ANSWER_BOX_MAX} stop={!active || phase !== "asking"} />
+            </>
+          )}
           <ConfidenceStep value={sure} onChange={setSure} disabled={phase !== "asking"} buttonClassName="min-h-11" />
           {sure === null ? <p className="text-center text-sm text-muted-foreground">{SAY_FIRST}</p> : null}
           {Array.isArray(choices) ? (
