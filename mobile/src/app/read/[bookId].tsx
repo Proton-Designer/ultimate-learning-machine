@@ -84,7 +84,12 @@ function Reader({ start, onBack }: { start: ReaderStart; onBack: () => void }) {
   }, [start]);
   useEffect(() => {
     const t = setInterval(flush, SAVE_EVERY_MS);
-    const sub = AppState.addEventListener("change", (s) => s !== "active" && flush());
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") return;
+      // leaving the app stops fast reading and saves the place
+      setPlaying(false);
+      flush();
+    });
     return () => {
       clearInterval(t);
       sub.remove();
@@ -268,7 +273,8 @@ function FastView({ word, focal, fontScale, pal }: { word: string; focal: boolea
   const ch = Array.from(word.slice(at))[0] ?? "";
   const before = word.slice(0, at);
   const after = word.slice(at + ch.length);
-  const size = 40 * fontScale;
+  // A long word must fit on a 320-wide phone: past 9 letters the size shrinks with the word, the same for both halves.
+  const size = 40 * fontScale * Math.min(1, 9 / Math.max(1, Array.from(word).length));
   return (
     <View style={s.fast} accessibilityLiveRegion="polite" accessibilityLabel={word}>
       {focal ? <View style={[s.guide, { backgroundColor: pal.border }]} /> : null}
@@ -322,7 +328,7 @@ const s = StyleSheet.create({
   bar: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth },
   iconBtn: { minWidth: TOUCH, minHeight: TOUCH, alignItems: "center", justifyContent: "center" },
   seg: { flexDirection: "row", borderWidth: 1, borderRadius: 999, padding: 2 },
-  segItem: { minHeight: 36, paddingHorizontal: 12, borderRadius: 999, alignItems: "center", justifyContent: "center" },
+  segItem: { minHeight: 44, paddingHorizontal: 12, borderRadius: 999, alignItems: "center", justifyContent: "center" },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 8, alignItems: "center" },
   controls: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "center" },
   ctl: { minWidth: TOUCH, minHeight: TOUCH, borderWidth: 1, borderRadius: 10, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },

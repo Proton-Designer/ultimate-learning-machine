@@ -50,18 +50,22 @@ export async function loadReader(bookId: string): Promise<Result<ReaderStart>> {
   const uid = await userId();
   if (!uid) return { ok: false, message: "You're signed out. Sign in again." };
   try {
-    const { data: book } = await supabase
+    const { data: book, error: bookError } = await supabase
       .from("books")
       .select("id, title, author, reader_status, reader_word_count")
       .eq("id", bookId)
       .eq("user_id", uid)
       .is("deleted_at", null)
       .maybeSingle();
+    // a read that failed is not "not found": say it couldn't be loaded, and never guess a place
+    if (bookError) return { ok: false, message: OFFLINE };
     if (!book) return { ok: false, message: NOT_FOUND };
     const [position, settings] = await Promise.all([
       supabase.from("reader_positions").select("word_index").eq("user_id", uid).eq("book_id", bookId).maybeSingle(),
       loadReaderSettings(uid),
     ]);
+    // A failed bookmark read must not open the book at the start: the next save (newest wins) would write over the real place.
+    if (position.error) return { ok: false, message: OFFLINE };
     let doc: ReaderDoc | null = null;
     if (book.reader_status === "ready") {
       const { data: signed } = await supabase.storage.from(BOOKS_BUCKET).createSignedUrl(readerDocPath(uid, bookId), DOC_URL_TTL_SECONDS);
