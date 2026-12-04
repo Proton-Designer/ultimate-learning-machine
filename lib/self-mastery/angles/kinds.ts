@@ -11,8 +11,8 @@ export const KIND_LABEL: Record<Kind, string> = { full: "Full lesson", analogy: 
 export const FULL_PARTS = ["why", "idea", "example", "use"] as const;
 export const PART_LABEL: Record<(typeof FULL_PARTS)[number], string> = { why: "Why it matters", idea: "The idea in plain words", example: "An example", use: "How to use it" };
 
-/** What is kept: fewer or more words than this and nothing is saved. A full lesson reads in about 2 to 5 minutes. */
-export const WORD_LIMITS: Record<Kind, readonly [number, number]> = { full: [400, 1000], analogy: [30, 250], example: [50, 450], limits: [30, 350] };
+/** What is kept: fewer or more words than this and nothing is saved. A full lesson reads in about 1 to 5 minutes. */
+export const WORD_LIMITS: Record<Kind, readonly [number, number]> = { full: [300, 1000], analogy: [30, 250], example: [50, 450], limits: [30, 350] };
 /** Characters of all the text of one answer. The database holds a little more (the stored form). */
 export const MAX_CHARS = 15_000;
 

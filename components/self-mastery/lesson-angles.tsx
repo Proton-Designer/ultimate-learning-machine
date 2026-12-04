@@ -58,23 +58,25 @@ function Menu({ lessonId, lessonTitle, initial, hasAbout }: { lessonId: string; 
   const online = useOnline();
   const [saved, setSaved] = useState(initial);
   const [busy, setBusy] = useState<{ kind: Kind; what: "writing" | "removing" } | null>(null);
-  const [said, setSaid] = useState<{ kind: Kind; words: string; settings: boolean } | null>(null);
-  const [problem, setProblem] = useState<SaveProblem | null>(null);
+  // what went wrong, kept under the button it belongs to until THAT button is pressed again: pressing another one must not take it away unread
+  const [said, setSaid] = useState<Partial<Record<Kind, { words: string; settings: boolean }>>>({});
+  const [problems, setProblems] = useState<Partial<Record<Kind, SaveProblem>>>({});
 
   const begin = (kind: Kind, what: "writing" | "removing") => {
     setBusy({ kind, what });
-    setSaid(null);
-    setProblem(null);
+    setSaid((s) => ({ ...s, [kind]: undefined }));
+    setProblems((s) => ({ ...s, [kind]: undefined }));
   };
+  const fail = (kind: Kind, problem: SaveProblem) => setProblems((s) => ({ ...s, [kind]: problem }));
 
   async function write(kind: Kind) {
     begin(kind, "writing");
     const out = await runSave(() => makeLessonAngle(lessonId, kind), { timeoutMs: SLOW_SAVE_TIMEOUT_MS, failedMessage: NO_ANSWER, messages: { timeout: NO_ANSWER, unreachable: NO_ANSWER } });
     setBusy(null);
-    if (!out.ok) return setProblem({ failure: out.failure, message: out.message });
+    if (!out.ok) return fail(kind, { failure: out.failure, message: out.message });
     const r = out.value;
     if (r.status === "made") setSaved((s) => ({ ...s, [kind]: r.angle }));
-    else setSaid({ kind, words: r.status === "blocked" ? BLOCKER_WORDS[r.blocker] : r.message, settings: r.status === "blocked" && r.blocker === "no_key" });
+    else setSaid((s) => ({ ...s, [kind]: { words: r.status === "blocked" ? BLOCKER_WORDS[r.blocker] : r.message, settings: r.status === "blocked" && r.blocker === "no_key" } }));
   }
 
   async function remove(kind: Kind) {
@@ -85,7 +87,7 @@ function Menu({ lessonId, lessonTitle, initial, hasAbout }: { lessonId: string; 
       return r;
     }, { failedMessage: "Couldn't remove it. Try again." });
     setBusy(null);
-    if (!out.ok) return setProblem({ failure: out.failure, message: out.message });
+    if (!out.ok) return fail(kind, { failure: out.failure, message: out.message });
     setSaved((s) => Object.fromEntries(Object.entries(s).filter(([k]) => k !== kind)));
   }
 
@@ -116,9 +118,10 @@ function Menu({ lessonId, lessonTitle, initial, hasAbout }: { lessonId: string; 
               </Button>
             )}
             <p aria-live="polite" className="text-sm [overflow-wrap:anywhere] empty:hidden" data-testid={`angle-said-${kind}`}>
-              {said?.kind === kind ? said.words : null}
+              {said[kind]?.words}
             </p>
-            {said?.kind === kind && said.settings ? (
+            {problems[kind] ? <SaveProblemNotice problem={problems[kind]} /> : null}
+            {said[kind]?.settings ? (
               <Link href="/settings" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
                 Open settings
               </Link>
@@ -128,7 +131,6 @@ function Menu({ lessonId, lessonTitle, initial, hasAbout }: { lessonId: string; 
       })}
       <p className="text-xs text-muted-foreground">{AI_NOTE}</p>
       {online ? null : <p className="text-sm text-muted-foreground">You are offline. Writing needs a connection.</p>}
-      {problem ? <SaveProblemNotice problem={problem} /> : null}
     </div>
   );
 }

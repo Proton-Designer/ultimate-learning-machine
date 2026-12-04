@@ -31,11 +31,12 @@ beforeEach(() => {
 });
 
 describe("reading the answer", () => {
-  it("a full lesson needs all four parts and 400 to 1000 words; nothing is cut", () => {
-    expect(WORD_LIMITS.full).toEqual([400, 1000]);
+  it("a full lesson needs all four parts and 300 to 1000 words; nothing is cut", () => {
+    expect(WORD_LIMITS.full).toEqual([300, 1000]);
+    expect(readAnswer("full", full(75))).toMatchObject({ angle: { kind: "full" } });
     expect(readAnswer("full", full(100))).toMatchObject({ angle: { kind: "full" } });
     expect(readAnswer("full", full(250))).toMatchObject({ angle: { kind: "full" } });
-    expect(readAnswer("full", full(99))).toEqual({ words: 396 });
+    expect(readAnswer("full", full(74))).toEqual({ words: 296 });
     expect(readAnswer("full", full(251))).toEqual({ words: 1004 });
     expect(readAnswer("full", JSON.stringify({ why: words(200), idea: words(200), example: words(200) }))).toBeNull();
     expect(readAnswer("full", JSON.stringify({ why: words(200), idea: words(200), example: words(200), use: "  " }))).toBeNull();
@@ -88,7 +89,7 @@ describe("nothing is sent, or nothing is saved, and it says so", () => {
     [{ ok: false, attempts: 1, message: "401 sk-secret" }, { status: "failed", message: "Your AI provider didn't answer. Nothing was changed." }],
     [{ ok: false }, { status: "failed", message: `${NOT_SENT} Nothing was changed.` }],
     [{ ok: true, content: "nope" }, { status: "failed", message: "Your AI's answer was cut off, incomplete or unreadable, so nothing was saved." }],
-    [{ ok: true, content: full(50) }, { status: "failed", message: "Your AI wrote 200 words; between 400 and 1000 are kept, so nothing was saved." }],
+    [{ ok: true, content: full(50) }, { status: "failed", message: "Your AI wrote 200 words; between 300 and 1000 are kept, so nothing was saved." }],
   ])("%o", async (reply, result) => {
     gatewayChat.mockResolvedValue(reply);
     expect(await ask()).toEqual(result);
@@ -97,5 +98,13 @@ describe("nothing is sent, or nothing is saved, and it says so", () => {
   it("a save that fails is not claimed", async () => {
     saveAngle.mockRejectedValueOnce(new Error("db"));
     expect(await ask()).toEqual({ status: "failed", message: "Your AI answered, but it couldn't be saved. Try again." });
+  });
+});
+
+describe("the length asked of a full lesson", () => {
+  it("each of the four parts is asked for at a length that adds up to more than the least that is kept", () => {
+    const asked = Number(/at least (\d+) words in EACH of the four parts/.exec(systemPrompt("full"))![1]);
+    expect(asked * 4).toBeGreaterThan(WORD_LIMITS.full[0]);
+    expect(systemPrompt("analogy")).not.toContain("EACH of the four parts");
   });
 });

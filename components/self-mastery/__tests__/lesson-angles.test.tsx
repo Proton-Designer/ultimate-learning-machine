@@ -47,6 +47,31 @@ describe("More on this idea", () => {
     expect(screen.getByTestId("angle-said-example")).toHaveTextContent(BLOCKER_WORDS.no_key);
     expect(screen.getByRole("link", { name: "Open settings", hidden: true })).toHaveAttribute("href", "/settings");
   });
+  it("a refusal stays under its button when other buttons are pressed, and goes when that button is pressed again", async () => {
+    makeLessonAngle.mockResolvedValueOnce({ status: "failed", message: "Too short, nothing was saved." });
+    show();
+    await click("Full lesson: Space it");
+    makeLessonAngle.mockResolvedValueOnce({ status: "made", angle: { kind: "analogy", text: "NEW" } });
+    await click("Analogy: Space it");
+    makeLessonAngle.mockResolvedValueOnce({ status: "failed", message: "Another trouble." });
+    await click("Worked example: Space it");
+    await click("Remove: Analogy, Space it");
+    expect(screen.getByTestId("angle-said-full")).toHaveTextContent("Too short, nothing was saved.");
+    expect(screen.getByTestId("angle-said-example")).toHaveTextContent("Another trouble.");
+    makeLessonAngle.mockReturnValueOnce(new Promise(() => {}));
+    await click("Full lesson: Space it");
+    expect(screen.getByTestId("angle-said-full")).toHaveTextContent("");
+    expect(screen.getByTestId("angle-said-example")).toHaveTextContent("Another trouble.");
+  });
+  it("a press that got no answer is said under its own button, and stays while another is pressed", async () => {
+    makeLessonAngle.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({ status: "made", angle: { kind: "analogy", text: "NEW" } });
+    show();
+    await click("Full lesson: Space it");
+    const notice = screen.getByRole("alert", { hidden: true });
+    expect(screen.getByRole("button", { name: "Full lesson: Space it", hidden: true }).parentElement).toContainElement(notice);
+    await click("Analogy: Space it");
+    expect(screen.getByRole("alert", { hidden: true })).toBe(notice);
+  });
   it.each([["not_set_up", NOT_SET_UP], ["failed", LOAD_FAILED]] as const)("%s is said, with no buttons", (state, words) => {
     show(state);
     expect(screen.getByText(words)).toBeInTheDocument();

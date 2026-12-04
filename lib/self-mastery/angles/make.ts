@@ -29,6 +29,7 @@ Where the reader's own words fit, use them; invent no facts about the reader. Pl
 
 const ASK: Record<Kind, string> = {
   full: `Write a lesson of 550 to 800 words on this one idea, in four parts: why it matters; the idea in plain words; one concrete example; how to use it, step by step.
+Write at least 130 words in EACH of the four parts. A lesson shorter than that is thrown away.
 Return ONLY a JSON object: {"why": "...", "idea": "...", "example": "...", "use": "..."}`,
   analogy: `Explain the idea with one analogy from everyday life, 60 to 160 words, and say where the analogy stops fitting.
 Return ONLY a JSON object: {"text": "..."}`,
