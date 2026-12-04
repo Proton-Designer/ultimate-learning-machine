@@ -4,6 +4,7 @@ import { getAuthedUser, getProfile } from "@/lib/supabase/auth";
 import { LOGIN_PATH } from "@/lib/auth/route-access";
 import { AppNav } from "@/components/shell/app-nav";
 import { OfflineGuard } from "@/components/offline/offline-guard";
+import { OfflineSync } from "@/components/offline/offline-sync";
 import { SignOutForm } from "@/components/shell/sign-out-form";
 import { CountOpens } from "@/components/usage/count-opens";
 
@@ -30,8 +31,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </Link>
           <AppNav placement="top" />
         </div>
-        <SignOutForm email={user.email} />
+        <SignOutForm email={user.email} userId={user.id} />
       </header>
+      <OfflineSync userId={user.id} />
       <div id="main" tabIndex={-1} className="outline-none">
         {children}
       </div>

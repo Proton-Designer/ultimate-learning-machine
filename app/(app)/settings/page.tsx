@@ -102,7 +102,7 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
         <OpenedTable opened={opened} />
       </Section>
       <Section id="delete-heading" title="Delete account">
-        <DeleteAccount />
+        <DeleteAccount userId={user.id} />
       </Section>
     </PageContainer>
   );
