@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthedUser } from "@/lib/supabase/auth";
+import { ServiceUnavailableError } from "@/lib/supabase/availability";
 import { bearerToken, CONNECTOR_CLAIM, runAsPhone } from "@/lib/supabase/phone-token";
 import { getApiKeyStatuses, removeApiKey, saveApiKey, testStoredKey } from "@/app/(app)/settings/api-key-actions";
 import { makeOwnExample, removeOwnExample } from "@/app/(app)/library/[bookId]/example-actions";
@@ -54,7 +55,8 @@ export async function POST(request: NextRequest) {
   if (!token) return refuse("Not signed in.", 401);
 
   return runAsPhone(token, async () => {
-    const user = await getAuthedUser().catch(() => undefined);
+    // An outage is "can't be reached"; any other failure to read the token (junk that only looks like one) is "not signed in".
+    const user = await getAuthedUser().catch((e: unknown) => (e instanceof ServiceUnavailableError ? undefined : null));
     if (user === undefined) return refuse("ULM can't be reached right now. Wait a moment and try again.", 503);
     if (!user) return refuse("Not signed in.", 401);
     // The AI connector's short session (made on the server, never handed out) is never a phone: a second wall in case one ever leaves.

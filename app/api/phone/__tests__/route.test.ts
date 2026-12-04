@@ -24,6 +24,7 @@ vi.mock("@/app/(app)/library/[bookId]/example-actions", () => ({ makeOwnExample:
 vi.mock("@/app/(app)/library/[bookId]/recall/actions", () => ({ finishRecall: record("finishRecall"), suggestRecallMarks: record("suggestRecallMarks") }));
 
 import { POST } from "../route";
+import { ServiceUnavailableError } from "@/lib/supabase/availability";
 import { CONNECTOR_CLAIM, phoneToken } from "@/lib/supabase/phone-token";
 
 const TOKEN = "aaa.bbb.ccc";
@@ -58,8 +59,11 @@ describe("POST /api/phone", () => {
   it("401 when the token is not a signed-in person (bad or expired), 503 when sign-in can't be reached", async () => {
     authed.mockResolvedValue(null);
     expect((await POST(req({ action: "getApiKeyStatuses" }))).status).toBe(401);
-    authed.mockRejectedValue(new Error("unavailable"));
+    authed.mockRejectedValue(new ServiceUnavailableError());
     expect((await POST(req({ action: "getApiKeyStatuses" }))).status).toBe(503);
+    // a token that can't even be read (getClaims throws a plain error) is "not signed in", not an outage
+    authed.mockRejectedValue(new Error("Invalid UTF-8 sequence"));
+    expect((await POST(req({ action: "getApiKeyStatuses" }))).status).toBe(401);
     expect(seen).toEqual([]);
   });
 
@@ -109,7 +113,7 @@ describe("POST /api/phone", () => {
       headers: { authorization: `Bearer ${TOKEN}` },
       body: new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode(JSON.stringify({ action: "getApiKeyStatuses" }))); c.close(); } }),
       duplex: "half",
-    } as RequestInit & { duplex: "half" });
+    } as unknown as ConstructorParameters<typeof NextRequest>[1]);
     expect((await POST(r)).status).toBe(411);
     expect(seen).toEqual([]);
   });
