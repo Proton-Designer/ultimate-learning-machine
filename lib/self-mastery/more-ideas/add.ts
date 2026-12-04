@@ -2,7 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { gatewayChat } from "@/lib/ai/gateway";
 import { NOT_SENT, notSent } from "@/lib/ai/not-sent";
-import { ENTAILMENT_SYSTEM_PROMPT, GENERATE_CARDS_SYSTEM_PROMPT, GatewayLlmProvider, stripJsonFence } from "@/lib/self-mastery/ingestion/llm/gateway-provider";
+import { replyJson } from "@/lib/ai/json-text";
+import { ENTAILMENT_SYSTEM_PROMPT, GENERATE_CARDS_SYSTEM_PROMPT, GatewayLlmProvider } from "@/lib/self-mastery/ingestion/llm/gateway-provider";
 import type { CandidateLesson, GeneratedCard } from "@/lib/self-mastery/ingestion/llm/types";
 import { storable } from "@/lib/self-mastery/storable-text";
 import type { Database } from "@/lib/supabase/database.types";
@@ -24,7 +25,7 @@ export type AddResult = { status: "added" | "rejected" | "gone" | "no_key" } | {
 /** The JSON object in the AI's answer, or null. Read as processing reads these same answers: some AIs put a sentence before or after it. */
 function readObject(content: string | undefined | null): Record<string, unknown> | null {
   try {
-    const json: unknown = JSON.parse(stripJsonFence(content ?? ""));
+    const json: unknown = JSON.parse(replyJson(content ?? ""));
     return typeof json === "object" && json !== null && !Array.isArray(json) ? (json as Record<string, unknown>) : null;
   } catch {
     return null;
