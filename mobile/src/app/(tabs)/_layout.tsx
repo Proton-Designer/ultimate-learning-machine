@@ -21,6 +21,8 @@ export default function TabsLayout() {
         tabBarStyle: { backgroundColor: colors.background, borderTopColor: colors.border },
         tabBarActiveTintColor: colors.foreground,
         tabBarInactiveTintColor: colors.mutedForeground,
+        // words only: with no icon given, a hidden "⏷" stands in for it and is still read out with the tab's name
+        tabBarIcon: () => null,
         tabBarIconStyle: { display: "none" },
         tabBarLabelStyle: { fontSize: 15, fontWeight: "500" },
         tabBarItemStyle: { justifyContent: "center" },
