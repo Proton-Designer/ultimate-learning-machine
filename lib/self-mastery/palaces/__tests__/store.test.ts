@@ -1,0 +1,188 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from "vitest";
+import { LIMITS, createPalace, createRoute, fitText, listPalaces, listRoutes, loadPalace, placeItems, saveRoutePlaces } from "../store";
+
+type Call = [string, string, unknown[]];
+/** Each table answers from its own list of replies, in order; every call is recorded with its table. */
+function fakeClient(replies: Record<string, { data?: unknown; error: unknown }[]>) {
+  const calls: Call[] = [];
+  const from = vi.fn((table: string) => {
+    const builder: Record<string, unknown> = {};
+    for (const name of ["select", "eq", "in", "is", "order", "limit", "insert", "upsert", "delete", "single", "maybeSingle"]) {
+      builder[name] = (...args: unknown[]) => {
+        calls.push([table, name, args]);
+        return builder;
+      };
+    }
+    builder.then = (resolve: (v: unknown) => unknown) => Promise.resolve(replies[table]?.shift() ?? { data: [], error: null }).then(resolve);
+    return builder;
+  });
+  return { client: { from } as never, calls };
+}
+const args = (calls: Call[], table: string, name: string) => calls.filter(([t, n]) => t === table && n === name).map(([, , a]) => a);
+const routeRow = { id: "r1", name: "Kitchen", kind: "own", scene_version: null, learned_at: null };
+const places = [
+  { id: "p1", position: 1, name: "Washing machine", note: "" },
+  { id: "p2", position: 2, name: "Fridge", note: "" },
+];
+
+describe("placing items", () => {
+  it("one item per place, in order; items past the last place wait without one", () => {
+    expect(placeItems(["p1", "p2"], ["a", "b", "c"])).toEqual([
+      { placeId: "p1", item: "a" },
+      { placeId: "p2", item: "b" },
+      { placeId: null, item: "c" },
+    ]);
+    expect(placeItems(["p1", "p2"], ["a"])).toEqual([{ placeId: "p1", item: "a" }]);
+    expect(placeItems([], ["a"])).toEqual([{ placeId: null, item: "a" }]);
+  });
+
+  it("text is trimmed, cut to the limit and cleaned of what the database refuses", () => {
+    expect(fitText("  Fridge \u0000 ", 80)).toBe("Fridge");
+    expect(fitText("x".repeat(100), 80)).toHaveLength(80);
+    expect(fitText(`${"a".repeat(79)}😀`, 80)).toBe("a".repeat(79));
+  });
+});
+
+describe("routes", () => {
+  it("a new route: the route, then its places numbered from 1, empty ones left out", async () => {
+    const { client, calls } = fakeClient({ routes: [{ data: { id: "r1" }, error: null }], route_places: [{ error: null }] });
+    expect(await createRoute(client, "u1", { name: " Kitchen ", places: ["Washing machine", "  ", "Fridge"] })).toBe("r1");
+    expect(args(calls, "routes", "insert")).toEqual([[{ user_id: "u1", name: "Kitchen", kind: "own" }]]);
+    expect(args(calls, "route_places", "insert")).toEqual([
+      [
+        [
+          { user_id: "u1", route_id: "r1", position: 1, name: "Washing machine" },
+          { user_id: "u1", route_id: "r1", position: 2, name: "Fridge" },
+        ],
+      ],
+    ]);
+  });
+
+  it("if the places are refused, the route is removed again and the error goes up", async () => {
+    const { client, calls } = fakeClient({ routes: [{ data: { id: "r1" }, error: null }, { error: null }], route_places: [{ error: { code: "23514" } }] });
+    await expect(createRoute(client, "u1", { name: "Kitchen", places: ["Fridge"] })).rejects.toEqual({ code: "23514" });
+    expect(args(calls, "routes", "delete")).toHaveLength(1);
+    expect(args(calls, "routes", "eq")).toEqual([
+      ["user_id", "u1"],
+      ["id", "r1"],
+    ]);
+  });
+
+  it("no name, or too many places: refused before anything is sent", async () => {
+    const { client, calls } = fakeClient({});
+    await expect(createRoute(client, "u1", { name: "  ", places: [] })).rejects.toThrow(/name/);
+    await expect(createRoute(client, "u1", { name: "Big", places: Array.from({ length: LIMITS.places + 1 }, (_, i) => `p${i}`) })).rejects.toThrow(/at most/);
+    expect(calls).toEqual([]);
+  });
+
+  it("saving places: removed ones go, kept ones move, new ones are added, numbered in the new order", async () => {
+    const { client, calls } = fakeClient({ route_places: [{ data: [{ id: "p1" }, { id: "p2" }, { id: "p3" }], error: null }, { error: null }, { error: null }, { error: null }] });
+    await saveRoutePlaces(client, "u1", "r1", [{ id: "p3", name: "Stove" }, { name: "Sink" }, { id: "p1", name: "Washer" }]);
+    expect(args(calls, "route_places", "in")).toEqual([["id", ["p2"]]]);
+    expect(args(calls, "route_places", "upsert")).toEqual([
+      [
+        [
+          { id: "p3", user_id: "u1", route_id: "r1", position: 1, name: "Stove", note: "" },
+          { id: "p1", user_id: "u1", route_id: "r1", position: 3, name: "Washer", note: "" },
+        ],
+        { onConflict: "id" },
+      ],
+    ]);
+    expect(args(calls, "route_places", "insert")).toEqual([[[{ user_id: "u1", route_id: "r1", position: 2, name: "Sink", note: "" }]]]);
+  });
+
+  it("the list asks for the person's own routes and counts their places; before the database file, it says not set up", async () => {
+    const { client, calls } = fakeClient({
+      routes: [{ data: [{ id: "r1", name: "Kitchen", kind: "own" }, { id: "r2", name: "Body", kind: "body" }], error: null }],
+      route_places: [{ data: [{ route_id: "r1" }, { route_id: "r1" }], error: null }],
+    });
+    expect(await listRoutes(client, "u1")).toEqual({
+      available: true,
+      routes: [
+        { id: "r1", name: "Kitchen", kind: "own", placeCount: 2 },
+        { id: "r2", name: "Body", kind: "body", placeCount: 0 },
+      ],
+    });
+    expect(args(calls, "routes", "eq")).toEqual([["user_id", "u1"]]);
+    const missing = fakeClient({ routes: [{ data: null, error: { code: "PGRST205" } }] });
+    expect(await listRoutes(missing.client, "u1")).toEqual({ available: false, routes: [] });
+  });
+});
+
+describe("palaces", () => {
+  it("from a book: items land on the route's places in order, with their lessons; the extra one waits", async () => {
+    const { client, calls } = fakeClient({
+      routes: [{ data: routeRow, error: null }],
+      route_places: [{ data: places, error: null }],
+      palaces: [{ data: { id: "pal1" }, error: null }],
+      palace_spots: [{ error: null }],
+    });
+    const items = [
+      { item: "Attitude", lessonId: "l1" },
+      { item: "Priorities", detail: "write them down", lessonId: "l2" },
+      { item: "Health", lessonId: "l3" },
+    ];
+    expect(await createPalace(client, "u1", { routeId: "r1", title: "Today Matters", source: "book", bookId: "b1", items })).toBe("pal1");
+    expect(args(calls, "palaces", "insert")).toEqual([[{ user_id: "u1", route_id: "r1", title: "Today Matters", source: "book", book_id: "b1", keep: false }]]);
+    expect(args(calls, "palace_spots", "insert")[0]![0]).toEqual([
+      { user_id: "u1", palace_id: "pal1", route_id: "r1", place_id: "p1", lesson_id: "l1", item: "Attitude", detail: "" },
+      { user_id: "u1", palace_id: "pal1", route_id: "r1", place_id: "p2", lesson_id: "l2", item: "Priorities", detail: "write them down" },
+      { user_id: "u1", palace_id: "pal1", route_id: "r1", place_id: null, lesson_id: "l3", item: "Health", detail: "" },
+    ]);
+  });
+
+  it("an own list has no book, and a book palace must name one: refused before anything is sent", async () => {
+    const { client, calls } = fakeClient({});
+    await expect(createPalace(client, "u1", { routeId: "r1", title: "Speech", source: "own", bookId: "b1", items: [] })).rejects.toThrow(/book/);
+    await expect(createPalace(client, "u1", { routeId: "r1", title: "Book", source: "book", items: [] })).rejects.toThrow(/book/);
+    await expect(createPalace(client, "u1", { routeId: "r1", title: " ", source: "own", items: [] })).rejects.toThrow(/title/);
+    expect(calls).toEqual([]);
+  });
+
+  it("if the items are refused, the palace is removed again", async () => {
+    const { client, calls } = fakeClient({
+      routes: [{ data: routeRow, error: null }],
+      route_places: [{ data: places, error: null }],
+      palaces: [{ data: { id: "pal1" }, error: null }, { error: null }],
+      palace_spots: [{ error: { code: "23503" } }],
+    });
+    await expect(createPalace(client, "u1", { routeId: "r1", title: "Milk run", source: "own", items: [{ item: "Milk" }] })).rejects.toEqual({ code: "23503" });
+    expect(args(calls, "palaces", "delete")).toHaveLength(1);
+  });
+
+  it("someone else's route, or none: no palace is made", async () => {
+    const { client, calls } = fakeClient({ routes: [{ data: null, error: null }] });
+    await expect(createPalace(client, "u1", { routeId: "r9", title: "Milk run", source: "own", items: [{ item: "Milk" }] })).rejects.toThrow(/no such route/);
+    expect(args(calls, "palaces", "insert")).toEqual([]);
+  });
+
+  it("a palace reads its places in route order, each with its item or none, and the items waiting for a place", async () => {
+    const spot = (id: string, place: string | null, item: string) => ({ id, place_id: place, lesson_id: null, item, detail: "", image: "", image_by: null, palace_id: "pal1", route_id: "r1", user_id: "u1" });
+    const { client } = fakeClient({
+      palaces: [{ data: { id: "pal1", route_id: "r1", title: "T", source: "own", book_id: null, keep: true, ladder_step: 2, due_at: "2026-12-06T00:00:00Z", last_walk_at: null }, error: null }],
+      routes: [{ data: routeRow, error: null }],
+      route_places: [{ data: places, error: null }],
+      palace_spots: [{ data: [spot("s1", "p2", "Milk"), spot("s2", null, "Eggs")], error: null }],
+    });
+    const p = await loadPalace(client, "u1", "pal1");
+    expect(p?.placed.map((x) => [x.place.name, x.spot?.item ?? null])).toEqual([
+      ["Washing machine", null],
+      ["Fridge", "Milk"],
+    ]);
+    expect(p?.unplaced.map((s) => s.item)).toEqual(["Eggs"]);
+    expect([p?.keep, p?.ladderStep, p?.source]).toEqual([true, 2, "own"]);
+  });
+
+  it("the list: own palaces with route name and item count; before the database file, not set up", async () => {
+    const { client, calls } = fakeClient({
+      palaces: [{ data: [{ id: "pal1", route_id: "r1", title: "T", source: "own", book_id: null, keep: false, ladder_step: 0, due_at: null, last_walk_at: null }], error: null }],
+      routes: [{ data: [{ id: "r1", name: "Kitchen" }], error: null }],
+      palace_spots: [{ data: [{ palace_id: "pal1" }, { palace_id: "pal1" }], error: null }],
+    });
+    expect((await listPalaces(client, "u1")).palaces).toMatchObject([{ id: "pal1", routeName: "Kitchen", spotCount: 2 }]);
+    expect(args(calls, "palaces", "eq")).toEqual([["user_id", "u1"]]);
+    const missing = fakeClient({ palaces: [{ data: null, error: { code: "42P01" } }] });
+    expect(await listPalaces(missing.client, "u1")).toEqual({ available: false, palaces: [] });
+  });
+});

@@ -1,0 +1,265 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
+import { isTableMissing } from "@/lib/self-mastery/own-context/store";
+import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
+
+type TypedClient = SupabaseClient<Database>;
+
+/**
+ * Memory palaces (database file 20261205000100): a person's routes of places and the palaces that put one item on each place. Every call asks for the
+ * person's own rows; the database holds the same rule, and that a palace's route, a spot's place and lesson are the same person's.
+ */
+
+/** The database's own limits (check constraints), so text is cut here and not refused there. */
+export const LIMITS = { places: 200, placeName: 80, placeNote: 300, routeName: 80, title: 120, item: 200, detail: 1000, image: 600 } as const;
+
+export type RouteKind = "own" | "body" | "car" | "house";
+export interface Place {
+  id: string;
+  position: number;
+  name: string;
+  note: string;
+}
+export interface Route {
+  id: string;
+  name: string;
+  kind: RouteKind;
+  sceneVersion: number | null;
+  learnedAt: string | null;
+  places: Place[];
+}
+export interface ListedRoute {
+  id: string;
+  name: string;
+  kind: RouteKind;
+  placeCount: number;
+}
+export type PalaceSource = "book" | "own";
+export interface Spot {
+  id: string;
+  placeId: string | null;
+  lessonId: string | null;
+  item: string;
+  detail: string;
+  image: string;
+  imageBy: "ai" | "me" | null;
+}
+export interface Palace {
+  id: string;
+  routeId: string;
+  title: string;
+  source: PalaceSource;
+  bookId: string | null;
+  keep: boolean;
+  ladderStep: number;
+  dueAt: string | null;
+  lastWalkAt: string | null;
+}
+/** A palace with its route and its spots: placed spots in the route's order, then the spots waiting for a place. */
+export interface PalaceDetail extends Palace {
+  route: Route;
+  placed: { place: Place; spot: Spot | null }[];
+  unplaced: Spot[];
+}
+export interface ListedPalace extends Palace {
+  routeName: string;
+  spotCount: number;
+}
+export interface NewItem {
+  item: string;
+  detail?: string;
+  lessonId?: string | null;
+}
+
+/** Text as the database takes it: no NUL or half character, spaces at the ends gone, at most `max` long. */
+export const fitText = (text: string, max: number): string => cutWhole(storable(text).trim(), max).trim();
+
+/** Puts items on places in order, one per place. Items past the last place wait without a place. Pure. */
+export function placeItems<T>(placeIds: readonly string[], items: readonly T[]): { placeId: string | null; item: T }[] {
+  return items.map((item, i) => ({ placeId: i < placeIds.length ? placeIds[i]! : null, item }));
+}
+
+const toPlace = (r: { id: string; position: number; name: string; note: string }): Place => ({ id: r.id, position: r.position, name: r.name, note: r.note });
+const toSpot = (r: Database["public"]["Tables"]["palace_spots"]["Row"]): Spot => ({
+  id: r.id,
+  placeId: r.place_id,
+  lessonId: r.lesson_id,
+  item: r.item,
+  detail: r.detail,
+  image: r.image,
+  imageBy: r.image_by === "ai" || r.image_by === "me" ? r.image_by : null,
+});
+const toPalace = (r: Database["public"]["Tables"]["palaces"]["Row"]): Palace => ({
+  id: r.id,
+  routeId: r.route_id,
+  title: r.title,
+  source: r.source === "book" ? "book" : "own",
+  bookId: r.book_id,
+  keep: r.keep,
+  ladderStep: r.ladder_step,
+  dueAt: r.due_at,
+  lastWalkAt: r.last_walk_at,
+});
+
+// ---------- routes
+
+export async function listRoutes(client: TypedClient, userId: string): Promise<{ available: boolean; routes: ListedRoute[] }> {
+  const { data, error } = await client.from("routes").select("id, name, kind, created_at").eq("user_id", userId).order("created_at", { ascending: true }).order("id", { ascending: true });
+  if (isTableMissing(error)) return { available: false, routes: [] };
+  if (error) throw error;
+  const counts = new Map<string, number>();
+  const ids = (data ?? []).map((r) => r.id);
+  if (ids.length > 0) {
+    const places = await client.from("route_places").select("route_id").eq("user_id", userId).in("route_id", ids);
+    if (places.error) throw places.error;
+    for (const p of places.data ?? []) counts.set(p.route_id, (counts.get(p.route_id) ?? 0) + 1);
+  }
+  return { available: true, routes: (data ?? []).map((r) => ({ id: r.id, name: r.name, kind: r.kind as RouteKind, placeCount: counts.get(r.id) ?? 0 })) };
+}
+
+export async function loadRoute(client: TypedClient, userId: string, routeId: string): Promise<Route | null> {
+  const { data, error } = await client.from("routes").select("id, name, kind, scene_version, learned_at").eq("user_id", userId).eq("id", routeId).maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const places = await client.from("route_places").select("id, position, name, note").eq("user_id", userId).eq("route_id", routeId).order("position", { ascending: true });
+  if (places.error) throw places.error;
+  return { id: data.id, name: data.name, kind: data.kind as RouteKind, sceneVersion: data.scene_version, learnedAt: data.learned_at, places: (places.data ?? []).map(toPlace) };
+}
+
+/** A new route with its places in the order given (empty names are left out). If the places can't be saved, the route is removed again. */
+export async function createRoute(client: TypedClient, userId: string, route: { name: string; kind?: RouteKind; places: readonly string[] }): Promise<string> {
+  const name = fitText(route.name, LIMITS.routeName);
+  const places = route.places.map((p) => fitText(p, LIMITS.placeName)).filter((p) => p.length > 0);
+  if (!name) throw new Error("a route needs a name");
+  if (places.length > LIMITS.places) throw new Error(`a route holds at most ${LIMITS.places} places`);
+  const made = await client.from("routes").insert({ user_id: userId, name, kind: route.kind ?? "own" }).select("id").single();
+  if (made.error) throw made.error;
+  if (places.length > 0) {
+    const { error } = await client.from("route_places").insert(places.map((p, i) => ({ user_id: userId, route_id: made.data.id, position: i + 1, name: p })));
+    if (error) {
+      await client.from("routes").delete().eq("user_id", userId).eq("id", made.data.id);
+      throw error;
+    }
+  }
+  return made.data.id;
+}
+
+/**
+ * Saves a route's places as given, in this order: kept places (with id) are renamed and moved, new ones (no id) added, the rest removed. A removed
+ * place's item stays in its palace, waiting for a new place. Positions are checked only at the end, so a whole new order saves in one go.
+ */
+export async function saveRoutePlaces(client: TypedClient, userId: string, routeId: string, places: readonly { id?: string; name: string; note?: string }[]): Promise<void> {
+  const rows = places
+    .map((p) => ({ id: p.id, name: fitText(p.name, LIMITS.placeName), note: fitText(p.note ?? "", LIMITS.placeNote) }))
+    .filter((p) => p.name.length > 0)
+    .map((p, i) => ({ ...p, position: i + 1 }));
+  if (rows.length > LIMITS.places) throw new Error(`a route holds at most ${LIMITS.places} places`);
+  const current = await client.from("route_places").select("id").eq("user_id", userId).eq("route_id", routeId);
+  if (current.error) throw current.error;
+  const keep = new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
+  const gone = (current.data ?? []).map((r) => r.id).filter((id) => !keep.has(id));
+  if (gone.length > 0) {
+    const { error } = await client.from("route_places").delete().eq("user_id", userId).eq("route_id", routeId).in("id", gone);
+    if (error) throw error;
+  }
+  const kept = rows.filter((r) => r.id).map((r) => ({ id: r.id!, user_id: userId, route_id: routeId, position: r.position, name: r.name, note: r.note }));
+  if (kept.length > 0) {
+    const { error } = await client.from("route_places").upsert(kept, { onConflict: "id" });
+    if (error) throw error;
+  }
+  const added = rows.filter((r) => !r.id).map((r) => ({ user_id: userId, route_id: routeId, position: r.position, name: r.name, note: r.note }));
+  if (added.length > 0) {
+    const { error } = await client.from("route_places").insert(added);
+    if (error) throw error;
+  }
+}
+
+/** Removes a route. The database refuses while a palace still uses it (code 23503): move or remove those palaces first. */
+export async function deleteRoute(client: TypedClient, userId: string, routeId: string): Promise<void> {
+  const { error } = await client.from("routes").delete().eq("user_id", userId).eq("id", routeId);
+  if (error) throw error;
+}
+
+// ---------- palaces
+
+/** The person's palaces, the first due first (never-walked ones last), with their route's name and how many items they hold. */
+export async function listPalaces(client: TypedClient, userId: string): Promise<{ available: boolean; palaces: ListedPalace[] }> {
+  const { data, error } = await client.from("palaces").select("*").eq("user_id", userId).order("due_at", { ascending: true, nullsFirst: false }).order("created_at", { ascending: false });
+  if (isTableMissing(error)) return { available: false, palaces: [] };
+  if (error) throw error;
+  const rows = data ?? [];
+  if (rows.length === 0) return { available: true, palaces: [] };
+  const routeIds = [...new Set(rows.map((r) => r.route_id))];
+  const routes = await client.from("routes").select("id, name").eq("user_id", userId).in("id", routeIds);
+  if (routes.error) throw routes.error;
+  const spots = await client.from("palace_spots").select("palace_id").eq("user_id", userId).in("palace_id", rows.map((r) => r.id));
+  if (spots.error) throw spots.error;
+  const routeName = new Map((routes.data ?? []).map((r) => [r.id, r.name]));
+  const count = new Map<string, number>();
+  for (const s of spots.data ?? []) count.set(s.palace_id, (count.get(s.palace_id) ?? 0) + 1);
+  return { available: true, palaces: rows.map((r) => ({ ...toPalace(r), routeName: routeName.get(r.route_id) ?? "", spotCount: count.get(r.id) ?? 0 })) };
+}
+
+export async function loadPalace(client: TypedClient, userId: string, palaceId: string): Promise<PalaceDetail | null> {
+  const { data, error } = await client.from("palaces").select("*").eq("user_id", userId).eq("id", palaceId).maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const route = await loadRoute(client, userId, data.route_id);
+  if (!route) return null;
+  const spots = await client.from("palace_spots").select("*").eq("user_id", userId).eq("palace_id", palaceId).order("id", { ascending: true });
+  if (spots.error) throw spots.error;
+  const all = (spots.data ?? []).map(toSpot);
+  const byPlace = new Map(all.flatMap((s) => (s.placeId ? [[s.placeId, s] as const] : [])));
+  return {
+    ...toPalace(data),
+    route,
+    placed: route.places.map((place) => ({ place, spot: byPlace.get(place.id) ?? null })),
+    unplaced: all.filter((s) => !s.placeId || !route.places.some((p) => p.id === s.placeId)),
+  };
+}
+
+/**
+ * A new palace on a route, its items put on the route's places in order (items past the last place wait without one). From a book, every item may
+ * carry its lesson. If the items can't be saved, the palace is removed again.
+ */
+export async function createPalace(
+  client: TypedClient,
+  userId: string,
+  palace: { routeId: string; title: string; source: PalaceSource; bookId?: string | null; keep?: boolean; items: readonly NewItem[] },
+): Promise<string> {
+  const title = fitText(palace.title, LIMITS.title);
+  if (!title) throw new Error("a palace needs a title");
+  if ((palace.source === "book") !== Boolean(palace.bookId)) throw new Error("a palace from a book names its book, and only then");
+  const items = palace.items
+    .map((it) => ({ item: fitText(it.item, LIMITS.item), detail: fitText(it.detail ?? "", LIMITS.detail), lessonId: it.lessonId ?? null }))
+    .filter((it) => it.item.length > 0);
+  if (items.length > LIMITS.places) throw new Error(`a palace holds at most ${LIMITS.places} items`);
+  const route = await loadRoute(client, userId, palace.routeId);
+  if (!route) throw new Error("no such route");
+
+  const made = await client
+    .from("palaces")
+    .insert({ user_id: userId, route_id: route.id, title, source: palace.source, book_id: palace.source === "book" ? palace.bookId! : null, keep: palace.keep ?? false })
+    .select("id")
+    .single();
+  if (made.error) throw made.error;
+  if (items.length > 0) {
+    const rows = placeItems(
+      route.places.map((p) => p.id),
+      items,
+    ).map(({ placeId, item }) => ({ user_id: userId, palace_id: made.data.id, route_id: route.id, place_id: placeId, lesson_id: item.lessonId, item: item.item, detail: item.detail }));
+    const { error } = await client.from("palace_spots").insert(rows);
+    if (error) {
+      await client.from("palaces").delete().eq("user_id", userId).eq("id", made.data.id);
+      throw error;
+    }
+  }
+  return made.data.id;
+}
+
+/** Removes a palace, its spots and its walks. Its route stays. */
+export async function deletePalace(client: TypedClient, userId: string, palaceId: string): Promise<void> {
+  const { error } = await client.from("palaces").delete().eq("user_id", userId).eq("id", palaceId);
+  if (error) throw error;
+}

@@ -687,6 +687,118 @@ isOneToOne: false
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"palace_spots": {
+                  Row: {
+                    "detail": string,"id": string,"image": string,"image_by": string | null,"item": string,"lesson_id": string | null,"palace_id": string,"place_id": string | null,"route_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "detail"?: string,"id"?: string,"image"?: string,"image_by"?: string | null,"item": string,"lesson_id"?: string | null,"palace_id": string,"place_id"?: string | null,"route_id": string,"user_id": string
+                  }
+                  Update: {
+                    "detail"?: string,"id"?: string,"image"?: string,"image_by"?: string | null,"item"?: string,"lesson_id"?: string | null,"palace_id"?: string,"place_id"?: string | null,"route_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "palace_spots_palace_fkey"
+      columns: ["user_id","palace_id","route_id"]
+isOneToOne: false
+      referencedRelation: "palaces"
+      referencedColumns: ["user_id","id","route_id"]
+    },{
+      foreignKeyName: "palace_spots_place_fkey"
+      columns: ["user_id","route_id","place_id"]
+isOneToOne: false
+      referencedRelation: "route_places"
+      referencedColumns: ["user_id","route_id","id"]
+    },{
+      foreignKeyName: "palace_spots_lesson_fkey"
+      columns: ["user_id","lesson_id"]
+isOneToOne: false
+      referencedRelation: "lessons"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
+                },"palace_walks": {
+                  Row: {
+                    "direction": string,"id": string,"missed": string[],"mode": string,"palace_id": string,"recalled": number | null,"total": number,"user_id": string,"walked_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "direction"?: string,"id"?: string,"missed"?: string[],"mode": string,"palace_id": string,"recalled"?: number | null,"total": number,"user_id": string,"walked_at"?: string
+                  }
+                  Update: {
+                    "direction"?: string,"id"?: string,"missed"?: string[],"mode"?: string,"palace_id"?: string,"recalled"?: number | null,"total"?: number,"user_id"?: string,"walked_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "palace_walks_palace_fkey"
+      columns: ["user_id","palace_id"]
+isOneToOne: false
+      referencedRelation: "palaces"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
+                },"palaces": {
+                  Row: {
+                    "book_id": string | null,"created_at": string,"due_at": string | null,"id": string,"keep": boolean,"ladder_step": number,"last_walk_at": string | null,"route_id": string,"source": string,"title": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "book_id"?: string | null,"created_at"?: string,"due_at"?: string | null,"id"?: string,"keep"?: boolean,"ladder_step"?: number,"last_walk_at"?: string | null,"route_id": string,"source": string,"title": string,"user_id": string
+                  }
+                  Update: {
+                    "book_id"?: string | null,"created_at"?: string,"due_at"?: string | null,"id"?: string,"keep"?: boolean,"ladder_step"?: number,"last_walk_at"?: string | null,"route_id"?: string,"source"?: string,"title"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "palaces_route_fkey"
+      columns: ["user_id","route_id"]
+isOneToOne: false
+      referencedRelation: "routes"
+      referencedColumns: ["user_id","id"]
+    },{
+      foreignKeyName: "palaces_book_fkey"
+      columns: ["user_id","book_id"]
+isOneToOne: false
+      referencedRelation: "books"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
+                },"route_places": {
+                  Row: {
+                    "id": string,"name": string,"note": string,"position": number,"route_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: string,"name": string,"note"?: string,"position": number,"route_id": string,"user_id": string
+                  }
+                  Update: {
+                    "id"?: string,"name"?: string,"note"?: string,"position"?: number,"route_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "route_places_route_fkey"
+      columns: ["user_id","route_id"]
+isOneToOne: false
+      referencedRelation: "routes"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
+                },"routes": {
+                  Row: {
+                    "created_at": string,"id": string,"kind": string,"learned_at": string | null,"name": string,"scene_version": number | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"kind"?: string,"learned_at"?: string | null,"name": string,"scene_version"?: number | null,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"kind"?: string,"learned_at"?: string | null,"name"?: string,"scene_version"?: number | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"lessons": {
                   Row: {
                     "action_template": string | null,"ai_example": string | null,"book_id": string,"core_claim": string | null,"created_at": string,"embedding": string | null,"embedding_model": string | null,"evidence_strength": Database["public"]['Enums']["evidence_strength"] | null,"extracted_by": Database["public"]['Enums']["extracted_by"] | null,"id": string,"mechanism": string | null,"page_ref": number | null,"provenance_quote": string,"rank": number | null,"relevance_floor": Database["public"]['Enums']["relevance_floor_status"],"section_id": string | null,"source_chunk_id": string | null,"status": Database["public"]['Enums']["lesson_status"],"title": string,"user_id": string
