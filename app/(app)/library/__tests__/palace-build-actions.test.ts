@@ -12,6 +12,7 @@ const deletePalace = vi.fn();
 const revalidatePath = vi.fn();
 const draftImages = vi.fn();
 const recordLearnWalk = vi.fn();
+const recordRecallWalk = vi.fn();
 vi.mock("@/lib/self-mastery/palaces/draft-images", () => ({ draftImages: (...a: unknown[]) => draftImages(...a) }));
 vi.mock("@/lib/supabase/auth", () => ({ requireUser: () => requireUser() }));
 vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePath(...a) }));
@@ -25,9 +26,10 @@ vi.mock("@/lib/self-mastery/palaces/store", async (orig) => ({
   removeSpot: (...a: unknown[]) => removeSpot(...a),
   deletePalace: (...a: unknown[]) => deletePalace(...a),
   recordLearnWalk: (...a: unknown[]) => recordLearnWalk(...a),
+  recordRecallWalk: (...a: unknown[]) => recordRecallWalk(...a),
 }));
 
-import { addItems, buildPalace, draftPictures, logLearnWalk, moveItem, removeItem, removePalace, saveItem } from "../palaces/palace-actions";
+import { addItems, buildPalace, draftPictures, logLearnWalk, logRecallWalk, moveItem, removeItem, removePalace, saveItem } from "../palaces/palace-actions";
 
 const R = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 const B = "cccccccc-1111-4111-8111-cccccccccccc";
@@ -190,5 +192,23 @@ describe("logging a learning walk", () => {
     expect(await logLearnWalk(PAL, "forward")).toMatchObject({ ok: false, message: "This palace has no items to walk." });
     recordLearnWalk.mockRejectedValueOnce(new Error("db"));
     expect(await logLearnWalk(PAL, "forward")).toMatchObject({ ok: false });
+  });
+});
+
+describe("logging a recall walk", () => {
+  it("sends only the marks; the score comes from the server", async () => {
+    recordRecallWalk.mockResolvedValueOnce({ total: 3, recalled: 2, missed: [S] });
+    expect(await logRecallWalk(PAL, "forward", [S])).toEqual({ ok: true, total: 3, recalled: 2 });
+    expect(recordRecallWalk).toHaveBeenCalledWith("client", "user-1", PAL, "forward", [S]);
+  });
+  it("bad marks, nothing placed or a failure: says so, nothing claimed", async () => {
+    expect(await logRecallWalk(PAL, "forward", ["not-an-id"])).toMatchObject({ ok: false });
+    expect(await logRecallWalk(PAL, "forward", Array.from({ length: 201 }, () => S))).toMatchObject({ ok: false });
+    expect(recordRecallWalk).not.toHaveBeenCalled();
+    recordRecallWalk.mockResolvedValueOnce(null);
+    expect(await logRecallWalk(PAL, "forward", [])).toMatchObject({ ok: false, message: "This palace has no items to recall." });
+    recordRecallWalk.mockRejectedValueOnce(new Error("db"));
+    expect(await logRecallWalk(PAL, "forward", [])).toMatchObject({ ok: false });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

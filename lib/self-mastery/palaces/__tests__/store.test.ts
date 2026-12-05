@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { LIMITS, createPalace, createRoute, fitText, listPalaces, listRoutes, loadPalace, moveSpot, placeItems, readOwnList, recordLearnWalk, saveRoutePlaces, saveSpot } from "../store";
+import { LIMITS, createPalace, createRoute, fitText, listPalaces, listRoutes, loadPalace, moveSpot, placeItems, readOwnList, recordLearnWalk, recordRecallWalk, saveRoutePlaces, saveSpot } from "../store";
 
 type Call = [string, string, unknown[]];
 /** Each table answers from its own list of replies, in order; every call is recorded with its table. */
@@ -279,5 +279,31 @@ describe("logging a learning walk", () => {
     const r = reads([spot("s1", "p1")]) as Record<string, { data?: unknown; error: unknown }[]>;
     r.palace_walks = [{ error: { code: "x" } }];
     await expect(recordLearnWalk(fakeClient(r).client, "u1", "pal1", "forward")).rejects.toEqual({ code: "x" });
+  });
+});
+
+describe("logging a recall walk", () => {
+  const palaceRow = { id: "pal1", route_id: "r1", title: "T", source: "own", book_id: null, keep: false, ladder_step: 0, due_at: null, last_walk_at: null };
+  const spot = (id: string, place: string | null) => ({ id, place_id: place, lesson_id: null, item: id, detail: "", image: "", image_by: null });
+  const reads = (spots: unknown[]) => ({
+    palaces: [{ data: palaceRow, error: null }],
+    routes: [{ data: routeRow, error: null }],
+    route_places: [{ data: places, error: null }],
+    palace_spots: [{ data: spots, error: null }],
+  });
+
+  it("the score counts placed items; marks for items not placed here are dropped", async () => {
+    const { client, calls } = fakeClient(reads([spot("s1", "p1"), spot("s2", "p2"), spot("s3", null)]));
+    expect(await recordRecallWalk(client, "u1", "pal1", "backward", ["s2", "s3", "elsewhere", "s2"])).toEqual({ total: 2, recalled: 1, missed: ["s2"] });
+    const [walk] = args(calls, "palace_walks", "insert")[0] as [Record<string, unknown>];
+    expect(walk).toMatchObject({ mode: "recall", direction: "backward", total: 2, recalled: 1, missed: ["s2"] });
+    expect(args(calls, "palaces", "update")).toHaveLength(1);
+  });
+
+  it("someone else's palace, or nothing placed: nothing logged", async () => {
+    expect(await recordRecallWalk(fakeClient({ palaces: [{ data: null, error: null }] }).client, "u1", "pal1", "forward", [])).toBeNull();
+    const empty = fakeClient(reads([spot("s3", null)]));
+    expect(await recordRecallWalk(empty.client, "u1", "pal1", "forward", [])).toBeNull();
+    expect(args(empty.calls, "palace_walks", "insert")).toEqual([]);
   });
 });

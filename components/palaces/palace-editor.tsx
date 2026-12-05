@@ -25,11 +25,11 @@ export interface EditorPlace {
  * One palace, place by place. Each item can be edited (its text, a note and the picture that ties it to its place), moved to another place (the item
  * there swaps over) or taken off. Items without a place wait at the end. The palace can be removed after a second press; its route stays.
  */
-export function PalaceEditor({ palaceId, places, unplaced }: { palaceId: string; places: EditorPlace[]; unplaced: Spot[] }) {
+export function PalaceEditor({ palaceId, places, unplaced, startEditing }: { palaceId: string; places: EditorPlace[]; unplaced: Spot[]; startEditing?: string }) {
   const router = useRouter();
   const online = useOnline();
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(startEditing ?? null);
   const [words, setWords] = useState<string | null>(null);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -114,7 +114,7 @@ export function PalaceEditor({ palaceId, places, unplaced }: { palaceId: string;
     <div className="flex flex-col gap-6" data-testid="palace-editor">
       <ol className="flex flex-col gap-2" data-testid="palace-places">
         {places.map((p) => (
-          <li key={p.id} className="flex gap-3 rounded-2xl border border-border/40 bg-card p-4">
+          <li key={p.id} id={p.spot ? `spot-${p.spot.id}` : undefined} className="flex scroll-mt-20 gap-3 rounded-2xl border border-border/40 bg-card p-4">
             <span className="w-7 shrink-0 text-right text-sm tabular-nums text-muted-foreground" aria-hidden>
               {p.position}
             </span>

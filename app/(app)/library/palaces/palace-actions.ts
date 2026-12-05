@@ -17,6 +17,7 @@ import {
   moveSpot,
   readOwnList,
   recordLearnWalk,
+  recordRecallWalk,
   removeSpot,
   renameRoute,
   saveRoutePlaces,
@@ -261,4 +262,21 @@ export async function logLearnWalk(palaceId: string, direction: "forward" | "bac
   }
   refresh();
   return { ok: true };
+}
+
+export type RecallResult = { ok: true; total: number; recalled: number } | { ok: false; message: string };
+
+/** Logs a recall walk the person finished: the items they marked Missed. What they typed or said is never sent. */
+export async function logRecallWalk(palaceId: string, direction: "forward" | "backward", missed: string[]): Promise<RecallResult> {
+  const { supabase, userId } = await requireUser();
+  const input = z.tuple([Id, z.enum(["forward", "backward"]), z.array(Id).max(LIMITS.places)]).safeParse([palaceId, direction, missed]);
+  if (!input.success) return { ok: false, message: "This walk couldn't be read. Nothing was saved." };
+  try {
+    const out = await recordRecallWalk(supabase, userId, ...input.data);
+    if (!out) return { ok: false, message: "This palace has no items to recall." };
+    refresh();
+    return { ok: true, total: out.total, recalled: out.recalled };
+  } catch {
+    return { ok: false, message: "Your score couldn't be saved. Try again." };
+  }
 }

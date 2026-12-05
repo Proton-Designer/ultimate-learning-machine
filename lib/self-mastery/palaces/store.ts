@@ -408,3 +408,30 @@ export async function recordLearnWalk(client: TypedClient, userId: string, palac
   if (seen.error) throw seen.error;
   return true;
 }
+
+/**
+ * Logs one recall walk: the person was shown each place and marked what they got. Places and the count are read from the palace itself; `missed` is
+ * the person's own marks (item ids), kept only where they are items placed on this palace. Null when the palace is not theirs or has nothing placed.
+ */
+export async function recordRecallWalk(
+  client: TypedClient,
+  userId: string,
+  palaceId: string,
+  direction: Direction,
+  missed: readonly string[],
+): Promise<{ total: number; recalled: number; missed: string[] } | null> {
+  const palace = await loadPalace(client, userId, palaceId);
+  if (!palace) return null;
+  const placed = palace.placed.flatMap((p) => (p.spot ? [p.spot.id] : []));
+  if (placed.length === 0) return null;
+  const marked = new Set(missed);
+  const lost = placed.filter((id) => marked.has(id));
+  const total = placed.length;
+  const recalled = total - lost.length;
+  const now = new Date().toISOString();
+  const walk = await client.from("palace_walks").insert({ user_id: userId, palace_id: palaceId, mode: "recall", direction, total, recalled, missed: lost, walked_at: now });
+  if (walk.error) throw walk.error;
+  const seen = await client.from("palaces").update({ last_walk_at: now }).eq("user_id", userId).eq("id", palaceId);
+  if (seen.error) throw seen.error;
+  return { total, recalled, missed: lost };
+}
