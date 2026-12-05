@@ -342,6 +342,13 @@ begin
   insert into public.user_context (user_id, role) values (auth.uid(), 'owner');
   insert into public.lesson_examples (user_id, lesson_id, example) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'for example');
   insert into public.lesson_stories (user_id, lesson_id, title, story) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'A story', 'Once.');
+  -- memory palaces (20261205000100): one of each row, so the two-person and account checks below cover all five tables
+  insert into public.routes (id, user_id, name) values ('a9100000-0000-0000-0000-000000000001', auth.uid(), 'Kitchen');
+  insert into public.route_places (id, user_id, route_id, position, name) values ('a9200000-0000-0000-0000-000000000001', auth.uid(), 'a9100000-0000-0000-0000-000000000001', 1, 'Fridge');
+  insert into public.palaces (id, user_id, route_id, title, source, book_id) values ('a9300000-0000-0000-0000-000000000001', auth.uid(), 'a9100000-0000-0000-0000-000000000001', 'A palace', 'book', 'a1000000-0000-0000-0000-000000000001');
+  insert into public.palace_spots (user_id, palace_id, route_id, place_id, lesson_id, item) values (auth.uid(), 'a9300000-0000-0000-0000-000000000001', 'a9100000-0000-0000-0000-000000000001', 'a9200000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'An idea');
+  insert into public.palace_walks (user_id, palace_id, mode, total) values (auth.uid(), 'a9300000-0000-0000-0000-000000000001', 'learn', 1);
+  perform ulm_test.expect_err($q$insert into public.palace_walks (user_id, palace_id, mode, total) values (auth.uid(), 'a9300000-0000-0000-0000-000000000001', 'recall', 1)$q$, '23514'); -- a recall walk without its count
   insert into public.lesson_angles (user_id, lesson_id, kind, content) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'analogy', '{"text":"Like."}');
   perform ulm_test.expect_err($q$insert into public.lesson_angles (user_id, lesson_id, kind, content) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', 'poem', '{}')$q$, '23514'); -- any kind was accepted
   insert into public.podcast_episodes (user_id, lesson_id, lesson_ids, title, script) values (auth.uid(), 'a4000000-0000-0000-0000-000000000001', array['a4000000-0000-0000-0000-000000000001']::uuid[], 'A part', 'A: Once.');

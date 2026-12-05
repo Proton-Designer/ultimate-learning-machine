@@ -69,6 +69,7 @@ const uuid = () => randomUUID();
 /** Rows for a person in many tables (the ones the study loop and the settings fill), as the person (row security applies). */
 function seed(userId: string): { files: string[] } {
   const b1 = uuid(), b2 = uuid(), sec = uuid(), chunk = uuid(), lesson = uuid(), card = uuid(), promo = uuid();
+  const route = uuid(), place = uuid(), palace = uuid();
   const file1 = `${userId}/${b1}.pdf`;
   psql(`
 begin;
@@ -96,6 +97,11 @@ insert into public.concept_matches (user_id, lesson_a, lesson_b, same, decided_b
 insert into public.user_context (user_id, role) values (auth.uid(), 'owner');
 insert into public.lesson_examples (user_id, lesson_id, example) values (auth.uid(), '${lesson}', 'for example');
 insert into public.lesson_stories (user_id, lesson_id, title, story) values (auth.uid(), '${lesson}', 'A story', 'Once.');
+insert into public.routes (id, user_id, name) values ('${route}', auth.uid(), 'Kitchen');
+insert into public.route_places (id, user_id, route_id, position, name) values ('${place}', auth.uid(), '${route}', 1, 'Fridge');
+insert into public.palaces (id, user_id, route_id, title, source, book_id) values ('${palace}', auth.uid(), '${route}', 'A palace', 'book', '${b1}');
+insert into public.palace_spots (user_id, palace_id, route_id, place_id, lesson_id, item) values (auth.uid(), '${palace}', '${route}', '${place}', '${lesson}', 'An idea');
+insert into public.palace_walks (user_id, palace_id, mode, total) values (auth.uid(), '${palace}', 'learn', 1);
 insert into public.feed_seen (user_id, lesson_id) values (auth.uid(), '${lesson}');
 insert into public.feature_opens (user_id, feature, day) values (auth.uid(), 'feed', current_date);
 insert into public.pair_comparisons (user_id, lesson_a, lesson_b, verdict, reason_a, reason_b, print_a, print_b) select auth.uid(), least('${lesson}'::uuid, l.id), greatest('${lesson}'::uuid, l.id), 'disagree', 'one', 'two', repeat('a', 64), repeat('b', 64) from public.lessons l where l.user_id = auth.uid() and l.id <> '${lesson}' limit 1;
@@ -235,7 +241,7 @@ describe("deleting an account, against the real database and auth service", () =
     expect(total(aBefore)).toBeGreaterThan(15);
     // the tables A has rows in: the more of them, the more the "all gone" check proves
     const filled = Object.entries(aBefore).filter(([, n]) => n > 0).map(([t]) => t);
-    expect(filled).toEqual(expect.arrayContaining(["books", "lessons", "cards", "card_states", "reviews", "lesson_promotions", "lesson_verdicts", "self_explanations", "user_api_keys", "agent_jobs", "ingestion_jobs", "key_check_attempts", "push_subscriptions", "reader_positions", "study_sessions", "concept_matches", "user_context", "lesson_examples", "lesson_stories", "lesson_angles", "book_goals", "book_tests", "book_test_questions", "podcast_episodes", "book_recalls", "book_recall_ideas", "book_rankings", "lesson_importance", "book_prerequisites", "lesson_prerequisites", "concept_comparisons", "comparison_reasons", "pair_comparisons", "pair_searches", "group_members", "group_books", "group_join_tries"]));
+    expect(filled).toEqual(expect.arrayContaining(["books", "lessons", "cards", "card_states", "reviews", "lesson_promotions", "lesson_verdicts", "self_explanations", "user_api_keys", "agent_jobs", "ingestion_jobs", "key_check_attempts", "push_subscriptions", "reader_positions", "study_sessions", "concept_matches", "user_context", "lesson_examples", "lesson_stories", "lesson_angles", "book_goals", "book_tests", "book_test_questions", "podcast_episodes", "book_recalls", "book_recall_ideas", "book_rankings", "lesson_importance", "book_prerequisites", "lesson_prerequisites", "concept_comparisons", "comparison_reasons", "pair_comparisons", "pair_searches", "group_members", "group_books", "group_join_tries", "routes", "route_places", "palaces", "palace_spots", "palace_walks"]));
     console.log(`account test: ${filled.length} tables hold rows of the person to be deleted: ${filled.join(", ")}`);
     await signInThisDevice(A);
     expect(jar.store.size).toBeGreaterThan(0);

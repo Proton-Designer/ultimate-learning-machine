@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Mic } from "lucide-react";
+import { ArrowLeft, Castle, Mic } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { BookCoverChip } from "./book-cover-chip";
 import { MemoryStrengthBar } from "./memory-strength-bar";
@@ -171,6 +171,13 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
             <span className="flex min-w-0 flex-col">
               <span className="text-sm font-medium text-foreground">Podcast</span>
               <span className="text-xs text-muted-foreground">Two invented hosts talk through this book&apos;s lessons, for walking or driving.</span>
+            </span>
+          </Link>
+          <Link href={`/library/palaces/new?book=${bookId}`} className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="palace-link">
+            <Castle className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="flex min-w-0 flex-col">
+              <span className="text-sm font-medium text-foreground">Build a memory palace</span>
+              <span className="text-xs text-muted-foreground">Put this book&apos;s core ideas on a route you know, one per place.</span>
             </span>
           </Link>
           {bookGoal ? <BookGoal bookId={bookId} goal={bookGoal === "failed" ? "failed" : bookGoal.goal} known={bookGoal === "failed" ? [] : bookGoal.known} /> : null}
