@@ -406,7 +406,7 @@ export const placeNames = (house: House): string[] => house.places.map((p) => p.
 
 /**
  * What the house view shows at one place. The 3D scene and the 2D floor plan take the same cards, so tour, walk and recall work in both. `hidden`
- * means the card is there but its lines are not shown yet (recall).
+ * means the card is there but NOTHING of it is shown yet, neither title nor lines (recall: the title is the answer); the view shows "?".
  */
 export interface HouseCard {
   title: string;
