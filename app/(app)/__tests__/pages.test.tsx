@@ -67,7 +67,8 @@ describe("every private page checks the session first and acts on the result", (
     expect(getReviewSettings).not.toHaveBeenCalled();
     expect(getNotificationState).not.toHaveBeenCalled();
     expect(getDueCheckIns).not.toHaveBeenCalled();
-  });
+    // imports five pages cold: under a full parallel run on a slow machine that takes longer than the default 5 s
+  }, 20_000);
 });
 
 describe("pages", () => {

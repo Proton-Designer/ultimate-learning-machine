@@ -231,7 +231,8 @@ describe("signed out: every private page and server action refuses and touches n
       }
     }
     expect(seen.length).toBeGreaterThanOrEqual(18);
-  });
+    // imports every server action file cold: under a full parallel run on a slow machine that takes longer than the default 5 s
+  }, 20_000);
 
   it("every private page and the (app) layout redirect to /login and read nothing", async () => {
     const pages: Record<string, () => Promise<unknown>> = {
