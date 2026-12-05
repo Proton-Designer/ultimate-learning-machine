@@ -197,6 +197,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/settings/about-actions.ts": () => import("@/app/(app)/settings/about-actions"),
       "app/(app)/library/[bookId]/goal-actions.ts": () => import("@/app/(app)/library/[bookId]/goal-actions"),
       "app/(app)/settings/offline-actions.ts": () => import("@/app/(app)/settings/offline-actions"),
+      "app/(app)/library/palaces/palace-actions.ts": () => import("@/app/(app)/library/palaces/palace-actions"),
     };
 
     // A new "use server" file must be added to this test, so it cannot ship without being checked here.
@@ -246,6 +247,14 @@ describe("signed out: every private page and server action refuses and touches n
       "/library/shared": async () => (await import("@/app/(app)/library/shared/page")).default(),
       "/library/ask": async () => (await import("@/app/(app)/library/ask/page")).default(),
       "/library/concepts/two-authors": async () => (await import("@/app/(app)/library/concepts/two-authors/page")).default(),
+      "/library/palaces": async () => (await import("@/app/(app)/library/palaces/page")).default(),
+      "/library/palaces/new": async () => (await import("@/app/(app)/library/palaces/new/page")).default({ searchParams: Promise.resolve({}) }),
+      "/library/palaces/routes/new": async () => (await import("@/app/(app)/library/palaces/routes/new/page")).default(),
+      "/library/palaces/routes/[routeId]": async () => (await import("@/app/(app)/library/palaces/routes/[routeId]/page")).default({ params: Promise.resolve({ routeId: ID }) }),
+      "/library/palaces/[palaceId]": async () =>
+        (await import("@/app/(app)/library/palaces/[palaceId]/page")).default({ params: Promise.resolve({ palaceId: ID }), searchParams: Promise.resolve({}) }),
+      "/library/palaces/[palaceId]/walk": async () =>
+        (await import("@/app/(app)/library/palaces/[palaceId]/walk/page")).default({ params: Promise.resolve({ palaceId: ID }), searchParams: Promise.resolve({ mode: "recall" }) }),
       "/review": async () => (await import("@/app/(app)/review/page")).default(),
       "/review/weak-spots": async () => (await import("@/app/(app)/review/weak-spots/page")).default(),
       "/settings": async () => (await import("@/app/(app)/settings/page")).default(),
@@ -257,7 +266,8 @@ describe("signed out: every private page and server action refuses and touches n
       await expect(run(), `${url} must redirect a signed-out visitor`).rejects.toThrow("NEXT_REDIRECT /login");
       expect(calls, `${url} must not touch the database`).toEqual([]);
     }
-  });
+    // imports every private page once: a cold run on a slow machine takes longer than the default 5 s
+  }, 20_000);
 
   it("the data readers behind the pages also refuse", async () => {
     const lib = await import("@/lib/self-mastery/get-library");

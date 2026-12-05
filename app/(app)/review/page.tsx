@@ -14,21 +14,29 @@ import { getGoalPoints, getXp } from "@/lib/self-mastery/xp/get-xp";
 import { XpCard } from "@/components/self-mastery/xp-card";
 import { CheckInList } from "@/components/promotions/verdict-card";
 import { getDueCheckIns } from "@/lib/promotions/read";
+import { createClient } from "@/lib/supabase/server";
+import { listDuePalaces } from "@/lib/self-mastery/palaces/store";
+import { DuePalaces } from "@/components/palaces/due-palaces";
 
 export const metadata = { title: "Review · ULM" };
 
 export default async function ReviewPage() {
-  await requirePageUser();
+  const user = await requirePageUser();
   const dueSummary = await getDueSummary();
   // A secondary card: if a part of it cannot be read the page still works and the card says which part.
   const [calibration, sure] = dueSummary?.hasBooks ? await Promise.all([getCalibration().catch(() => null), getSureMisses().catch(() => null)]) : [null, null];
   // what was tried and is ready to be answered; a failed read is said, never shown as "nothing due"
   const checkIns = await getDueCheckIns().catch(() => null);
+  // palaces can hold the person's own lists, so they are due with or without books; a failed read is said by the card
+  const duePalaces = await createClient()
+    .then((client) => listDuePalaces(client, user.id, new Date()))
+    .catch(() => null);
   const [xp, streak, goals] = dueSummary?.hasBooks ? await Promise.all([getXp().catch(() => null), getStreak().catch(() => null), getGoalPoints().catch(() => "failed" as const)]) : [null, null, null];
 
   return (
     <PageContainer className="max-w-2xl">
       <PageHeader title="Review" description="Answer from memory, then check yourself. Cards come back when you are about to forget them." />
+      <DuePalaces due={duePalaces} />
       {dueSummary && dueSummary.hasBooks ? (
         <>
           <SessionEntryCard dueSummary={dueSummary} />

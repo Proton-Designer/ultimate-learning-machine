@@ -4,7 +4,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import { isTableMissing } from "@/lib/self-mastery/own-context/store";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import { loadBookRanking } from "@/lib/self-mastery/ranking/store";
-import { nextRung, type Rung } from "./ladder";
+import { isDue, nextRung, type Rung } from "./ladder";
 import { coreFirst, type Tier } from "@/lib/self-mastery/ranking/rules";
 
 type TypedClient = SupabaseClient<Database>;
@@ -443,4 +443,77 @@ async function markWalked(client: TypedClient, userId: string, palaceId: string,
   const change = rung ? { last_walk_at: now, ladder_step: rung.step, due_at: rung.dueAt?.toISOString() ?? null } : { last_walk_at: now };
   const { error } = await client.from("palaces").update(change).eq("user_id", userId).eq("id", palaceId);
   if (error) throw error;
+}
+
+// ---------- review
+
+export interface DuePalace {
+  id: string;
+  title: string;
+  spotCount: number;
+  ladderStep: number;
+  dueAt: string;
+}
+
+/** The person's palaces that are due now, longest overdue first. `available` false before the database file. */
+export async function listDuePalaces(client: TypedClient, userId: string, now: Date): Promise<{ available: boolean; palaces: DuePalace[] }> {
+  const all = await listPalaces(client, userId);
+  const due = all.palaces
+    .filter((p): p is ListedPalace & { dueAt: string } => p.dueAt !== null && p.spotCount > 0 && isDue(p.dueAt, now))
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
+    .map((p) => ({ id: p.id, title: p.title, spotCount: p.spotCount, ladderStep: p.ladderStep, dueAt: p.dueAt }));
+  return { available: all.available, palaces: due };
+}
+
+export interface MissedPlace {
+  palaceId: string;
+  palaceTitle: string;
+  spotId: string;
+  place: string;
+  item: string;
+  walkedAt: string;
+}
+
+/** How many recent recall walks are read to find each palace's latest one. */
+const RECENT_WALKS = 500;
+
+/**
+ * Places missed in each palace's latest recall walk, newest walk first. A place leaves when a later recall walk of its palace gets it. Items since
+ * removed are left out. `available` false before the database file.
+ */
+export async function listMissedPlaces(client: TypedClient, userId: string): Promise<{ available: boolean; places: MissedPlace[] }> {
+  const walks = await client.from("palace_walks").select("palace_id, missed, walked_at").eq("user_id", userId).eq("mode", "recall").order("walked_at", { ascending: false }).limit(RECENT_WALKS);
+  if (walks.error) {
+    if (isTableMissing(walks.error)) return { available: false, places: [] };
+    throw walks.error;
+  }
+  const latest = new Map<string, { missed: string[]; walkedAt: string }>();
+  for (const w of walks.data ?? []) if (!latest.has(w.palace_id)) latest.set(w.palace_id, { missed: w.missed ?? [], walkedAt: w.walked_at });
+  const wanted = [...latest.values()].flatMap((w) => w.missed);
+  if (wanted.length === 0) return { available: true, places: [] };
+
+  const spots = await client.from("palace_spots").select("id, palace_id, place_id, item").eq("user_id", userId).in("id", wanted);
+  if (spots.error) throw spots.error;
+  const placeIds = (spots.data ?? []).flatMap((s) => (s.place_id ? [s.place_id] : []));
+  const [places, palaces] = await Promise.all([
+    placeIds.length ? client.from("route_places").select("id, name").eq("user_id", userId).in("id", placeIds) : Promise.resolve({ data: [], error: null }),
+    client.from("palaces").select("id, title").eq("user_id", userId).in("id", [...latest.keys()]),
+  ]);
+  if (places.error) throw places.error;
+  if (palaces.error) throw palaces.error;
+  const placeName = new Map((places.data ?? []).map((p) => [p.id, p.name]));
+  const title = new Map((palaces.data ?? []).map((p) => [p.id, p.title]));
+  const spot = new Map((spots.data ?? []).map((s) => [s.id, s]));
+
+  const out: MissedPlace[] = [];
+  for (const [palaceId, walk] of latest) {
+    if (!title.has(palaceId)) continue;
+    for (const id of walk.missed) {
+      const s = spot.get(id);
+      // still on this palace and still on a place
+      if (!s || s.palace_id !== palaceId || !s.place_id) continue;
+      out.push({ palaceId, palaceTitle: title.get(palaceId)!, spotId: id, place: placeName.get(s.place_id) ?? "", item: s.item, walkedAt: walk.walkedAt });
+    }
+  }
+  return { available: true, places: out };
 }

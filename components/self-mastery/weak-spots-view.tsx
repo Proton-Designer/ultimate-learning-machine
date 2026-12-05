@@ -6,6 +6,10 @@ import { DRILL_MAX } from "@/lib/self-mastery/weak-spots/limits";
 import { LOOK_BACK, MISSES_TO_LIST } from "@/lib/self-mastery/weak-spots/rule";
 import type { WeakSpot } from "@/lib/self-mastery/weak-spots/store";
 import { DrillButton } from "./drill-button";
+import type { MissedPlace } from "@/lib/self-mastery/palaces/store";
+import { MissedPlaces } from "@/components/palaces/missed-places";
+
+type Missed = { available: boolean; places: MissedPlace[] } | null;
 
 export const FAILED_WORDS = "Your weak spots couldn't be loaded just now. Reload to try again.";
 export const RULE_WORDS = `An idea is listed when you pressed Again on it ${MISSES_TO_LIST} times in its last ${LOOK_BACK} answers, or once after saying you were sure. It leaves when you answer it Good or Easy on a later day.`;
@@ -30,17 +34,18 @@ function Frame({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function WeakSpotsFailed() {
+export function WeakSpotsFailed({ missed = { available: false, places: [] } }: { missed?: Missed }) {
   return (
     <Frame>
       <p className="text-sm" role="alert">
         {FAILED_WORDS}
       </p>
+      <MissedPlaces missed={missed} />
     </Frame>
   );
 }
 
-export function WeakSpotsView({ spots }: { spots: WeakSpot[] }) {
+export function WeakSpotsView({ spots, missed = { available: false, places: [] } }: { spots: WeakSpot[]; missed?: Missed }) {
   const sure = spots.filter((s) => s.sureMiss).length;
   return (
     <Frame>
@@ -75,6 +80,7 @@ export function WeakSpotsView({ spots }: { spots: WeakSpot[] }) {
           </ul>
         </>
       )}
+      <MissedPlaces missed={missed} />
     </Frame>
   );
 }

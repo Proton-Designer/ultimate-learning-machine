@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BookOpen, Castle, Headphones, Network, MessageCircleQuestion, Users } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
+import { Button } from "@/components/ui/button";
 import { BookCoverChip } from "./book-cover-chip";
 import { MemoryStrengthBar } from "./memory-strength-bar";
 import { formatDay } from "@/lib/self-mastery/book-test/dates";
@@ -69,6 +70,12 @@ export async function SelfMasteryLibrary() {
         description="Your books and what you remember from them."
         actions={
           <>
+            <Button asChild size="sm" variant="outline">
+              <Link href="/library/palaces/new" data-testid="build-palace-header">
+                <Castle aria-hidden />
+                Build a palace
+              </Link>
+            </Button>
             <ImportReaderDialog />
             {canAddBooks ? <UploadBookDialog /> : null}
           </>

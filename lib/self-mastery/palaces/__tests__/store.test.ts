@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { LIMITS, createPalace, createRoute, fitText, listPalaces, listRoutes, loadPalace, moveSpot, placeItems, readOwnList, recordLearnWalk, recordRecallWalk, saveRoutePlaces, saveSpot } from "../store";
+import { LIMITS, createPalace, listDuePalaces, listMissedPlaces, createRoute, fitText, listPalaces, listRoutes, loadPalace, moveSpot, placeItems, readOwnList, recordLearnWalk, recordRecallWalk, saveRoutePlaces, saveSpot } from "../store";
 
 type Call = [string, string, unknown[]];
 /** Each table answers from its own list of replies, in order; every call is recorded with its table. */
@@ -334,5 +334,55 @@ describe("logging a recall walk", () => {
     const empty = fakeClient(reads([spot("s3", null)]));
     expect(await recordRecallWalk(empty.client, "u1", "pal1", "forward", [])).toBeNull();
     expect(args(empty.calls, "palace_walks", "insert")).toEqual([]);
+  });
+});
+
+describe("for the Review page", () => {
+  const row = (id: string, due: string | null, step = 2) => ({ id, route_id: "r1", title: id, source: "own", book_id: null, keep: false, ladder_step: step, due_at: due, last_walk_at: null });
+  const now = new Date("2026-12-05T12:00:00Z");
+
+  it("due palaces: only those due now and holding items, longest overdue first", async () => {
+    const { client } = fakeClient({
+      palaces: [{ data: [row("later", "2026-12-06T00:00:00Z"), row("due2", "2026-12-05T11:00:00Z"), row("due1", "2026-12-01T00:00:00Z"), row("never", null, 0), row("empty", "2026-12-01T00:00:00Z")], error: null }],
+      routes: [{ data: [{ id: "r1", name: "Kitchen" }], error: null }],
+      palace_spots: [{ data: ["later", "due2", "due1", "never"].map((p) => ({ palace_id: p })), error: null }],
+    });
+    const out = await listDuePalaces(client, "u1", now);
+    expect(out.palaces.map((p) => p.id)).toEqual(["due1", "due2"]);
+    expect(out.palaces[0]).toMatchObject({ spotCount: 1, ladderStep: 2 });
+  });
+
+  it("due palaces before the database file: not set up", async () => {
+    const { client } = fakeClient({ palaces: [{ data: null, error: { code: "42P01" } }] });
+    expect(await listDuePalaces(client, "u1", now)).toEqual({ available: false, palaces: [] });
+  });
+
+  it("missed places: from each palace's latest recall only; removed or unplaced items left out", async () => {
+    const { client, calls } = fakeClient({
+      palace_walks: [
+        {
+          data: [
+            { palace_id: "A", missed: ["s1", "s2", "gone"], walked_at: "2026-12-05T10:00:00Z" },
+            { palace_id: "A", missed: ["old"], walked_at: "2026-12-04T10:00:00Z" },
+            { palace_id: "B", missed: [], walked_at: "2026-12-03T10:00:00Z" },
+            { palace_id: "B", missed: ["sB"], walked_at: "2026-12-02T10:00:00Z" },
+          ],
+          error: null,
+        },
+      ],
+      palace_spots: [{ data: [{ id: "s1", palace_id: "A", place_id: "p1", item: "Milk" }, { id: "s2", palace_id: "A", place_id: null, item: "Eggs" }], error: null }],
+      route_places: [{ data: [{ id: "p1", name: "Fridge" }], error: null }],
+      palaces: [{ data: [{ id: "A", title: "Shopping" }, { id: "B", title: "Other" }], error: null }],
+    });
+    expect((await listMissedPlaces(client, "u1")).places).toEqual([{ palaceId: "A", palaceTitle: "Shopping", spotId: "s1", place: "Fridge", item: "Milk", walkedAt: "2026-12-05T10:00:00Z" }]);
+    expect(args(calls, "palace_spots", "in")[0]).toEqual(["id", ["s1", "s2", "gone"]]);
+  });
+
+  it("missed places: none missed reads nothing more; before the database file, not set up", async () => {
+    const none = fakeClient({ palace_walks: [{ data: [{ palace_id: "A", missed: [], walked_at: "x" }], error: null }] });
+    expect(await listMissedPlaces(none.client, "u1")).toEqual({ available: true, places: [] });
+    expect(args(none.calls, "palace_spots", "select")).toEqual([]);
+    const missing = fakeClient({ palace_walks: [{ data: null, error: { code: "PGRST205" } }] });
+    expect(await listMissedPlaces(missing.client, "u1")).toEqual({ available: false, places: [] });
   });
 });
