@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Footprints } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import type { PalaceDetail } from "@/lib/self-mastery/palaces/store";
@@ -19,6 +20,14 @@ export function PalacePage({ palace }: { palace: PalaceDetail }) {
         title={palace.title}
         description={`${count} ${count === 1 ? "item" : "items"} on ${palace.route.name}. Picture each item at its place, as big, odd and alive as you can.`}
       />
+      {count > 0 ? (
+        <Button asChild className="w-fit">
+          <Link href={`/library/palaces/${palace.id}/walk`} data-testid="walk-link">
+            <Footprints aria-hidden />
+            Walk it
+          </Link>
+        </Button>
+      ) : null}
       <DraftPictures palaceId={palace.id} empty={palace.placed.filter((p) => p.spot && !p.spot.image).length} />
       <PalaceEditor
         palaceId={palace.id}

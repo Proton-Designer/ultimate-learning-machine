@@ -11,6 +11,7 @@ const removeSpot = vi.fn();
 const deletePalace = vi.fn();
 const revalidatePath = vi.fn();
 const draftImages = vi.fn();
+const recordLearnWalk = vi.fn();
 vi.mock("@/lib/self-mastery/palaces/draft-images", () => ({ draftImages: (...a: unknown[]) => draftImages(...a) }));
 vi.mock("@/lib/supabase/auth", () => ({ requireUser: () => requireUser() }));
 vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePath(...a) }));
@@ -23,9 +24,10 @@ vi.mock("@/lib/self-mastery/palaces/store", async (orig) => ({
   addSpots: (...a: unknown[]) => addSpots(...a),
   removeSpot: (...a: unknown[]) => removeSpot(...a),
   deletePalace: (...a: unknown[]) => deletePalace(...a),
+  recordLearnWalk: (...a: unknown[]) => recordLearnWalk(...a),
 }));
 
-import { addItems, buildPalace, draftPictures, moveItem, removeItem, removePalace, saveItem } from "../palaces/palace-actions";
+import { addItems, buildPalace, draftPictures, logLearnWalk, moveItem, removeItem, removePalace, saveItem } from "../palaces/palace-actions";
 
 const R = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 const B = "cccccccc-1111-4111-8111-cccccccccccc";
@@ -173,5 +175,20 @@ describe("drafting pictures", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
     expect(await draftPictures("x")).toEqual({ status: "blocked", blocker: "not_found" });
     expect(draftImages).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("logging a learning walk", () => {
+  it("logs the direction for the session's own person; bad input, nothing placed or a failure: says so", async () => {
+    recordLearnWalk.mockResolvedValueOnce(true);
+    expect(await logLearnWalk(PAL, "backward")).toEqual({ ok: true });
+    expect(recordLearnWalk).toHaveBeenCalledWith("client", "user-1", PAL, "backward");
+    expect(await logLearnWalk(PAL, "sideways" as never)).toMatchObject({ ok: false });
+    expect(await logLearnWalk("x", "forward")).toMatchObject({ ok: false });
+    expect(recordLearnWalk).toHaveBeenCalledTimes(1);
+    recordLearnWalk.mockResolvedValueOnce(false);
+    expect(await logLearnWalk(PAL, "forward")).toMatchObject({ ok: false, message: "This palace has no items to walk." });
+    recordLearnWalk.mockRejectedValueOnce(new Error("db"));
+    expect(await logLearnWalk(PAL, "forward")).toMatchObject({ ok: false });
   });
 });

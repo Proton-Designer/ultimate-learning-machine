@@ -16,6 +16,7 @@ import {
   listRoutes,
   moveSpot,
   readOwnList,
+  recordLearnWalk,
   removeSpot,
   renameRoute,
   saveRoutePlaces,
@@ -42,6 +43,7 @@ const refresh = () => {
   revalidatePath("/library/palaces");
   revalidatePath("/library/palaces/routes/[routeId]", "page");
   revalidatePath("/library/palaces/[palaceId]", "page");
+  revalidatePath("/library/palaces/[palaceId]/walk", "page");
 };
 const failure = (error: unknown): Extract<RouteResult, { ok: false }> => {
   const code = typeof error === "object" && error !== null ? (error as { code?: string }).code : undefined;
@@ -245,4 +247,18 @@ export async function draftPictures(palaceId: string): Promise<DraftResult> {
   const result = await draftImages(supabase, userId, id.data);
   if (result.status === "drafted") refresh();
   return result;
+}
+
+/** Logs a learning walk the person finished, forward or backward. */
+export async function logLearnWalk(palaceId: string, direction: "forward" | "backward"): Promise<ChangeResult> {
+  const { supabase, userId } = await requireUser();
+  const input = z.tuple([Id, z.enum(["forward", "backward"])]).safeParse([palaceId, direction]);
+  if (!input.success) return { ok: false, message: "This palace isn't there any more." };
+  try {
+    if (!(await recordLearnWalk(supabase, userId, ...input.data))) return { ok: false, message: "This palace has no items to walk." };
+  } catch {
+    return { ok: false, message: "Your walk couldn't be saved. The walk itself still counts in your head." };
+  }
+  refresh();
+  return { ok: true };
 }

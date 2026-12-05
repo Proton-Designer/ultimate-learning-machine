@@ -387,3 +387,24 @@ export async function removeSpot(client: TypedClient, userId: string, palaceId: 
   const { error } = await client.from("palace_spots").delete().eq("user_id", userId).eq("palace_id", palaceId).eq("id", spotId);
   if (error) throw error;
 }
+
+// ---------- walks
+
+export type Direction = "forward" | "backward";
+
+/**
+ * Logs one learning walk through a palace (forward or backward) and when it was last walked. The number of places walked is counted here from the
+ * palace itself (its placed items), not taken from the screen. False when the palace is not the person's, or has no placed item to walk.
+ */
+export async function recordLearnWalk(client: TypedClient, userId: string, palaceId: string, direction: Direction): Promise<boolean> {
+  const palace = await loadPalace(client, userId, palaceId);
+  if (!palace) return false;
+  const total = palace.placed.filter((p) => p.spot).length;
+  if (total === 0) return false;
+  const now = new Date().toISOString();
+  const walk = await client.from("palace_walks").insert({ user_id: userId, palace_id: palaceId, mode: "learn", direction, total, walked_at: now });
+  if (walk.error) throw walk.error;
+  const seen = await client.from("palaces").update({ last_walk_at: now }).eq("user_id", userId).eq("id", palaceId);
+  if (seen.error) throw seen.error;
+  return true;
+}
