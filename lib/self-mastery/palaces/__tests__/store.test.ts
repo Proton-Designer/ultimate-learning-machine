@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { LIMITS, createPalace, createRoute, fitText, listPalaces, listRoutes, loadPalace, placeItems, saveRoutePlaces } from "../store";
+import { LIMITS, createPalace, createRoute, fitText, listPalaces, listRoutes, loadPalace, moveSpot, placeItems, readOwnList, saveRoutePlaces, saveSpot } from "../store";
 
 type Call = [string, string, unknown[]];
 /** Each table answers from its own list of replies, in order; every call is recorded with its table. */
@@ -184,5 +184,67 @@ describe("palaces", () => {
     expect(args(calls, "palaces", "eq")).toEqual([["user_id", "u1"]]);
     const missing = fakeClient({ palaces: [{ data: null, error: { code: "42P01" } }] });
     expect(await listPalaces(missing.client, "u1")).toEqual({ available: false, palaces: [] });
+  });
+});
+
+describe("changing a palace's items", () => {
+  /** Like fakeClient, with `update` as well. */
+  function client2(replies: Record<string, { data?: unknown; error: unknown }[]>) {
+    const calls: Call[] = [];
+    const from = vi.fn((table: string) => {
+      const b: Record<string, unknown> = {};
+      for (const name of ["select", "eq", "in", "is", "order", "update", "insert", "delete", "maybeSingle"]) {
+        b[name] = (...a: unknown[]) => {
+          calls.push([table, name, a]);
+          return b;
+        };
+      }
+      b.then = (resolve: (v: unknown) => unknown) => Promise.resolve(replies[table]?.shift() ?? { data: [], error: null }).then(resolve);
+      return b;
+    });
+    return { client: { from } as never, calls };
+  }
+
+  it("reads an own list: one item per line, blanks out, a colon starts the note", () => {
+    expect(readOwnList("Milk\r\n\n  Bread : seeded \n: no item\nhttp://x")).toEqual([
+      { item: "Milk" },
+      { item: "Bread", detail: "seeded" },
+      { item: ": no item" },
+      { item: "http", detail: "//x" },
+    ]);
+  });
+
+  it("a move onto a taken place swaps, never with two items on one place", async () => {
+    const { client, calls } = client2({
+      palace_spots: [
+        {
+          data: [
+            { id: "s1", place_id: "p1" },
+            { id: "s2", place_id: "p2" },
+          ],
+          error: null,
+        },
+      ],
+    });
+    expect(await moveSpot(client, "u", "pal", "s1", "p2")).toBe(true);
+    expect(args(calls, "palace_spots", "update")).toEqual([[{ place_id: null }], [{ place_id: "p2" }], [{ place_id: "p1" }]]);
+  });
+
+  it("a move onto a free place is one write; someone else's item is not moved", async () => {
+    const one = client2({ palace_spots: [{ data: [{ id: "s1", place_id: "p1" }], error: null }] });
+    expect(await moveSpot(one.client, "u", "pal", "s1", "p3")).toBe(true);
+    expect(args(one.calls, "palace_spots", "update")).toEqual([[{ place_id: "p3" }]]);
+    const none = client2({ palace_spots: [{ data: [], error: null }] });
+    expect(await moveSpot(none.client, "u", "pal", "s9", "p3")).toBe(false);
+    expect(args(none.calls, "palace_spots", "update")).toEqual([]);
+  });
+
+  it("a picture written by the person is theirs; an empty one has no maker", async () => {
+    const a = client2({ palace_spots: [{ data: [{ id: "s1" }], error: null }] });
+    expect(await saveSpot(a.client, "u", "pal", "s1", { item: " Milk ", detail: "", image: "A cow" })).toBe(true);
+    expect(args(a.calls, "palace_spots", "update")[0]).toEqual([{ item: "Milk", detail: "", image: "A cow", image_by: "me" }]);
+    const b = client2({ palace_spots: [{ data: [], error: null }] });
+    expect(await saveSpot(b.client, "u", "pal", "s1", { item: "Milk", detail: "", image: "  " })).toBe(false);
+    expect(args(b.calls, "palace_spots", "update")[0]).toEqual([{ item: "Milk", detail: "", image: "", image_by: null }]);
   });
 });

@@ -4,7 +4,24 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/supabase/auth";
 import { isTableMissing } from "@/lib/self-mastery/own-context/store";
-import { LIMITS, createRoute, deleteRoute, fitText, listRoutes, renameRoute, saveRoutePlaces } from "@/lib/self-mastery/palaces/store";
+import {
+  LIMITS,
+  addSpots,
+  bookIdeas,
+  createPalace,
+  createRoute,
+  deletePalace,
+  deleteRoute,
+  fitText,
+  listRoutes,
+  moveSpot,
+  readOwnList,
+  removeSpot,
+  renameRoute,
+  saveRoutePlaces,
+  saveSpot,
+  type NewItem,
+} from "@/lib/self-mastery/palaces/store";
 import { STARTERS, type StarterKind } from "@/lib/self-mastery/palaces/starters";
 
 /** Routes for memory palaces. WHO comes from the session first; no person id is taken. Every answer is a value the screen can show; nothing is thrown to it. */
@@ -23,8 +40,9 @@ const Kind = z.enum(["body", "car"]);
 const refresh = () => {
   revalidatePath("/library/palaces");
   revalidatePath("/library/palaces/routes/[routeId]", "page");
+  revalidatePath("/library/palaces/[palaceId]", "page");
 };
-const failure = (error: unknown): RouteResult => {
+const failure = (error: unknown): Extract<RouteResult, { ok: false }> => {
   const code = typeof error === "object" && error !== null ? (error as { code?: string }).code : undefined;
   return isTableMissing({ code }) ? { ok: false, reason: "not_set_up", message: NOT_SET_UP } : { ok: false, reason: "failed", message: FAILED };
 };
@@ -85,6 +103,134 @@ export async function removeRoute(routeId: string): Promise<RemoveResult> {
     return code === "23503"
       ? { ok: false, reason: "in_use", message: "A palace still uses this route. Move or remove that palace first." }
       : { ok: false, reason: "failed", message: "Couldn't remove the route. Try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
+// ---------- palaces
+
+export type PalaceResult = { ok: true; palaceId: string } | { ok: false; reason: "not_set_up" | "invalid" | "not_found" | "failed"; message: string };
+export type ChangeResult = { ok: true } | { ok: false; message: string };
+
+const MAX_LIST_CHARS = 60_000;
+const PalaceIn = z.object({
+  routeId: Id,
+  title: z.string().max(1000),
+  source: z.enum(["book", "own"]),
+  bookId: Id.optional(),
+  count: z.number().int().min(1).max(LIMITS.places).optional(),
+  list: z.string().max(MAX_LIST_CHARS).optional(),
+  keep: z.boolean().optional(),
+});
+const SpotIn = z.object({ item: z.string().max(1000), detail: z.string().max(4000), image: z.string().max(2000) });
+const CHANGE_FAILED: ChangeResult = { ok: false, message: "Couldn't save that change. Try again." };
+const GONE: ChangeResult = { ok: false, message: "This item isn't there any more. Reload the page." };
+
+/**
+ * A new palace on one of the person's routes. From a book, the server reads the book's ideas itself (core first) and takes the first `count`;
+ * nothing the screen sends stands in for them. From the person's own list, one item per line.
+ */
+export async function buildPalace(input: { routeId: string; title: string; source: "book" | "own"; bookId?: string; count?: number; list?: string; keep?: boolean }): Promise<PalaceResult> {
+  const { supabase, userId } = await requireUser();
+  const parsed = PalaceIn.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "invalid", message: "That palace couldn't be read. Nothing was saved." };
+  const { routeId, source, bookId, count, list, keep } = parsed.data;
+  try {
+    let items: NewItem[];
+    let title = parsed.data.title;
+    if (source === "book") {
+      if (!bookId) return { ok: false, reason: "invalid", message: "Pick a book." };
+      const book = await bookIdeas(supabase, userId, bookId);
+      if (!book) return { ok: false, reason: "not_found", message: "That book isn't ready or isn't there any more." };
+      if (book.ideas.length === 0) return { ok: false, reason: "invalid", message: "That book has no ideas to place yet." };
+      items = book.ideas.slice(0, count ?? book.ideas.length).map((i) => ({ item: i.title, detail: i.claim, lessonId: i.lessonId }));
+      if (!fitText(title, LIMITS.title)) title = book.title;
+    } else {
+      items = readOwnList(list ?? "");
+      if (items.length === 0) return { ok: false, reason: "invalid", message: "Write at least one item, one per line." };
+    }
+    if (!fitText(title, LIMITS.title)) return { ok: false, reason: "invalid", message: "Give the palace a title." };
+    if (items.length > LIMITS.places) return { ok: false, reason: "invalid", message: `A palace holds at most ${LIMITS.places} items.` };
+    const palaceId = await createPalace(supabase, userId, { routeId, title, source, bookId: source === "book" ? bookId : null, keep, items });
+    refresh();
+    return { ok: true, palaceId };
+  } catch (error) {
+    if (error instanceof Error && error.message === "no such route") return { ok: false, reason: "not_found", message: "That route isn't there any more." };
+    const out = failure(error);
+    return out.reason === "not_set_up" ? out : { ...out, message: "Couldn't make the palace. Try again." };
+  }
+}
+
+/** Puts an item on another place of the palace's route (swapping with the item there), or takes it off (placeId null). */
+export async function moveItem(palaceId: string, spotId: string, placeId: string | null): Promise<ChangeResult> {
+  const { supabase, userId } = await requireUser();
+  const ids = z.tuple([Id, Id, Id.nullable()]).safeParse([palaceId, spotId, placeId]);
+  if (!ids.success) return GONE;
+  try {
+    if (!(await moveSpot(supabase, userId, ...ids.data))) return GONE;
+  } catch {
+    return CHANGE_FAILED;
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** Changes an item's text, detail and the image that links it to its place. */
+export async function saveItem(palaceId: string, spotId: string, spot: { item: string; detail: string; image: string }): Promise<ChangeResult> {
+  const { supabase, userId } = await requireUser();
+  const ids = z.tuple([Id, Id]).safeParse([palaceId, spotId]);
+  const body = SpotIn.safeParse(spot);
+  if (!ids.success || !body.success) return GONE;
+  if (!fitText(body.data.item, LIMITS.item)) return { ok: false, message: "An item can't be empty. Remove it instead." };
+  try {
+    if (!(await saveSpot(supabase, userId, ids.data[0], ids.data[1], body.data))) return GONE;
+  } catch {
+    return CHANGE_FAILED;
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** Adds items (one per line) to the palace's free places. */
+export async function addItems(palaceId: string, list: string): Promise<ChangeResult> {
+  const { supabase, userId } = await requireUser();
+  const id = Id.safeParse(palaceId);
+  const text = z.string().max(MAX_LIST_CHARS).safeParse(list);
+  if (!id.success || !text.success) return GONE;
+  const items = readOwnList(text.data);
+  if (items.length === 0) return { ok: false, message: "Write at least one item, one per line." };
+  try {
+    if (!(await addSpots(supabase, userId, id.data, items))) return { ok: false, message: "This palace isn't there any more." };
+  } catch (error) {
+    return error instanceof Error && error.message.startsWith("a palace holds") ? { ok: false, message: `A palace holds at most ${LIMITS.places} items.` } : CHANGE_FAILED;
+  }
+  refresh();
+  return { ok: true };
+}
+
+export async function removeItem(palaceId: string, spotId: string): Promise<ChangeResult> {
+  const { supabase, userId } = await requireUser();
+  const ids = z.tuple([Id, Id]).safeParse([palaceId, spotId]);
+  if (!ids.success) return GONE;
+  try {
+    await removeSpot(supabase, userId, ...ids.data);
+  } catch {
+    return CHANGE_FAILED;
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** Removes a palace with its items and walks. Its route stays. */
+export async function removePalace(palaceId: string): Promise<ChangeResult> {
+  const { supabase, userId } = await requireUser();
+  const id = Id.safeParse(palaceId);
+  if (!id.success) return { ok: false, message: "This palace isn't there any more." };
+  try {
+    await deletePalace(supabase, userId, id.data);
+  } catch {
+    return { ok: false, message: "Couldn't remove the palace. Try again." };
   }
   refresh();
   return { ok: true };

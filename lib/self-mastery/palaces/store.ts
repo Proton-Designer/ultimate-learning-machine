@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { isTableMissing } from "@/lib/self-mastery/own-context/store";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
+import { loadBookRanking } from "@/lib/self-mastery/ranking/store";
+import { coreFirst, type Tier } from "@/lib/self-mastery/ranking/rules";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -270,5 +272,118 @@ export async function createPalace(
 /** Removes a palace, its spots and its walks. Its route stays. */
 export async function deletePalace(client: TypedClient, userId: string, palaceId: string): Promise<void> {
   const { error } = await client.from("palaces").delete().eq("user_id", userId).eq("id", palaceId);
+  if (error) throw error;
+}
+
+// ---------- what goes into a palace
+
+export interface BookIdea {
+  lessonId: string;
+  title: string;
+  claim: string;
+  tier: Tier | null;
+}
+
+/** The person's books that are ready and not in the bin, newest first: the ones a palace can be made from. */
+export async function listReadyBooks(client: TypedClient, userId: string): Promise<{ id: string; title: string }[]> {
+  const { data, error } = await client.from("books").select("id, title").eq("user_id", userId).eq("status", "ready").is("deleted_at", null).order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []).map((b) => ({ id: b.id, title: b.title }));
+}
+
+/**
+ * A ready book's active ideas in the order a palace takes them: core first, then useful, then nice to know, then unranked (the book's own ranking,
+ * when there is one); within each, the book's own order (rank, then title). Null when it is not one of the person's ready books.
+ */
+export async function bookIdeas(client: TypedClient, userId: string, bookId: string): Promise<{ title: string; ideas: BookIdea[] } | null> {
+  const book = await client.from("books").select("id, title").eq("user_id", userId).eq("id", bookId).eq("status", "ready").is("deleted_at", null).maybeSingle();
+  if (book.error) throw book.error;
+  if (!book.data) return null;
+  const lessons = await client
+    .from("lessons")
+    .select("id, title, core_claim, rank")
+    .eq("user_id", userId)
+    .eq("book_id", bookId)
+    .eq("status", "active")
+    .order("rank", { ascending: true, nullsFirst: false })
+    .order("title", { ascending: true });
+  if (lessons.error) throw lessons.error;
+  const ranking = await loadBookRanking(client, userId, bookId).catch(() => ({ available: false }) as const);
+  const tierOf = new Map(ranking.available && ranking.rankedAt ? [...ranking.byLesson].map(([id, r]) => [id, r.tier] as const) : []);
+  const ideas = (lessons.data ?? []).map((l) => ({ lessonId: l.id, title: l.title, claim: l.core_claim ?? "", tier: tierOf.get(l.id) ?? null }));
+  return { title: book.data.title, ideas: coreFirst(ideas, (i) => i.tier ?? undefined) };
+}
+
+/** A typed list as items: one per line, blanks left out; text after the first colon is the item's detail ("Milk: the oat one"). Pure. */
+export function readOwnList(text: string): NewItem[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const at = line.indexOf(":");
+      return at > 0 ? { item: line.slice(0, at).trim(), detail: line.slice(at + 1).trim() } : { item: line };
+    })
+    .filter((it) => it.item.length > 0);
+}
+
+// ---------- changing a palace
+
+/**
+ * Puts one of a palace's items on a place of its route, or takes it off (placeId null). If another item is on that place, the two swap. Three
+ * small writes in an order that never puts two items on one place: the other item is taken off first, then this one moves, then the other takes
+ * this one's old place.
+ */
+export async function moveSpot(client: TypedClient, userId: string, palaceId: string, spotId: string, placeId: string | null): Promise<boolean> {
+  const spots = await client.from("palace_spots").select("id, place_id").eq("user_id", userId).eq("palace_id", palaceId);
+  if (spots.error) throw spots.error;
+  const mine = (spots.data ?? []).find((s) => s.id === spotId);
+  if (!mine) return false;
+  if (mine.place_id === placeId) return true;
+  const other = placeId ? (spots.data ?? []).find((s) => s.place_id === placeId && s.id !== spotId) : undefined;
+  const put = async (id: string, place: string | null) => {
+    const { error } = await client.from("palace_spots").update({ place_id: place }).eq("user_id", userId).eq("palace_id", palaceId).eq("id", id);
+    if (error) throw error;
+  };
+  if (other) await put(other.id, null);
+  await put(spotId, placeId);
+  if (other && mine.place_id) await put(other.id, mine.place_id);
+  return true;
+}
+
+/** Changes an item's text, detail and image. An image written here is the person's own ("me"); an empty one has no maker. */
+export async function saveSpot(client: TypedClient, userId: string, palaceId: string, spotId: string, spot: { item: string; detail: string; image: string }): Promise<boolean> {
+  const item = fitText(spot.item, LIMITS.item);
+  if (!item) throw new Error("an item needs text");
+  const image = fitText(spot.image, LIMITS.image);
+  const { data, error } = await client
+    .from("palace_spots")
+    .update({ item, detail: fitText(spot.detail, LIMITS.detail), image, image_by: image ? "me" : null })
+    .eq("user_id", userId)
+    .eq("palace_id", palaceId)
+    .eq("id", spotId)
+    .select("id");
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+/** Adds items to a palace, on its free places in route order (the rest wait without a place). */
+export async function addSpots(client: TypedClient, userId: string, palaceId: string, items: readonly NewItem[]): Promise<boolean> {
+  const palace = await loadPalace(client, userId, palaceId);
+  if (!palace) return false;
+  const fitted = items.map((it) => ({ item: fitText(it.item, LIMITS.item), detail: fitText(it.detail ?? "", LIMITS.detail), lessonId: it.lessonId ?? null })).filter((it) => it.item);
+  const total = palace.placed.filter((p) => p.spot).length + palace.unplaced.length + fitted.length;
+  if (total > LIMITS.places) throw new Error(`a palace holds at most ${LIMITS.places} items`);
+  if (fitted.length === 0) return true;
+  const free = palace.placed.filter((p) => !p.spot).map((p) => p.place.id);
+  const rows = placeItems(free, fitted).map(({ placeId, item }) => ({ user_id: userId, palace_id: palaceId, route_id: palace.routeId, place_id: placeId, lesson_id: item.lessonId, item: item.item, detail: item.detail }));
+  const { error } = await client.from("palace_spots").insert(rows);
+  if (error) throw error;
+  return true;
+}
+
+/** Removes one item from a palace. */
+export async function removeSpot(client: TypedClient, userId: string, palaceId: string, spotId: string): Promise<void> {
+  const { error } = await client.from("palace_spots").delete().eq("user_id", userId).eq("palace_id", palaceId).eq("id", spotId);
   if (error) throw error;
 }

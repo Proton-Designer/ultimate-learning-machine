@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Plus, Route as RouteIcon } from "lucide-react";
+import { ArrowLeft, Castle, Plus, Route as RouteIcon } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
@@ -71,21 +71,39 @@ export function PalacesView({ routes, palaces }: { routes: { available: boolean;
           <StarterRoutes missing={missing} />
 
           <section className="flex flex-col gap-3" aria-labelledby="your-palaces">
-            <h2 id="your-palaces" className="text-base font-medium">
-              Your palaces
-            </h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="your-palaces" className="text-base font-medium">
+                Your palaces
+              </h2>
+              {palaces.available && routes.routes.length > 0 ? (
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/library/palaces/new" data-testid="new-palace">
+                    <Plus aria-hidden />
+                    New palace
+                  </Link>
+                </Button>
+              ) : null}
+            </div>
             {palaces.palaces.length === 0 ? (
               <p className="text-sm text-muted-foreground" data-testid="palaces-empty">
-                No palaces yet.
+                No palaces yet. {routes.routes.length > 0 ? "Build one from a book or your own list." : "Add a route first."}
               </p>
             ) : (
               <ul className="flex flex-col gap-2" data-testid="palaces-list">
                 {palaces.palaces.map((p) => (
-                  <li key={p.id} className="rounded-2xl border border-border/40 bg-card p-4">
-                    <span className="block truncate text-sm font-medium">{p.title}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {p.spotCount} {p.spotCount === 1 ? "item" : "items"} on {p.routeName}
-                    </span>
+                  <li key={p.id}>
+                    <Link
+                      href={`/library/palaces/${p.id}`}
+                      className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2"
+                    >
+                      <Castle className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate text-sm font-medium text-foreground">{p.title}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {p.spotCount} {p.spotCount === 1 ? "item" : "items"} on {p.routeName}
+                        </span>
+                      </span>
+                    </Link>
                   </li>
                 ))}
               </ul>
