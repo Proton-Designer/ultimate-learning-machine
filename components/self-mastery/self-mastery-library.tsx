@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, Headphones, Network, MessageCircleQuestion, Users } from "lucide-react";
+import { BookOpen, Castle, Headphones, Network, MessageCircleQuestion, Users } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { BookCoverChip } from "./book-cover-chip";
@@ -177,6 +177,14 @@ export async function SelfMasteryLibrary() {
           </span>
         </Link>
       ) : null}
+
+      <Link href="/library/palaces" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="palaces-link">
+        <Castle className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="flex min-w-0 flex-col">
+          <span className="text-sm font-medium text-foreground">Memory palaces</span>
+          <span className="text-xs text-muted-foreground">Put ideas or your own lists on places you know, then walk them.</span>
+        </span>
+      </Link>
 
       {books.length > 0 ? <SemanticSearchPanel /> : null}
 

@@ -175,6 +175,15 @@ export async function saveRoutePlaces(client: TypedClient, userId: string, route
   }
 }
 
+/** Renames one of the person's routes. False when there is no such route of theirs. */
+export async function renameRoute(client: TypedClient, userId: string, routeId: string, name: string): Promise<boolean> {
+  const fitted = fitText(name, LIMITS.routeName);
+  if (!fitted) throw new Error("a route needs a name");
+  const { data, error } = await client.from("routes").update({ name: fitted }).eq("user_id", userId).eq("id", routeId).select("id");
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
 /** Removes a route. The database refuses while a palace still uses it (code 23503): move or remove those palaces first. */
 export async function deleteRoute(client: TypedClient, userId: string, routeId: string): Promise<void> {
   const { error } = await client.from("routes").delete().eq("user_id", userId).eq("id", routeId);
