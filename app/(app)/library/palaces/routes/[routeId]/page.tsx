@@ -3,6 +3,7 @@ import { requirePageUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 import { loadRoute } from "@/lib/self-mastery/palaces/store";
 import { RoutePage } from "@/components/palaces/route-page";
+import { houseOf } from "@/lib/self-mastery/palaces/house";
 
 export const metadata = { title: "Route · ULM" };
 
@@ -15,5 +16,10 @@ export default async function EditRoutePage({ params }: { params: Promise<{ rout
   const user = await requirePageUser();
   const route = await loadRoute(await createClient(), user.id, routeId);
   if (!route) notFound();
+  if (route.kind === "house") {
+    const house = houseOf(route.sceneVersion);
+    const roomOf = (i: number) => (house ? (house.rooms.find((r) => r.key === house.places[i]?.room)?.name ?? "") : "");
+    return <RoutePage house={{ id: route.id, name: route.name, learnedAt: route.learnedAt, places: route.places.map((p, i) => ({ name: p.name, room: roomOf(i) })) }} />;
+  }
   return <RoutePage route={{ id: route.id, name: route.name, places: route.places.map((p) => ({ id: p.id, name: p.name })) }} />;
 }

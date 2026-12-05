@@ -5,6 +5,8 @@ import { z } from "zod";
 import { requireUser } from "@/lib/supabase/auth";
 import { isTableMissing } from "@/lib/self-mastery/own-context/store";
 import {
+  HOUSE_LOCKED,
+  HOUSE_NOT_LEARNED,
   LIMITS,
   addSpots,
   bookIdeas,
@@ -14,6 +16,7 @@ import {
   deleteRoute,
   fitText,
   listRoutes,
+  markHouseLearned,
   moveSpot,
   readOwnList,
   recordLearnWalk,
@@ -33,6 +36,7 @@ export type RouteResult = { ok: true; routeId: string } | { ok: false; reason: "
 export type RemoveResult = { ok: true } | { ok: false; reason: "in_use" | "not_found" | "failed"; message: string };
 
 const NOT_SET_UP = "Memory palaces aren't set up on this server yet. Nothing was saved.";
+const HOUSE_LOCKED_WORDS = "The ULM House can't be changed. Its places stay the same, so what you learned stays true. Nothing was saved.";
 const FAILED = "Couldn't save the route. Try again.";
 
 const Id = z.string().uuid();
@@ -45,6 +49,7 @@ const refresh = () => {
   revalidatePath("/library/palaces/routes/[routeId]", "page");
   revalidatePath("/library/palaces/[palaceId]", "page");
   revalidatePath("/library/palaces/[palaceId]/walk", "page");
+  revalidatePath("/library/palaces/house/tour");
 };
 const failure = (error: unknown): Extract<RouteResult, { ok: false }> => {
   const code = typeof error === "object" && error !== null ? (error as { code?: string }).code : undefined;
@@ -72,6 +77,7 @@ export async function saveRoute(input: { routeId?: string; name: string; places:
     refresh();
     return { ok: true, routeId };
   } catch (error) {
+    if (error instanceof Error && error.message === HOUSE_LOCKED) return { ok: false, reason: "invalid", message: HOUSE_LOCKED_WORDS };
     return failure(error);
   }
 }
@@ -161,6 +167,8 @@ export async function buildPalace(input: { routeId: string; title: string; sourc
     return { ok: true, palaceId };
   } catch (error) {
     if (error instanceof Error && error.message === "no such route") return { ok: false, reason: "not_found", message: "That route isn't there any more." };
+    if (error instanceof Error && error.message === HOUSE_NOT_LEARNED)
+      return { ok: false, reason: "invalid", message: "Learn the ULM House first. Take the tour, then build palaces on it." };
     const out = failure(error);
     return out.reason === "not_set_up" ? out : { ...out, message: "Couldn't make the palace. Try again." };
   }
@@ -248,6 +256,20 @@ export async function draftPictures(palaceId: string): Promise<DraftResult> {
   const result = await draftImages(supabase, userId, id.data);
   if (result.status === "drafted") refresh();
   return result;
+}
+
+/** Marks the person's ULM House as learned: the tour's quiz was passed twice in a row. */
+export async function learnHouse(routeId: string): Promise<ChangeResult> {
+  const { supabase, userId } = await requireUser();
+  const id = Id.safeParse(routeId);
+  if (!id.success) return { ok: false, message: "Your house route isn't there any more. Reload the page." };
+  try {
+    if (!(await markHouseLearned(supabase, userId, id.data))) return { ok: false, message: "Your house route isn't there any more. Reload the page." };
+  } catch {
+    return { ok: false, message: "Couldn't save that you know the house. Try again." };
+  }
+  refresh();
+  return { ok: true };
 }
 
 /** Logs a learning walk the person finished, forward or backward. */

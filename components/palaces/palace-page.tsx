@@ -7,6 +7,7 @@ import type { PalaceDetail } from "@/lib/self-mastery/palaces/store";
 import { DraftPictures } from "./draft-pictures";
 import { PalaceEditor } from "./palace-editor";
 import { RUNG_WORDS, dueWords } from "@/lib/self-mastery/palaces/ladder";
+import { houseOf } from "@/lib/self-mastery/palaces/house";
 
 /** The page around one palace. */
 export function PalacePage({ palace, editSpot }: { palace: PalaceDetail; editSpot?: string }) {
@@ -47,6 +48,20 @@ export function PalacePage({ palace, editSpot }: { palace: PalaceDetail; editSpo
               Recall backward
             </Link>
           </Button>
+          {palace.route.kind === "house" && houseOf(palace.route.sceneVersion) ? (
+            <>
+              <Button asChild variant="outline">
+                <Link href={`/library/palaces/${palace.id}/walk?view=3d`} data-testid="walk-3d-link">
+                  Walk in 3D
+                </Link>
+              </Button>
+              <Button asChild variant="ghost">
+                <Link href={`/library/palaces/${palace.id}/walk?mode=recall&view=3d`} data-testid="recall-3d-link">
+                  Recall in 3D
+                </Link>
+              </Button>
+            </>
+          ) : null}
         </div>
       ) : null}
       <DraftPictures palaceId={palace.id} empty={palace.placed.filter((p) => p.spot && !p.spot.image).length} />

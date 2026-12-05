@@ -6,6 +6,7 @@ import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import { loadBookRanking } from "@/lib/self-mastery/ranking/store";
 import { isDue, nextRung, type Rung } from "./ladder";
 import { coreFirst, type Tier } from "@/lib/self-mastery/ranking/rules";
+import { CURRENT_HOUSE, placeNames } from "./house";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -37,6 +38,8 @@ export interface ListedRoute {
   name: string;
   kind: RouteKind;
   placeCount: number;
+  /** When the person passed the house tour (house routes only); null until then. */
+  learnedAt: string | null;
 }
 export type PalaceSource = "book" | "own";
 export interface Spot {
@@ -108,7 +111,7 @@ const toPalace = (r: Database["public"]["Tables"]["palaces"]["Row"]): Palace => 
 // ---------- routes
 
 export async function listRoutes(client: TypedClient, userId: string): Promise<{ available: boolean; routes: ListedRoute[] }> {
-  const { data, error } = await client.from("routes").select("id, name, kind, created_at").eq("user_id", userId).order("created_at", { ascending: true }).order("id", { ascending: true });
+  const { data, error } = await client.from("routes").select("id, name, kind, learned_at, created_at").eq("user_id", userId).order("created_at", { ascending: true }).order("id", { ascending: true });
   if (isTableMissing(error)) return { available: false, routes: [] };
   if (error) throw error;
   const counts = new Map<string, number>();
@@ -118,7 +121,7 @@ export async function listRoutes(client: TypedClient, userId: string): Promise<{
     if (places.error) throw places.error;
     for (const p of places.data ?? []) counts.set(p.route_id, (counts.get(p.route_id) ?? 0) + 1);
   }
-  return { available: true, routes: (data ?? []).map((r) => ({ id: r.id, name: r.name, kind: r.kind as RouteKind, placeCount: counts.get(r.id) ?? 0 })) };
+  return { available: true, routes: (data ?? []).map((r) => ({ id: r.id, name: r.name, kind: r.kind as RouteKind, placeCount: counts.get(r.id) ?? 0, learnedAt: r.learned_at ?? null })) };
 }
 
 export async function loadRoute(client: TypedClient, userId: string, routeId: string): Promise<Route | null> {
@@ -131,12 +134,22 @@ export async function loadRoute(client: TypedClient, userId: string, routeId: st
 }
 
 /** A new route with its places in the order given (empty names are left out). If the places can't be saved, the route is removed again. */
-export async function createRoute(client: TypedClient, userId: string, route: { name: string; kind?: RouteKind; places: readonly string[] }): Promise<string> {
+export async function createRoute(
+  client: TypedClient,
+  userId: string,
+  route: { name: string; kind?: RouteKind; sceneVersion?: number; places: readonly string[] },
+): Promise<string> {
   const name = fitText(route.name, LIMITS.routeName);
   const places = route.places.map((p) => fitText(p, LIMITS.placeName)).filter((p) => p.length > 0);
   if (!name) throw new Error("a route needs a name");
   if (places.length > LIMITS.places) throw new Error(`a route holds at most ${LIMITS.places} places`);
-  const made = await client.from("routes").insert({ user_id: userId, name, kind: route.kind ?? "own" }).select("id").single();
+  const row: Database["public"]["Tables"]["routes"]["Insert"] = {
+    user_id: userId,
+    name,
+    kind: route.kind ?? "own",
+    ...(route.sceneVersion != null ? { scene_version: route.sceneVersion } : {}),
+  };
+  const made = await client.from("routes").insert(row).select("id").single();
   if (made.error) throw made.error;
   if (places.length > 0) {
     const { error } = await client.from("route_places").insert(places.map((p, i) => ({ user_id: userId, route_id: made.data.id, position: i + 1, name: p })));
@@ -146,6 +159,16 @@ export async function createRoute(client: TypedClient, userId: string, route: { 
     }
   }
   return made.data.id;
+}
+
+/** Thrown when something tries to change a house route: the house is the same for everyone and is never edited. */
+export const HOUSE_LOCKED = "a house route can't be changed";
+
+/** Throws HOUSE_LOCKED when the route is the person's house route. */
+async function refuseHouse(client: TypedClient, userId: string, routeId: string): Promise<void> {
+  const { data, error } = await client.from("routes").select("kind").eq("user_id", userId).eq("id", routeId).maybeSingle();
+  if (error) throw error;
+  if (data?.kind === "house") throw new Error(HOUSE_LOCKED);
 }
 
 /**
@@ -158,6 +181,7 @@ export async function saveRoutePlaces(client: TypedClient, userId: string, route
     .filter((p) => p.name.length > 0)
     .map((p, i) => ({ ...p, position: i + 1 }));
   if (rows.length > LIMITS.places) throw new Error(`a route holds at most ${LIMITS.places} places`);
+  await refuseHouse(client, userId, routeId);
   const current = await client.from("route_places").select("id").eq("user_id", userId).eq("route_id", routeId);
   if (current.error) throw current.error;
   const keep = new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
@@ -182,6 +206,7 @@ export async function saveRoutePlaces(client: TypedClient, userId: string, route
 export async function renameRoute(client: TypedClient, userId: string, routeId: string, name: string): Promise<boolean> {
   const fitted = fitText(name, LIMITS.routeName);
   if (!fitted) throw new Error("a route needs a name");
+  await refuseHouse(client, userId, routeId);
   const { data, error } = await client.from("routes").update({ name: fitted }).eq("user_id", userId).eq("id", routeId).select("id");
   if (error) throw error;
   return (data ?? []).length > 0;
@@ -191,6 +216,50 @@ export async function renameRoute(client: TypedClient, userId: string, routeId: 
 export async function deleteRoute(client: TypedClient, userId: string, routeId: string): Promise<void> {
   const { error } = await client.from("routes").delete().eq("user_id", userId).eq("id", routeId);
   if (error) throw error;
+}
+
+// ---------- the ULM House
+
+/**
+ * The person's route on the current ULM House: made the first time (named "ULM House", its places exactly the house's places in walking order),
+ * the existing one after that. At most one per house version per person; the database holds the same rule, so two at once still make one.
+ */
+export async function ensureHouseRoute(client: TypedClient, userId: string): Promise<string> {
+  const find = async () => {
+    const { data, error } = await client
+      .from("routes")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("kind", "house")
+      .eq("scene_version", CURRENT_HOUSE.version)
+      .order("created_at", { ascending: true })
+      .limit(1);
+    if (error) throw error;
+    return data?.[0]?.id ?? null;
+  };
+  const had = await find();
+  if (had) return had;
+  try {
+    return await createRoute(client, userId, { name: CURRENT_HOUSE.name, kind: "house", sceneVersion: CURRENT_HOUSE.version, places: placeNames(CURRENT_HOUSE) });
+  } catch (error) {
+    // made at the same moment by another request: use that one
+    if (typeof error === "object" && error !== null && (error as { code?: string }).code === "23505") {
+      const other = await find();
+      if (other) return other;
+    }
+    throw error;
+  }
+}
+
+/** Marks the person's house route as learned (the tour passed). Keeps the first date. False when it is not their house route. */
+export async function markHouseLearned(client: TypedClient, userId: string, routeId: string): Promise<boolean> {
+  const { data, error } = await client.from("routes").select("id, kind, learned_at").eq("user_id", userId).eq("id", routeId).maybeSingle();
+  if (error) throw error;
+  if (!data || data.kind !== "house") return false;
+  if (data.learned_at) return true;
+  const done = await client.from("routes").update({ learned_at: new Date().toISOString() }).eq("user_id", userId).eq("id", routeId).eq("kind", "house").select("id");
+  if (done.error) throw done.error;
+  return (done.data ?? []).length > 0;
 }
 
 // ---------- palaces
@@ -231,6 +300,9 @@ export async function loadPalace(client: TypedClient, userId: string, palaceId: 
   };
 }
 
+/** Thrown when a palace is built on a house route the person has not learned yet (the tour). */
+export const HOUSE_NOT_LEARNED = "learn the house first";
+
 /**
  * A new palace on a route, its items put on the route's places in order (items past the last place wait without one). From a book, every item may
  * carry its lesson. If the items can't be saved, the palace is removed again.
@@ -249,6 +321,7 @@ export async function createPalace(
   if (items.length > LIMITS.places) throw new Error(`a palace holds at most ${LIMITS.places} items`);
   const route = await loadRoute(client, userId, palace.routeId);
   if (!route) throw new Error("no such route");
+  if (route.kind === "house" && !route.learnedAt) throw new Error(HOUSE_NOT_LEARNED);
 
   const made = await client
     .from("palaces")

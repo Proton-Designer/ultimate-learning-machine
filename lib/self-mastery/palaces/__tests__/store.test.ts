@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { LIMITS, createPalace, listDuePalaces, listMissedPlaces, createRoute, fitText, listPalaces, listRoutes, loadPalace, moveSpot, placeItems, readOwnList, recordLearnWalk, recordRecallWalk, saveRoutePlaces, saveSpot } from "../store";
+import { HOUSE_LOCKED, HOUSE_NOT_LEARNED, LIMITS, createPalace, ensureHouseRoute, markHouseLearned, renameRoute, listDuePalaces, listMissedPlaces, createRoute, fitText, listPalaces, listRoutes, loadPalace, moveSpot, placeItems, readOwnList, recordLearnWalk, recordRecallWalk, saveRoutePlaces, saveSpot } from "../store";
+import { CURRENT_HOUSE, placeNames } from "../house";
 
 type Call = [string, string, unknown[]];
 /** Each table answers from its own list of replies, in order; every call is recorded with its table. */
@@ -100,8 +101,8 @@ describe("routes", () => {
     expect(await listRoutes(client, "u1")).toEqual({
       available: true,
       routes: [
-        { id: "r1", name: "Kitchen", kind: "own", placeCount: 2 },
-        { id: "r2", name: "Body", kind: "body", placeCount: 0 },
+        { id: "r1", name: "Kitchen", kind: "own", placeCount: 2, learnedAt: null },
+        { id: "r2", name: "Body", kind: "body", placeCount: 0, learnedAt: null },
       ],
     });
     expect(args(calls, "routes", "eq")).toEqual([["user_id", "u1"]]);
@@ -384,5 +385,97 @@ describe("for the Review page", () => {
     expect(args(none.calls, "palace_spots", "select")).toEqual([]);
     const missing = fakeClient({ palace_walks: [{ data: null, error: { code: "PGRST205" } }] });
     expect(await listMissedPlaces(missing.client, "u1")).toEqual({ available: false, places: [] });
+  });
+});
+
+describe("the ULM House", () => {
+  const houseRow = { id: "h1", name: "ULM House", kind: "house", scene_version: 1, learned_at: null };
+
+  it("the first time: one route of kind house, the house's version, its 20 places in walking order", async () => {
+    const { client, calls } = fakeClient({ routes: [{ data: [], error: null }, { data: { id: "h1" }, error: null }], route_places: [{ error: null }] });
+    expect(await ensureHouseRoute(client, "u1")).toBe("h1");
+    expect(args(calls, "routes", "eq")).toEqual([
+      ["user_id", "u1"],
+      ["kind", "house"],
+      ["scene_version", CURRENT_HOUSE.version],
+    ]);
+    expect(args(calls, "routes", "insert")).toEqual([[{ user_id: "u1", name: "ULM House", kind: "house", scene_version: CURRENT_HOUSE.version }]]);
+    const rows = args(calls, "route_places", "insert")[0]![0] as { position: number; name: string }[];
+    expect(rows.map((r) => r.name)).toEqual(placeNames(CURRENT_HOUSE));
+    expect(rows.map((r) => r.position)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+  });
+
+  it("after that: the existing one, nothing made", async () => {
+    const { client, calls } = fakeClient({ routes: [{ data: [{ id: "h0" }], error: null }] });
+    expect(await ensureHouseRoute(client, "u1")).toBe("h0");
+    expect(args(calls, "routes", "insert")).toEqual([]);
+  });
+
+  it("made at the same moment by another request (unique index): that one is used", async () => {
+    const { client } = fakeClient({
+      routes: [{ data: [], error: null }, { data: null, error: { code: "23505" } }, { data: [{ id: "h2" }], error: null }],
+    });
+    expect(await ensureHouseRoute(client, "u1")).toBe("h2");
+  });
+
+  it("before the database file: the error goes up for the page to say not set up", async () => {
+    const { client } = fakeClient({ routes: [{ data: null, error: { code: "PGRST205" } }] });
+    await expect(ensureHouseRoute(client, "u1")).rejects.toEqual({ code: "PGRST205" });
+  });
+
+  it("learned: sets learned_at on the person's own house route only", async () => {
+    const { client, calls } = fakeClient({ routes: [{ data: houseRow, error: null }, { data: [{ id: "h1" }], error: null }] });
+    expect(await markHouseLearned(client, "u1", "h1")).toBe(true);
+    const update = args(calls, "routes", "update");
+    expect(update).toHaveLength(1);
+    expect(typeof (update[0]![0] as { learned_at: string }).learned_at).toBe("string");
+    expect(args(calls, "routes", "eq")).toContainEqual(["kind", "house"]);
+  });
+
+  it("learned again: the first date is kept; not a house route, or not theirs: false", async () => {
+    const again = fakeClient({ routes: [{ data: { ...houseRow, learned_at: "2026-12-01T00:00:00Z" }, error: null }] });
+    expect(await markHouseLearned(again.client, "u1", "h1")).toBe(true);
+    expect(args(again.calls, "routes", "update")).toEqual([]);
+    const own = fakeClient({ routes: [{ data: routeRow, error: null }] });
+    expect(await markHouseLearned(own.client, "u1", "r1")).toBe(false);
+    const none = fakeClient({ routes: [{ data: null, error: null }] });
+    expect(await markHouseLearned(none.client, "u1", "r9")).toBe(false);
+    expect([...args(own.calls, "routes", "update"), ...args(none.calls, "routes", "update")]).toEqual([]);
+  });
+
+  it("a house route can't be renamed or have its places changed: nothing is written", async () => {
+    const rename = fakeClient({ routes: [{ data: { kind: "house" }, error: null }] });
+    await expect(renameRoute(rename.client, "u1", "h1", "My house")).rejects.toThrow(HOUSE_LOCKED);
+    expect(args(rename.calls, "routes", "update")).toEqual([]);
+    const places = fakeClient({ routes: [{ data: { kind: "house" }, error: null }] });
+    await expect(saveRoutePlaces(places.client, "u1", "h1", [{ name: "Sofa" }])).rejects.toThrow(HOUSE_LOCKED);
+    expect(places.calls.filter(([t]) => t === "route_places")).toEqual([]);
+  });
+
+  it("an own route is still renamed as before", async () => {
+    const { client, calls } = fakeClient({ routes: [{ data: { kind: "own" }, error: null }, { data: [{ id: "r1" }], error: null }] });
+    expect(await renameRoute(client, "u1", "r1", "Kitchen")).toBe(true);
+    expect(args(calls, "routes", "update")).toEqual([[{ name: "Kitchen" }]]);
+  });
+
+  it("no palace on a house route that isn't learned; a learned one takes palaces like any route", async () => {
+    const locked = fakeClient({ routes: [{ data: houseRow, error: null }], route_places: [{ data: places, error: null }] });
+    await expect(createPalace(locked.client, "u1", { routeId: "h1", title: "T", source: "own", items: [{ item: "Milk" }] })).rejects.toThrow(HOUSE_NOT_LEARNED);
+    expect(args(locked.calls, "palaces", "insert")).toEqual([]);
+    const learned = fakeClient({
+      routes: [{ data: { ...houseRow, learned_at: "2026-12-01T00:00:00Z" }, error: null }],
+      route_places: [{ data: places, error: null }],
+      palaces: [{ data: { id: "pal1" }, error: null }],
+      palace_spots: [{ error: null }],
+    });
+    expect(await createPalace(learned.client, "u1", { routeId: "h1", title: "T", source: "own", items: [{ item: "Milk" }] })).toBe("pal1");
+  });
+
+  it("the route list carries when a house route was learned", async () => {
+    const { client } = fakeClient({
+      routes: [{ data: [{ id: "h1", name: "ULM House", kind: "house", learned_at: "2026-12-01T00:00:00Z" }], error: null }],
+      route_places: [{ data: [{ route_id: "h1" }], error: null }],
+    });
+    expect((await listRoutes(client, "u1")).routes).toEqual([{ id: "h1", name: "ULM House", kind: "house", placeCount: 1, learnedAt: "2026-12-01T00:00:00Z" }]);
   });
 });
