@@ -64,3 +64,35 @@ describe("the palace builder", () => {
     expect(push).not.toHaveBeenCalled();
   });
 });
+
+describe("the ULM House in the builder", () => {
+  const house = { id: "h1", name: "ULM House", placeCount: 20, kind: "house" as const, learned: false };
+
+  it("not learned: shown but can't be picked, with a link to the tour; the first other route is picked", async () => {
+    render(<PalaceBuilder routes={[house, ...routes]} books={[]} book={null} />);
+    const option = screen.getByRole("option", { name: /ULM House/ }) as HTMLOptionElement;
+    expect(option.disabled).toBe(true);
+    expect(option.textContent).toContain("learn it first");
+    expect((screen.getByLabelText("Route") as HTMLSelectElement).value).toBe("r1");
+    expect(screen.getByRole("link", { name: "Take the tour" }).getAttribute("href")).toBe("/library/palaces/house/tour");
+    fireEvent.change(screen.getByLabelText("Your list, one item per line"), { target: { value: "a" } });
+    fireEvent.change(screen.getByLabelText("Palace title"), { target: { value: "x" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Build palace" }));
+    });
+    expect(buildPalace).toHaveBeenCalledWith(expect.objectContaining({ routeId: "r1" }));
+  });
+
+  it("only an unlearned house: nothing can be built", () => {
+    render(<PalaceBuilder routes={[house]} books={[]} book={null} />);
+    fireEvent.change(screen.getByLabelText("Your list, one item per line"), { target: { value: "a" } });
+    fireEvent.change(screen.getByLabelText("Palace title"), { target: { value: "x" } });
+    expect(screen.getByRole("button", { name: "Build palace" })).toHaveProperty("disabled", true);
+  });
+
+  it("learned: picked like any route, no tour link", () => {
+    render(<PalaceBuilder routes={[{ ...house, learned: true }]} books={[]} book={null} />);
+    expect((screen.getByLabelText("Route") as HTMLSelectElement).value).toBe("h1");
+    expect(screen.queryByTestId("builder-house-locked")).toBeNull();
+  });
+});

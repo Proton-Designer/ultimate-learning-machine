@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Castle, Plus, Route as RouteIcon } from "lucide-react";
+import { ArrowLeft, Castle, Home, Plus, Route as RouteIcon } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import type { ListedPalace, ListedRoute } from "@/lib/self-mastery/palaces/store
 import { STARTER_KINDS } from "@/lib/self-mastery/palaces/starters";
 import { StarterRoutes } from "./starter-routes";
 import { dueWords, isDue } from "@/lib/self-mastery/palaces/ladder";
+import { learnedWords } from "@/lib/self-mastery/palaces/house-words";
 
 const KIND_WORDS: Record<ListedRoute["kind"], string> = { own: "Your own", body: "Starter", car: "Starter", house: "3D house" };
 
@@ -71,6 +72,8 @@ export function PalacesView({ routes, palaces, now = new Date() }: { routes: { a
 
           <StarterRoutes missing={missing} />
 
+          <HouseBlock learnedAt={routes.routes.find((r) => r.kind === "house" && r.learnedAt)?.learnedAt ?? null} />
+
           <section className="flex flex-col gap-3" aria-labelledby="your-palaces">
             <div className="flex items-center justify-between gap-3">
               <h2 id="your-palaces" className="text-base font-medium">
@@ -114,5 +117,36 @@ export function PalacesView({ routes, palaces, now = new Date() }: { routes: { a
         </>
       )}
     </PageContainer>
+  );
+}
+
+/** The ULM House: what it is and the way to learn it, or when it was learned and the way to walk it again. */
+function HouseBlock({ learnedAt }: { learnedAt: string | null }) {
+  return (
+    <section className="flex flex-col gap-2 rounded-2xl border border-border/40 bg-card p-4" aria-labelledby="ulm-house" data-testid="house-block">
+      <h2 id="ulm-house" className="flex items-center gap-2 text-base font-medium">
+        <Home className="size-5 text-muted-foreground" aria-hidden />
+        ULM House
+      </h2>
+      {learnedAt ? (
+        <>
+          <p className="text-sm text-muted-foreground" data-testid="house-learned">
+            Learned on {learnedWords(learnedAt)}. Build palaces on it like any route.
+          </p>
+          <Link href="/library/palaces/house/tour" className="w-fit text-sm underline underline-offset-4" data-testid="house-tour-link">
+            Take the tour again
+          </Link>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">One 3D house with 20 places in 4 rooms, the same for everyone. Take a short tour and a quiz once, then use it as a route.</p>
+          <Button asChild size="sm" className="w-fit">
+            <Link href="/library/palaces/house/tour" data-testid="house-tour-link">
+              Learn the house
+            </Link>
+          </Button>
+        </>
+      )}
+    </section>
   );
 }

@@ -19,7 +19,12 @@ export interface BuilderRoute {
   id: string;
   name: string;
   placeCount: number;
+  kind?: "own" | "body" | "car" | "house";
+  /** For a house route: whether the person passed the house tour. */
+  learned?: boolean;
 }
+/** A house route the person has not learned yet: shown, but not to be picked until they take the tour. */
+export const isLocked = (r: BuilderRoute): boolean => r.kind === "house" && !r.learned;
 export interface BuilderBook {
   id: string;
   title: string;
@@ -38,8 +43,9 @@ export function PalaceBuilder({ routes, books, book }: { routes: BuilderRoute[];
   const online = useOnline();
   const ids = useId();
   const [source, setSource] = useState<"book" | "own">(book || books.length > 0 ? "book" : "own");
-  const [routeId, setRouteId] = useState(routes[0]?.id ?? "");
-  const route = routes.find((r) => r.id === routeId);
+  const [routeId, setRouteId] = useState(routes.find((r) => !isLocked(r))?.id ?? "");
+  const route = routes.find((r) => r.id === routeId && !isLocked(r));
+  const locked = routes.some(isLocked);
   const [count, setCount] = useState(() => Math.min(book?.ideas.length ?? 0, route?.placeCount ?? 0) || (book?.ideas.length ?? 0));
   const [list, setList] = useState("");
   const [title, setTitle] = useState(book?.title ?? "");
@@ -158,12 +164,22 @@ export function PalaceBuilder({ routes, books, book }: { routes: BuilderRoute[];
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${ids}-route`}>Route</Label>
         <select id={`${ids}-route`} className="min-h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm" value={routeId} onChange={(e) => setRouteId(e.target.value)}>
+          {route ? null : <option value="">Pick a route…</option>}
           {routes.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name} ({r.placeCount} {r.placeCount === 1 ? "place" : "places"})
+            <option key={r.id} value={r.id} disabled={isLocked(r)}>
+              {r.name} ({r.placeCount} {r.placeCount === 1 ? "place" : "places"}){isLocked(r) ? " · learn it first" : ""}
             </option>
           ))}
         </select>
+        {locked ? (
+          <p className="text-xs text-muted-foreground" data-testid="builder-house-locked">
+            Learn the ULM House before you build on it.{" "}
+            <Link href="/library/palaces/house/tour" className="underline underline-offset-4">
+              Take the tour
+            </Link>
+            .
+          </p>
+        ) : null}
         {tooMany ? (
           <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="builder-too-many">
             {itemCount} items but only {places} places. The last {itemCount - places} will wait until you give them a place or pick a longer route.
