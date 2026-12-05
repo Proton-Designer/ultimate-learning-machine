@@ -9,6 +9,7 @@ import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { logRecallWalk } from "@/app/(app)/library/palaces/palace-actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { useOnline } from "@/lib/client/use-online";
+import { dueWords } from "@/lib/self-mastery/palaces/ladder";
 
 export interface RecallStop {
   spotId: string;
@@ -36,7 +37,7 @@ export function RecallPlayer({ palaceId, title, direction, stops }: { palaceId: 
   const [missed, setMissed] = useState<string[]>([]);
   const [finished, setFinished] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<{ total: number; recalled: number } | null>(null);
+  const [saved, setSaved] = useState<{ total: number; recalled: number; dueAt: string | null } | null>(null);
   const [words, setWords] = useState<string | null>(null);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const back = `/library/palaces/${palaceId}`;
@@ -50,7 +51,7 @@ export function RecallPlayer({ palaceId, title, direction, stops }: { palaceId: 
     setSaving(false);
     if (!out.ok) return setProblem({ failure: out.failure, message: out.message });
     if (!out.value.ok) return setWords(out.value.message);
-    setSaved({ total: out.value.total, recalled: out.value.recalled });
+    setSaved({ total: out.value.total, recalled: out.value.recalled, dueAt: out.value.dueAt });
   }
 
   function mark(got: boolean) {
@@ -122,7 +123,7 @@ export function RecallPlayer({ palaceId, title, direction, stops }: { palaceId: 
         <div className="flex flex-wrap items-center gap-3">
           {saved ? (
             <span role="status" className="text-xs text-muted-foreground">
-              Score saved.
+              Score saved.{saved.dueAt ? ` Next walk ${dueWords(saved.dueAt, new Date())}.` : ""}
             </span>
           ) : saving ? (
             <span className="text-xs text-muted-foreground">Saving your score…</span>

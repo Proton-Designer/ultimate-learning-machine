@@ -264,7 +264,7 @@ export async function logLearnWalk(palaceId: string, direction: "forward" | "bac
   return { ok: true };
 }
 
-export type RecallResult = { ok: true; total: number; recalled: number } | { ok: false; message: string };
+export type RecallResult = { ok: true; total: number; recalled: number; dueAt: string | null } | { ok: false; message: string };
 
 /** Logs a recall walk the person finished: the items they marked Missed. What they typed or said is never sent. */
 export async function logRecallWalk(palaceId: string, direction: "forward" | "backward", missed: string[]): Promise<RecallResult> {
@@ -275,7 +275,7 @@ export async function logRecallWalk(palaceId: string, direction: "forward" | "ba
     const out = await recordRecallWalk(supabase, userId, ...input.data);
     if (!out) return { ok: false, message: "This palace has no items to recall." };
     refresh();
-    return { ok: true, total: out.total, recalled: out.recalled };
+    return { ok: true, total: out.total, recalled: out.recalled, dueAt: out.dueAt };
   } catch {
     return { ok: false, message: "Your score couldn't be saved. Try again." };
   }

@@ -4,6 +4,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import { isTableMissing } from "@/lib/self-mastery/own-context/store";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
 import { loadBookRanking } from "@/lib/self-mastery/ranking/store";
+import { nextRung, type Rung } from "./ladder";
 import { coreFirst, type Tier } from "@/lib/self-mastery/ranking/rules";
 
 type TypedClient = SupabaseClient<Database>;
@@ -401,11 +402,11 @@ export async function recordLearnWalk(client: TypedClient, userId: string, palac
   if (!palace) return false;
   const total = palace.placed.filter((p) => p.spot).length;
   if (total === 0) return false;
-  const now = new Date().toISOString();
+  const when = new Date();
+  const now = when.toISOString();
   const walk = await client.from("palace_walks").insert({ user_id: userId, palace_id: palaceId, mode: "learn", direction, total, walked_at: now });
   if (walk.error) throw walk.error;
-  const seen = await client.from("palaces").update({ last_walk_at: now }).eq("user_id", userId).eq("id", palaceId);
-  if (seen.error) throw seen.error;
+  await markWalked(client, userId, palaceId, now, nextRung(palace.ladderStep, { mode: "learn" }, when));
   return true;
 }
 
@@ -419,7 +420,7 @@ export async function recordRecallWalk(
   palaceId: string,
   direction: Direction,
   missed: readonly string[],
-): Promise<{ total: number; recalled: number; missed: string[] } | null> {
+): Promise<{ total: number; recalled: number; missed: string[]; dueAt: string | null } | null> {
   const palace = await loadPalace(client, userId, palaceId);
   if (!palace) return null;
   const placed = palace.placed.flatMap((p) => (p.spot ? [p.spot.id] : []));
@@ -428,10 +429,18 @@ export async function recordRecallWalk(
   const lost = placed.filter((id) => marked.has(id));
   const total = placed.length;
   const recalled = total - lost.length;
-  const now = new Date().toISOString();
+  const when = new Date();
+  const now = when.toISOString();
   const walk = await client.from("palace_walks").insert({ user_id: userId, palace_id: palaceId, mode: "recall", direction, total, recalled, missed: lost, walked_at: now });
   if (walk.error) throw walk.error;
-  const seen = await client.from("palaces").update({ last_walk_at: now }).eq("user_id", userId).eq("id", palaceId);
-  if (seen.error) throw seen.error;
-  return { total, recalled, missed: lost };
+  const rung = nextRung(palace.ladderStep, { mode: "recall", total, missed: lost.length }, when);
+  await markWalked(client, userId, palaceId, now, rung);
+  return { total, recalled, missed: lost, dueAt: rung?.dueAt?.toISOString() ?? palace.dueAt };
+}
+
+/** When the palace was last walked and, when the walk moves it, its new rung and when it is due. */
+async function markWalked(client: TypedClient, userId: string, palaceId: string, now: string, rung: Rung | null): Promise<void> {
+  const change = rung ? { last_walk_at: now, ladder_step: rung.step, due_at: rung.dueAt?.toISOString() ?? null } : { last_walk_at: now };
+  const { error } = await client.from("palaces").update(change).eq("user_id", userId).eq("id", palaceId);
+  if (error) throw error;
 }

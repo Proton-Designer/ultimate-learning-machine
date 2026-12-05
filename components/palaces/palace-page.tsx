@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/shell/page-header";
 import type { PalaceDetail } from "@/lib/self-mastery/palaces/store";
 import { DraftPictures } from "./draft-pictures";
 import { PalaceEditor } from "./palace-editor";
+import { RUNG_WORDS, dueWords } from "@/lib/self-mastery/palaces/ladder";
 
 /** The page around one palace. */
 export function PalacePage({ palace, editSpot }: { palace: PalaceDetail; editSpot?: string }) {
@@ -20,6 +21,13 @@ export function PalacePage({ palace, editSpot }: { palace: PalaceDetail; editSpo
         title={palace.title}
         description={`${count} ${count === 1 ? "item" : "items"} on ${palace.route.name}. Picture each item at its place, as big, odd and alive as you can.`}
       />
+      {count > 0 ? (
+        <p className="text-sm text-muted-foreground" data-testid="palace-due">
+          {palace.ladderStep === 0
+            ? "Not learned yet. Walk it forward, then backward, to start the review schedule."
+            : `Next walk ${dueWords(palace.dueAt, new Date()) ?? "not set"} · step ${palace.ladderStep} of 10 (${RUNG_WORDS[palace.ladderStep]} apart)`}
+        </p>
+      ) : null}
       {count > 0 ? (
         <div className="flex flex-wrap gap-2">
           <Button asChild>

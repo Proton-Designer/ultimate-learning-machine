@@ -252,7 +252,7 @@ describe("changing a palace's items", () => {
 describe("logging a learning walk", () => {
   const palaceRow = { id: "pal1", route_id: "r1", title: "T", source: "own", book_id: null, keep: false, ladder_step: 0, due_at: null, last_walk_at: null };
   const spot = (id: string, place: string | null) => ({ id, place_id: place, lesson_id: null, item: id, detail: "", image: "", image_by: null });
-  const reads = (spots: unknown[]) => ({
+  const reads = (spots: unknown[]): Record<string, { data?: unknown; error: unknown }[]> => ({
     palaces: [{ data: palaceRow, error: null }],
     routes: [{ data: routeRow, error: null }],
     route_places: [{ data: places, error: null }],
@@ -264,7 +264,17 @@ describe("logging a learning walk", () => {
     expect(await recordLearnWalk(client, "u1", "pal1", "backward")).toBe(true);
     const [walk] = args(calls, "palace_walks", "insert")[0] as [{ walked_at: string }];
     expect(walk).toMatchObject({ user_id: "u1", palace_id: "pal1", mode: "learn", direction: "backward", total: 2 });
-    expect(args(calls, "palaces", "update")).toEqual([[{ last_walk_at: walk.walked_at }]]);
+    // never learned before: now on the first rung, due 10 minutes after the walk
+    const due = new Date(new Date(walk.walked_at).getTime() + 10 * 60_000).toISOString();
+    expect(args(calls, "palaces", "update")).toEqual([[{ last_walk_at: walk.walked_at, ladder_step: 1, due_at: due }]]);
+  });
+
+  it("a learning walk on a palace already on the ladder only marks when it was walked", async () => {
+    const r = reads([spot("s1", "p1")]);
+    r.palaces = [{ data: { ...palaceRow, ladder_step: 4, due_at: "2026-12-09T00:00:00Z" }, error: null }];
+    const { client, calls } = fakeClient(r);
+    await recordLearnWalk(client, "u1", "pal1", "forward");
+    expect(Object.keys((args(calls, "palaces", "update")[0] as [object])[0])).toEqual(["last_walk_at"]);
   });
 
   it("someone else's palace, or nothing placed: nothing logged", async () => {
@@ -285,7 +295,7 @@ describe("logging a learning walk", () => {
 describe("logging a recall walk", () => {
   const palaceRow = { id: "pal1", route_id: "r1", title: "T", source: "own", book_id: null, keep: false, ladder_step: 0, due_at: null, last_walk_at: null };
   const spot = (id: string, place: string | null) => ({ id, place_id: place, lesson_id: null, item: id, detail: "", image: "", image_by: null });
-  const reads = (spots: unknown[]) => ({
+  const reads = (spots: unknown[]): Record<string, { data?: unknown; error: unknown }[]> => ({
     palaces: [{ data: palaceRow, error: null }],
     routes: [{ data: routeRow, error: null }],
     route_places: [{ data: places, error: null }],
@@ -294,10 +304,29 @@ describe("logging a recall walk", () => {
 
   it("the score counts placed items; marks for items not placed here are dropped", async () => {
     const { client, calls } = fakeClient(reads([spot("s1", "p1"), spot("s2", "p2"), spot("s3", null)]));
-    expect(await recordRecallWalk(client, "u1", "pal1", "backward", ["s2", "s3", "elsewhere", "s2"])).toEqual({ total: 2, recalled: 1, missed: ["s2"] });
+    expect(await recordRecallWalk(client, "u1", "pal1", "backward", ["s2", "s3", "elsewhere", "s2"])).toMatchObject({ total: 2, recalled: 1, missed: ["s2"] });
     const [walk] = args(calls, "palace_walks", "insert")[0] as [Record<string, unknown>];
     expect(walk).toMatchObject({ mode: "recall", direction: "backward", total: 2, recalled: 1, missed: ["s2"] });
     expect(args(calls, "palaces", "update")).toHaveLength(1);
+  });
+
+  it("moves the palace on the ladder: clean up one rung, half missed stays, more than half back to 1 day", async () => {
+    const onRung = (step: number, spots: unknown[]) => {
+      const r = reads(spots);
+      r.palaces = [{ data: { ...palaceRow, ladder_step: step }, error: null }];
+      return fakeClient(r);
+    };
+    const two = [spot("s1", "p1"), spot("s2", "p2")];
+    const rungAfter = async (step: number, missed: string[]) => {
+      const { client, calls } = onRung(step, two);
+      const out = await recordRecallWalk(client, "u1", "pal1", "forward", missed);
+      const [change] = args(calls, "palaces", "update")[0] as [{ ladder_step: number; due_at: string }];
+      expect(out?.dueAt).toBe(change.due_at);
+      return change.ladder_step;
+    };
+    expect(await rungAfter(5, [])).toBe(6);
+    expect(await rungAfter(5, ["s1"])).toBe(5);
+    expect(await rungAfter(9, ["s1", "s2"])).toBe(3);
   });
 
   it("someone else's palace, or nothing placed: nothing logged", async () => {

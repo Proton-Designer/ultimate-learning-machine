@@ -6,11 +6,12 @@ import { Button } from "@/components/ui/button";
 import type { ListedPalace, ListedRoute } from "@/lib/self-mastery/palaces/store";
 import { STARTER_KINDS } from "@/lib/self-mastery/palaces/starters";
 import { StarterRoutes } from "./starter-routes";
+import { dueWords, isDue } from "@/lib/self-mastery/palaces/ladder";
 
 const KIND_WORDS: Record<ListedRoute["kind"], string> = { own: "Your own", body: "Starter", car: "Starter", house: "3D house" };
 
 /** The Memory palaces page: the person's routes (and the starter routes they haven't added) and their palaces. Reading only. */
-export function PalacesView({ routes, palaces }: { routes: { available: boolean; routes: ListedRoute[] }; palaces: { available: boolean; palaces: ListedPalace[] } }) {
+export function PalacesView({ routes, palaces, now = new Date() }: { routes: { available: boolean; routes: ListedRoute[] }; palaces: { available: boolean; palaces: ListedPalace[] }; now?: Date }) {
   const missing = STARTER_KINDS.filter((k) => !routes.routes.some((r) => r.kind === k));
   return (
     <PageContainer className="max-w-3xl">
@@ -90,7 +91,7 @@ export function PalacesView({ routes, palaces }: { routes: { available: boolean;
               </p>
             ) : (
               <ul className="flex flex-col gap-2" data-testid="palaces-list">
-                {palaces.palaces.map((p) => (
+                {[...palaces.palaces].sort((a, b) => Number(isDue(b.dueAt, now)) - Number(isDue(a.dueAt, now))).map((p) => (
                   <li key={p.id}>
                     <Link
                       href={`/library/palaces/${p.id}`}
@@ -101,6 +102,7 @@ export function PalacesView({ routes, palaces }: { routes: { available: boolean;
                         <span className="truncate text-sm font-medium text-foreground">{p.title}</span>
                         <span className="text-xs text-muted-foreground">
                           {p.spotCount} {p.spotCount === 1 ? "item" : "items"} on {p.routeName}
+                          {p.ladderStep === 0 ? " · not learned yet" : dueWords(p.dueAt, now) ? ` · ${dueWords(p.dueAt, now)}` : ""}
                         </span>
                       </span>
                     </Link>
