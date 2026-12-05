@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ArrowRight, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
 import { logLearnWalk } from "@/app/(app)/library/palaces/palace-actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { createWebSpeechBackend, isSpeechSupported } from "@/lib/reader/web-speech-backend";
+import { HouseView } from "@/components/palaces/house-view";
+import type { House, HouseCard } from "@/lib/self-mastery/palaces/house";
 
 export interface Stop {
   position: number;
@@ -22,13 +24,23 @@ type Stage = { walking: Direction; at: number } | { between: true } | { done: tr
 /** What is read aloud at one stop. */
 export const spoken = (stop: Stop) => [stop.place, stop.item, stop.image].filter(Boolean).join(". ");
 const SWIPE_PX = 40;
+
+/** One card per house place: a stop's item, with its note and picture (empty ones left out), on the place at its route position. */
+export function houseCards(house: House, stops: readonly { position: number; item: string; detail: string; image: string }[], hidden = false): (HouseCard | null)[] {
+  const cards: (HouseCard | null)[] = house.places.map(() => null);
+  for (const s of stops) {
+    if (s.position >= 1 && s.position <= cards.length) cards[s.position - 1] = { title: s.item, lines: [s.detail, s.image].filter(Boolean), ...(hidden ? { hidden: true } : {}) };
+  }
+  return cards;
+}
 const noSubscribe = () => () => {};
 
 /**
  * Learning a palace, one place per screen: the place large, the item and its picture under it. First forward, then backward, as the book says.
- * Arrow keys, swipes and buttons move between places. Each finished direction is logged; a failed log never stops the walk.
+ * Arrow keys, swipes and buttons move between places. Each finished direction is logged; a failed log never stops the walk. With `house` (a palace
+ * on the ULM House, `?view=3d`), the house view stands in for the place card: a stop at route position p is house place p.
  */
-export function WalkPlayer({ palaceId, title, stops }: { palaceId: string; title: string; stops: Stop[] }) {
+export function WalkPlayer({ palaceId, title, stops, house }: { palaceId: string; title: string; stops: Stop[]; house?: House }) {
   const [stage, setStage] = useState<Stage>({ walking: "forward", at: 0 });
   const [aloud, setAloud] = useState(false);
   const canSpeak = useSyncExternalStore(noSubscribe, isSpeechSupported, () => false);
@@ -37,6 +49,7 @@ export function WalkPlayer({ palaceId, title, stops }: { palaceId: string; title
   const speech = useRef<ReturnType<typeof createWebSpeechBackend>>(null);
   const touchX = useRef<number | null>(null);
   const back = `/library/palaces/${palaceId}`;
+  const cards = useMemo(() => (house ? houseCards(house, stops) : []), [house, stops]);
 
   useEffect(() => () => speech.current?.cancel(), []);
 
@@ -150,6 +163,20 @@ export function WalkPlayer({ palaceId, title, stops }: { palaceId: string; title
       <p className="text-xs text-muted-foreground" aria-live="polite">
         {stage.walking === "forward" ? "Forward" : "Backward"} · {at + 1} of {stops.length}
       </p>
+      {house ? (
+        <HouseView
+          house={house}
+          at={stop!.position - 1}
+          cards={cards}
+          label={`${title}: the ULM House`}
+          onSelect={(index) => {
+            // only the next or the previous stop, the same as the arrow keys
+            const k = order.findIndex((s) => s.position - 1 === index);
+            if (k === at + 1) step(1);
+            else if (k === at - 1 && k >= 0) step(-1);
+          }}
+        />
+      ) : (
       <div
         className="flex flex-1 touch-pan-y flex-col justify-center gap-4 rounded-3xl border border-border/40 bg-card p-6"
         data-testid="walk-stop"
@@ -172,6 +199,7 @@ export function WalkPlayer({ palaceId, title, stops }: { palaceId: string; title
           <p className="text-sm text-muted-foreground">No picture yet. Make one up now: see the item at this place, big and strange.</p>
         )}
       </div>
+      )}
       <div className="flex items-center justify-between gap-3">
         <Button type="button" variant="outline" disabled={at === 0} onClick={() => step(-1)}>
           <ArrowLeft aria-hidden />

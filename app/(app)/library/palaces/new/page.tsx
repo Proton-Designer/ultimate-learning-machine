@@ -19,7 +19,7 @@ export default async function NewPalacePage({ searchParams }: { searchParams: Pr
   return (
     <BuilderPage available={routes.available}>
       <PalaceBuilder
-        routes={routes.routes.filter((r) => r.placeCount > 0)}
+        routes={routes.routes.filter((r) => r.placeCount > 0).map((r) => ({ id: r.id, name: r.name, placeCount: r.placeCount, kind: r.kind, learned: r.learnedAt !== null }))}
         books={books}
         book={chosen && bookId ? { id: bookId, title: chosen.title, ideas: chosen.ideas.map((i) => ({ title: i.title, tier: i.tier })) } : null}
       />

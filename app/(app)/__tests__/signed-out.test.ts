@@ -251,6 +251,7 @@ describe("signed out: every private page and server action refuses and touches n
       "/library/palaces/new": async () => (await import("@/app/(app)/library/palaces/new/page")).default({ searchParams: Promise.resolve({}) }),
       "/library/palaces/routes/new": async () => (await import("@/app/(app)/library/palaces/routes/new/page")).default(),
       "/library/palaces/routes/[routeId]": async () => (await import("@/app/(app)/library/palaces/routes/[routeId]/page")).default({ params: Promise.resolve({ routeId: ID }) }),
+      "/library/palaces/house/tour": async () => (await import("@/app/(app)/library/palaces/house/tour/page")).default(),
       "/library/palaces/[palaceId]": async () =>
         (await import("@/app/(app)/library/palaces/[palaceId]/page")).default({ params: Promise.resolve({ palaceId: ID }), searchParams: Promise.resolve({}) }),
       "/library/palaces/[palaceId]/walk": async () =>

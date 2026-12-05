@@ -23,6 +23,7 @@ export const FEATURES = {
   palace_walk: "Walking or recalling a palace",
   route_new: "New route",
   route: "A route",
+  house_tour: "Touring the ULM House",
   settings: "Settings",
 } as const;
 
@@ -48,6 +49,7 @@ const PAGES: [RegExp, Feature][] = [
   [/^\/library\/palaces\/[0-9a-f-]{36}\/walk$/i, "palace_walk"],
   [/^\/library\/palaces\/routes\/new$/, "route_new"],
   [/^\/library\/palaces\/routes\/[0-9a-f-]{36}$/i, "route"],
+  [/^\/library\/palaces\/house\/tour$/, "house_tour"],
   [/^\/read\/speed-test$/, "speed_test"],
   [/^\/read\/[0-9a-f-]{36}$/i, "reader"],
   [/^\/review$/, "review"],
