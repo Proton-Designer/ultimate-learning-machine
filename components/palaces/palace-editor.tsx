@@ -74,6 +74,7 @@ export function PalaceEditor({ palaceId, places, unplaced }: { palaceId: string;
         {spot.image ? (
           <span className="text-xs italic text-muted-foreground" data-testid="spot-image">
             {spot.image}
+            {spot.imageBy === "ai" ? <span className="not-italic"> · AI draft</span> : null}
           </span>
         ) : (
           <span className="text-xs text-muted-foreground">No picture yet. Add one: how does {spot.item.length > 40 ? "this item" : `“${spot.item}”`} meet the {where}?</span>

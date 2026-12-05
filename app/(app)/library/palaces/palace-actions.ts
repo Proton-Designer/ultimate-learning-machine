@@ -22,6 +22,7 @@ import {
   saveSpot,
   type NewItem,
 } from "@/lib/self-mastery/palaces/store";
+import { draftImages, type DraftResult } from "@/lib/self-mastery/palaces/draft-images";
 import { STARTERS, type StarterKind } from "@/lib/self-mastery/palaces/starters";
 
 /** Routes for memory palaces. WHO comes from the session first; no person id is taken. Every answer is a value the screen can show; nothing is thrown to it. */
@@ -234,4 +235,14 @@ export async function removePalace(palaceId: string): Promise<ChangeResult> {
   }
   refresh();
   return { ok: true };
+}
+
+/** Picture drafts: one request to the person's own AI, on their own press. Only empty pictures are filled. */
+export async function draftPictures(palaceId: string): Promise<DraftResult> {
+  const { supabase, userId } = await requireUser();
+  const id = Id.safeParse(palaceId);
+  if (!id.success) return { status: "blocked", blocker: "not_found" };
+  const result = await draftImages(supabase, userId, id.data);
+  if (result.status === "drafted") refresh();
+  return result;
 }

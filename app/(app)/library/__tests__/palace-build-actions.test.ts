@@ -10,6 +10,8 @@ const addSpots = vi.fn();
 const removeSpot = vi.fn();
 const deletePalace = vi.fn();
 const revalidatePath = vi.fn();
+const draftImages = vi.fn();
+vi.mock("@/lib/self-mastery/palaces/draft-images", () => ({ draftImages: (...a: unknown[]) => draftImages(...a) }));
 vi.mock("@/lib/supabase/auth", () => ({ requireUser: () => requireUser() }));
 vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePath(...a) }));
 vi.mock("@/lib/self-mastery/palaces/store", async (orig) => ({
@@ -23,7 +25,7 @@ vi.mock("@/lib/self-mastery/palaces/store", async (orig) => ({
   deletePalace: (...a: unknown[]) => deletePalace(...a),
 }));
 
-import { addItems, buildPalace, moveItem, removeItem, removePalace, saveItem } from "../palaces/palace-actions";
+import { addItems, buildPalace, draftPictures, moveItem, removeItem, removePalace, saveItem } from "../palaces/palace-actions";
 
 const R = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 const B = "cccccccc-1111-4111-8111-cccccccccccc";
@@ -156,5 +158,20 @@ describe("changing a palace", () => {
     expect(removeSpot).toHaveBeenCalledWith("client", "user-1", PAL, S);
     removeSpot.mockRejectedValueOnce(new Error("db"));
     expect(await removeItem(PAL, S)).toMatchObject({ ok: false });
+  });
+});
+
+describe("drafting pictures", () => {
+  it("passes the session's own client and id; refreshes only when drafted; a bad id sends nothing", async () => {
+    draftImages.mockResolvedValueOnce({ status: "drafted", count: 2, left: 0 });
+    expect(await draftPictures(PAL)).toEqual({ status: "drafted", count: 2, left: 0 });
+    expect(draftImages).toHaveBeenCalledWith("client", "user-1", PAL);
+    expect(revalidatePath).toHaveBeenCalled();
+    revalidatePath.mockClear();
+    draftImages.mockResolvedValueOnce({ status: "blocked", blocker: "no_key" });
+    expect(await draftPictures(PAL)).toEqual({ status: "blocked", blocker: "no_key" });
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(await draftPictures("x")).toEqual({ status: "blocked", blocker: "not_found" });
+    expect(draftImages).toHaveBeenCalledTimes(2);
   });
 });

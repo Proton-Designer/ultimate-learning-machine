@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import type { PalaceDetail } from "@/lib/self-mastery/palaces/store";
+import { DraftPictures } from "./draft-pictures";
 import { PalaceEditor } from "./palace-editor";
 
 /** The page around one palace. */
@@ -18,6 +19,7 @@ export function PalacePage({ palace }: { palace: PalaceDetail }) {
         title={palace.title}
         description={`${count} ${count === 1 ? "item" : "items"} on ${palace.route.name}. Picture each item at its place, as big, odd and alive as you can.`}
       />
+      <DraftPictures palaceId={palace.id} empty={palace.placed.filter((p) => p.spot && !p.spot.image).length} />
       <PalaceEditor
         palaceId={palace.id}
         places={palace.placed.map(({ place, spot }) => ({ id: place.id, position: place.position, name: place.name, spot }))}

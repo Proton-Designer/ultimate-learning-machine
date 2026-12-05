@@ -4,6 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 import { loadPalace } from "@/lib/self-mastery/palaces/store";
 import { PalacePage } from "@/components/palaces/palace-page";
 
+/** Drafting pictures waits up to 45 s for the person's AI. */
+export const maxDuration = 60;
+
 export const metadata = { title: "Palace · ULM" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
