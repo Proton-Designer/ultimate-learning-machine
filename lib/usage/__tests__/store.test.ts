@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { FEATURES } from "../features";
 import { countOpen, loadOpened } from "../store";
@@ -16,9 +16,11 @@ describe("counting an opened feature", () => {
     rpc.mockResolvedValue({ error: { code: "PGRST202" } });
     expect(await countOpen({ rpc } as never, "UTC", { feature: "feed" }, NOW)).toMatchObject({ ok: false, bad: false });
   });
-  it("the database file's list is the app's list", () => {
-    const sql = readFileSync("supabase/migrations/20261203001500_feed_seen_and_opens.sql", "utf8");
-    const list = /feature_opens_feature check \(feature in \(([^)]*)\)\)/.exec(sql)![1]!;
+  it("the database's list (as the newest file that sets it leaves it) is the app's list", () => {
+    const dir = "supabase/migrations";
+    const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+    const lists = files.flatMap((f) => [...readFileSync(`${dir}/${f}`, "utf8").matchAll(/feature_opens_feature check \(feature in \(([^)]*)\)\)/g)].map((m) => m[1]!));
+    const list = lists.at(-1)!;
     expect(list.split(",").map((s) => s.trim().replace(/'/g, "")).sort()).toEqual(Object.keys(FEATURES).sort());
   });
 });

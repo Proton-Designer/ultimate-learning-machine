@@ -21,7 +21,9 @@
 -- DELETION: everything goes with the account (public.purge_user_data deletes the auth user; every foreign key to it cascades) and a palace made from a
 -- book goes with the book. A route that still holds a palace cannot be deleted on its own: remove or move the palaces first. Nothing to add to the purge.
 --
--- Safe to apply twice. Changes no other table and no earlier file. Until it is applied, the app says palaces are not set up and everything else works.
+-- ALSO: the list of pages counted as opened (feature_opens, file 20261203001500) gains the six palace pages, so opening them can be counted.
+--
+-- Safe to apply twice. Changes no other table but that list, and no earlier file. Until it is applied, the app says palaces are not set up and everything else works.
 
 create table if not exists public.routes (
   id uuid not null default gen_random_uuid(),
@@ -161,3 +163,7 @@ comment on table public.route_places is 'Memory palaces: one place on a route, i
 comment on table public.palaces is 'Memory palaces: a route plus a list (a book''s ideas or the person''s own), with its place on the review ladder.';
 comment on table public.palace_spots is 'Memory palaces: one item of a palace on one place of its route, with the image that links them.';
 comment on table public.palace_walks is 'Memory palaces: one walk through a palace, learning or recalling it.';
+
+-- the six palace pages join the list of pages counted as opened (lib/usage/features.ts)
+alter table public.feature_opens drop constraint if exists feature_opens_feature;
+alter table public.feature_opens add constraint feature_opens_feature check (feature in ('home', 'library', 'book', 'reader', 'speed_test', 'review', 'weak_spots', 'feed', 'ask', 'concept_map', 'two_authors', 'stories', 'shared_library', 'book_test', 'recall', 'podcast', 'palaces', 'palace_new', 'palace', 'palace_walk', 'route_new', 'route', 'settings'));
