@@ -25,8 +25,13 @@ import {
   renameRoute,
   saveRoutePlaces,
   saveSpot,
+  createVideoRoute,
+  saveVideoStops,
+  VideoRouteError,
+  VIDEO_ROUTE,
   type NewItem,
 } from "@/lib/self-mastery/palaces/store";
+import { VIDEO_LIMITS, stopMessage, type VideoType } from "@/lib/self-mastery/palaces/video-stops";
 import { draftImages, type DraftResult } from "@/lib/self-mastery/palaces/draft-images";
 import { STARTERS, type StarterKind } from "@/lib/self-mastery/palaces/starters";
 
@@ -78,6 +83,7 @@ export async function saveRoute(input: { routeId?: string; name: string; places:
     return { ok: true, routeId };
   } catch (error) {
     if (error instanceof Error && error.message === HOUSE_LOCKED) return { ok: false, reason: "invalid", message: HOUSE_LOCKED_WORDS };
+    if (error instanceof Error && error.message === VIDEO_ROUTE) return { ok: false, reason: "invalid", message: "A video route's places are its stops: change them on the route's page. Nothing was saved." };
     return failure(error);
   }
 }
@@ -116,6 +122,57 @@ export async function removeRoute(routeId: string): Promise<RemoveResult> {
   }
   refresh();
   return { ok: true };
+}
+
+// ---------- video routes
+
+const StopIn = z.object({ id: Id.optional(), name: z.string().max(1000), atMs: z.number().int().min(0).max(600_000) });
+const WalkIn = z.object({
+  name: z.string().max(1000),
+  key: Id,
+  type: z.enum(["video/mp4", "video/webm", "video/quicktime"]),
+  durationMs: z.number().int().min(1000).max(600_000),
+  stops: z.array(StopIn).min(1).max(VIDEO_LIMITS.maxStops),
+});
+const videoFailure = (error: unknown): Extract<RouteResult, { ok: false }> => {
+  if (error instanceof VideoRouteError) {
+    const known = ["none", "too_many", "outside", "too_close", "not_whole"] as const;
+    const message = (known as readonly string[]).includes(error.message) ? stopMessage(error.message as (typeof known)[number]) : error.message;
+    return { ok: false, reason: error.reason === "not_found" ? "not_found" : "invalid", message };
+  }
+  return failure(error);
+};
+
+/**
+ * Saves a walk the browser has just uploaded to the person's own walks folder as a new video route. The server checks the stops again and that every
+ * file is there before writing anything.
+ */
+export async function saveVideoRoute(input: { name: string; key: string; type: VideoType; durationMs: number; stops: { name: string; atMs: number }[] }): Promise<RouteResult> {
+  const { supabase, userId } = await requireUser();
+  const parsed = WalkIn.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "invalid", message: "That walk couldn't be read. Nothing was saved." };
+  try {
+    const id = await createVideoRoute(supabase, userId, parsed.data);
+    refresh();
+    return { ok: true, routeId: id };
+  } catch (error) {
+    return videoFailure(error);
+  }
+}
+
+/** Saves a video route's stops (names, times and frames, already uploaded), in time order. */
+export async function saveVideoStopsAction(routeId: string, stops: { id?: string; name: string; atMs: number }[]): Promise<RouteResult> {
+  const { supabase, userId } = await requireUser();
+  const id = Id.safeParse(routeId);
+  const parsed = z.array(StopIn).min(1).max(VIDEO_LIMITS.maxStops).safeParse(stops);
+  if (!id.success || !parsed.success) return { ok: false, reason: "invalid", message: "Those stops couldn't be read. Nothing was saved." };
+  try {
+    await saveVideoStops(supabase, userId, id.data, parsed.data);
+    refresh();
+    return { ok: true, routeId: id.data };
+  } catch (error) {
+    return videoFailure(error);
+  }
 }
 
 // ---------- palaces

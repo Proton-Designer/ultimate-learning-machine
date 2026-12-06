@@ -120,3 +120,7 @@ export function clock(ms: number): string {
 
 /** "Stop 1", "Stop 2", … for stops without a name yet. */
 export const defaultStopName = (i: number) => `Stop ${i + 1}`;
+
+/** The database's limits on a stop's name and a route's name (store.ts LIMITS, which is server-only). */
+export const PLACE_NAME_MAX = 80;
+export const ROUTE_NAME_MAX = 80;

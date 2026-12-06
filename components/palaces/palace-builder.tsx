@@ -19,7 +19,7 @@ export interface BuilderRoute {
   id: string;
   name: string;
   placeCount: number;
-  kind?: "own" | "body" | "car" | "house";
+  kind?: "own" | "body" | "car" | "house" | "video";
   /** For a house route: whether the person passed the house tour. */
   learned?: boolean;
 }

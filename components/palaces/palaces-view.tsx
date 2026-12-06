@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Castle, Home, Plus, Route as RouteIcon } from "lucide-react";
+import { ArrowLeft, Castle, Home, Plus, Route as RouteIcon, Video } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { StarterRoutes } from "./starter-routes";
 import { dueWords, isDue } from "@/lib/self-mastery/palaces/ladder";
 import { learnedWords } from "@/lib/self-mastery/palaces/house-words";
 
-const KIND_WORDS: Record<ListedRoute["kind"], string> = { own: "Your own", body: "Starter", car: "Starter", house: "3D house" };
+const KIND_WORDS: Record<ListedRoute["kind"], string> = { own: "Your own", body: "Starter", car: "Starter", house: "3D house", video: "Your video" };
 
 /** The Memory palaces page: the person's routes (and the starter routes they haven't added) and their palaces. Reading only. */
 export function PalacesView({ routes, palaces, now = new Date() }: { routes: { available: boolean; routes: ListedRoute[] }; palaces: { available: boolean; palaces: ListedPalace[] }; now?: Date }) {
@@ -25,12 +25,20 @@ export function PalacesView({ routes, palaces, now = new Date() }: { routes: { a
         description="Put one idea on each place of a route you already know, then walk it to remember them in order."
         actions={
           routes.available ? (
-            <Button asChild size="sm">
-              <Link href="/library/palaces/routes/new">
-                <Plus aria-hidden />
-                New route
-              </Link>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm">
+                <Link href="/library/palaces/routes/record">
+                  <Video aria-hidden />
+                  Record a walk
+                </Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link href="/library/palaces/routes/new">
+                  <Plus aria-hidden />
+                  New route
+                </Link>
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -56,7 +64,7 @@ export function PalacesView({ routes, palaces, now = new Date() }: { routes: { a
                       href={`/library/palaces/routes/${r.id}`}
                       className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2"
                     >
-                      <RouteIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+                      {r.kind === "video" ? <Video className="size-5 shrink-0 text-muted-foreground" aria-hidden /> : <RouteIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden />}
                       <span className="flex min-w-0 flex-col">
                         <span className="truncate text-sm font-medium text-foreground">{r.name}</span>
                         <span className="text-xs text-muted-foreground">
