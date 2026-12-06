@@ -767,14 +767,14 @@ isOneToOne: false
                   ]
                 },"route_places": {
                   Row: {
-                    "id": string,"name": string,"note": string,"position": number,"route_id": string,"user_id": string
+                    "id": string,"name": string,"note": string,"position": number,"route_id": string,"user_id": string,"at_ms": number | null,"still_path": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: string,"name": string,"note"?: string,"position": number,"route_id": string,"user_id": string
+                    "id"?: string,"name": string,"note"?: string,"position": number,"route_id": string,"user_id": string,"at_ms"?: number | null,"still_path"?: string | null
                   }
                   Update: {
-                    "id"?: string,"name"?: string,"note"?: string,"position"?: number,"route_id"?: string,"user_id"?: string
+                    "id"?: string,"name"?: string,"note"?: string,"position"?: number,"route_id"?: string,"user_id"?: string,"at_ms"?: number | null,"still_path"?: string | null
                   }
                   Relationships: [
                     {
@@ -787,14 +787,14 @@ isOneToOne: false
                   ]
                 },"routes": {
                   Row: {
-                    "created_at": string,"id": string,"kind": string,"learned_at": string | null,"name": string,"scene_version": number | null,"user_id": string
+                    "created_at": string,"id": string,"kind": string,"learned_at": string | null,"name": string,"scene_version": number | null,"user_id": string,"video_path": string | null,"video_type": string | null,"video_ms": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"kind"?: string,"learned_at"?: string | null,"name": string,"scene_version"?: number | null,"user_id": string
+                    "created_at"?: string,"id"?: string,"kind"?: string,"learned_at"?: string | null,"name": string,"scene_version"?: number | null,"user_id": string,"video_path"?: string | null,"video_type"?: string | null,"video_ms"?: number | null
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"kind"?: string,"learned_at"?: string | null,"name"?: string,"scene_version"?: number | null,"user_id"?: string
+                    "created_at"?: string,"id"?: string,"kind"?: string,"learned_at"?: string | null,"name"?: string,"scene_version"?: number | null,"user_id"?: string,"video_path"?: string | null,"video_type"?: string | null,"video_ms"?: number | null
                   }
                   Relationships: [
                     
