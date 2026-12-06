@@ -160,14 +160,16 @@ export async function saveVideoRoute(input: { name: string; key: string; type: V
   }
 }
 
-/** Saves a video route's stops (names, times and frames, already uploaded), in time order. */
-export async function saveVideoStopsAction(routeId: string, stops: { id?: string; name: string; atMs: number }[]): Promise<RouteResult> {
+/** Saves a video route's name and stops (names, times and frames, already uploaded), in time order. */
+export async function saveVideoStopsAction(routeId: string, name: string, stops: { id?: string; name: string; atMs: number }[]): Promise<RouteResult> {
   const { supabase, userId } = await requireUser();
   const id = Id.safeParse(routeId);
   const parsed = z.array(StopIn).min(1).max(VIDEO_LIMITS.maxStops).safeParse(stops);
-  if (!id.success || !parsed.success) return { ok: false, reason: "invalid", message: "Those stops couldn't be read. Nothing was saved." };
+  if (!id.success || !parsed.success || typeof name !== "string" || name.length > 1000) return { ok: false, reason: "invalid", message: "Those stops couldn't be read. Nothing was saved." };
+  if (!fitText(name, LIMITS.routeName)) return { ok: false, reason: "invalid", message: "Give the route a name." };
   try {
     await saveVideoStops(supabase, userId, id.data, parsed.data);
+    if (!(await renameRoute(supabase, userId, id.data, name))) return { ok: false, reason: "not_found", message: "This route isn't there any more." };
     refresh();
     return { ok: true, routeId: id.data };
   } catch (error) {
