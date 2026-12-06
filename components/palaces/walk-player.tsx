@@ -9,6 +9,7 @@ import { logLearnWalk } from "@/app/(app)/library/palaces/palace-actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { createWebSpeechBackend, isSpeechSupported } from "@/lib/reader/web-speech-backend";
 import { HouseView } from "@/components/palaces/house-view";
+import { VideoView } from "@/components/palaces/video-view";
 import type { House, HouseCard } from "@/lib/self-mastery/palaces/house";
 
 export interface Stop {
@@ -40,7 +41,13 @@ const noSubscribe = () => () => {};
  * Arrow keys, swipes and buttons move between places. Each finished direction is logged; a failed log never stops the walk. With `house` (a palace
  * on the ULM House, `?view=3d`), the house view stands in for the place card: a stop at route position p is house place p.
  */
-export function WalkPlayer({ palaceId, title, stops, house }: { palaceId: string; title: string; stops: Stop[]; house?: House }) {
+/** A recorded walk to show the stops on: the signed video link and each route place's time in it (index = position - 1). */
+export interface WalkVideo {
+  src: string;
+  times: number[];
+}
+
+export function WalkPlayer({ palaceId, title, stops, house, video }: { palaceId: string; title: string; stops: Stop[]; house?: House; video?: WalkVideo }) {
   const [stage, setStage] = useState<Stage>({ walking: "forward", at: 0 });
   const [aloud, setAloud] = useState(false);
   const canSpeak = useSyncExternalStore(noSubscribe, isSpeechSupported, () => false);
@@ -163,7 +170,15 @@ export function WalkPlayer({ palaceId, title, stops, house }: { palaceId: string
       <p className="text-xs text-muted-foreground" aria-live="polite">
         {stage.walking === "forward" ? "Forward" : "Backward"} · {at + 1} of {stops.length}
       </p>
-      {house ? (
+      {video ? (
+        <VideoView
+          src={video.src}
+          times={video.times}
+          at={stop!.position - 1}
+          card={{ place: stop!.place, title: stop!.item, lines: [stop!.detail, stop!.image].filter(Boolean) }}
+          label={`${title}: your recorded walk`}
+        />
+      ) : house ? (
         <HouseView
           house={house}
           at={stop!.position - 1}
