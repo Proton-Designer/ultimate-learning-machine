@@ -15,6 +15,8 @@ import { DELETE_TRIES_LIMIT, DELETE_TRIES_WINDOW_SECONDS, type AccountServerOps 
  * same transaction), count password tries, and ask the auth service whether the account still exists. Before the purge it only READS.
  */
 const BOOKS_BUCKET = "books";
+/** The palace walk videos and their stop frames (database file 20261206000100): one folder per person, emptied after the account is gone. */
+const WALKS_BUCKET = "walks";
 const PAGE = 100;
 const INSERT_CHUNK = 500;
 const MAX_LIST_DEPTH = 3;
@@ -55,6 +57,29 @@ export function accountServerOps(userId: string): AccountServerOps {
     return [...found].filter((p) => isOwnedStoragePath(userId, p));
   }
 
+  /** Removes every file in the person's own walks folder (videos at the top, frames one folder down). Run only after the account is gone. */
+  async function removeWalks(): Promise<void> {
+    const bucket = db().storage.from(WALKS_BUCKET);
+    const files: string[] = [];
+    const walk = async (folder: string, depth: number): Promise<void> => {
+      for (let offset = 0; ; offset += PAGE) {
+        const { data, error } = await bucket.list(folder, { limit: PAGE, offset, sortBy: { column: "name", order: "asc" } });
+        if (error) throw new Error(error.message);
+        const entries = data ?? [];
+        for (const entry of entries) {
+          const full = `${folder}/${entry.name}`;
+          if (entry.id === null || entry.id === undefined) {
+            if (depth < MAX_LIST_DEPTH) await walk(full, depth + 1);
+          } else files.push(full);
+        }
+        if (entries.length < PAGE) break;
+      }
+    };
+    await walk(userId, 1);
+    const owned = files.filter((p) => isOwnedStoragePath(userId, p));
+    for (let i = 0; i < owned.length; i += PAGE) await bucket.remove(owned.slice(i, i + PAGE));
+  }
+
   return {
     async consumeTry() {
       const { data, error } = await db().rpc("mcp_rate_limit_consume", { p_keys: [triesKey], p_limits: [DELETE_TRIES_LIMIT], p_window_seconds: DELETE_TRIES_WINDOW_SECONDS });
@@ -85,6 +110,11 @@ export function accountServerOps(userId: string): AccountServerOps {
     },
 
     async removeFiles() {
+      try {
+        await removeWalks();
+      } catch {
+        // best effort: the walk files are private to a folder no one can sign in as any more
+      }
       try {
         const supabase = db();
         // the account is gone, so listing again and queueing is safe: a file uploaded between the first listing and the purge goes too

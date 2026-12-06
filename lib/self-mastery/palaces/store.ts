@@ -7,6 +7,7 @@ import { loadBookRanking } from "@/lib/self-mastery/ranking/store";
 import { isDue, nextRung, type Rung } from "./ladder";
 import { coreFirst, type Tier } from "@/lib/self-mastery/ranking/rules";
 import { CURRENT_HOUSE, placeNames } from "./house";
+import { WALKS_BUCKET, checkStops, framePath, isWalkKey, keyOfVideoPath, videoPath, type VideoType } from "./video-stops";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -18,12 +19,21 @@ type TypedClient = SupabaseClient<Database>;
 /** The database's own limits (check constraints), so text is cut here and not refused there. */
 export const LIMITS = { places: 200, placeName: 80, placeNote: 300, routeName: 80, title: 120, item: 200, detail: 1000, image: 600 } as const;
 
-export type RouteKind = "own" | "body" | "car" | "house";
+export type RouteKind = "own" | "body" | "car" | "house" | "video";
 export interface Place {
   id: string;
   position: number;
   name: string;
   note: string;
+  /** Video routes: where the place is in the video, and the path of its frame in the walks bucket. Null on every other route. */
+  atMs?: number | null;
+  stillPath?: string | null;
+}
+/** A video route's recording, in the person's own folder of the walks bucket. */
+export interface RouteVideo {
+  path: string;
+  type: VideoType;
+  ms: number;
 }
 export interface Route {
   id: string;
@@ -31,6 +41,8 @@ export interface Route {
   kind: RouteKind;
   sceneVersion: number | null;
   learnedAt: string | null;
+  /** Video routes only. */
+  video?: RouteVideo | null;
   places: Place[];
 }
 export interface ListedRoute {
@@ -86,7 +98,14 @@ export function placeItems<T>(placeIds: readonly string[], items: readonly T[]):
   return items.map((item, i) => ({ placeId: i < placeIds.length ? placeIds[i]! : null, item }));
 }
 
-const toPlace = (r: { id: string; position: number; name: string; note: string }): Place => ({ id: r.id, position: r.position, name: r.name, note: r.note });
+const toPlace = (r: { id: string; position: number; name: string; note: string; at_ms?: number | null; still_path?: string | null }): Place => ({
+  id: r.id,
+  position: r.position,
+  name: r.name,
+  note: r.note,
+  atMs: r.at_ms ?? null,
+  stillPath: r.still_path ?? null,
+});
 const toSpot = (r: Database["public"]["Tables"]["palace_spots"]["Row"]): Spot => ({
   id: r.id,
   placeId: r.place_id,
@@ -125,12 +144,13 @@ export async function listRoutes(client: TypedClient, userId: string): Promise<{
 }
 
 export async function loadRoute(client: TypedClient, userId: string, routeId: string): Promise<Route | null> {
-  const { data, error } = await client.from("routes").select("id, name, kind, scene_version, learned_at").eq("user_id", userId).eq("id", routeId).maybeSingle();
+  const { data, error } = await client.from("routes").select("id, name, kind, scene_version, learned_at, video_path, video_type, video_ms").eq("user_id", userId).eq("id", routeId).maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const places = await client.from("route_places").select("id, position, name, note").eq("user_id", userId).eq("route_id", routeId).order("position", { ascending: true });
+  const places = await client.from("route_places").select("id, position, name, note, at_ms, still_path").eq("user_id", userId).eq("route_id", routeId).order("position", { ascending: true });
   if (places.error) throw places.error;
-  return { id: data.id, name: data.name, kind: data.kind as RouteKind, sceneVersion: data.scene_version, learnedAt: data.learned_at, places: (places.data ?? []).map(toPlace) };
+  const video = data.kind === "video" && data.video_path && data.video_type && data.video_ms ? { path: data.video_path, type: data.video_type as VideoType, ms: data.video_ms } : null;
+  return { id: data.id, name: data.name, kind: data.kind as RouteKind, sceneVersion: data.scene_version, learnedAt: data.learned_at, video, places: (places.data ?? []).map(toPlace) };
 }
 
 /** A new route with its places in the order given (empty names are left out). If the places can't be saved, the route is removed again. */
@@ -164,11 +184,15 @@ export async function createRoute(
 /** Thrown when something tries to change a house route: the house is the same for everyone and is never edited. */
 export const HOUSE_LOCKED = "a house route can't be changed";
 
-/** Throws HOUSE_LOCKED when the route is the person's house route. */
-async function refuseHouse(client: TypedClient, userId: string, routeId: string): Promise<void> {
+/** Thrown when the text-route editor tries to change a video route's places: those are saved with saveVideoStops, each with its time and frame. */
+export const VIDEO_ROUTE = "a video route's places are its stops";
+
+/** Throws HOUSE_LOCKED when the route is the person's house route (and VIDEO_ROUTE for a video route, unless `video` is allowed). */
+async function refuseHouse(client: TypedClient, userId: string, routeId: string, video: "allow" | "refuse" = "allow"): Promise<void> {
   const { data, error } = await client.from("routes").select("kind").eq("user_id", userId).eq("id", routeId).maybeSingle();
   if (error) throw error;
   if (data?.kind === "house") throw new Error(HOUSE_LOCKED);
+  if (data?.kind === "video" && video === "refuse") throw new Error(VIDEO_ROUTE);
 }
 
 /**
@@ -181,7 +205,7 @@ export async function saveRoutePlaces(client: TypedClient, userId: string, route
     .filter((p) => p.name.length > 0)
     .map((p, i) => ({ ...p, position: i + 1 }));
   if (rows.length > LIMITS.places) throw new Error(`a route holds at most ${LIMITS.places} places`);
-  await refuseHouse(client, userId, routeId);
+  await refuseHouse(client, userId, routeId, "refuse");
   const current = await client.from("route_places").select("id").eq("user_id", userId).eq("route_id", routeId);
   if (current.error) throw current.error;
   const keep = new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
@@ -212,10 +236,136 @@ export async function renameRoute(client: TypedClient, userId: string, routeId: 
   return (data ?? []).length > 0;
 }
 
-/** Removes a route. The database refuses while a palace still uses it (code 23503): move or remove those palaces first. */
+/**
+ * Removes a route. The database refuses while a palace still uses it (code 23503): move or remove those palaces first. A video route's files (the video
+ * and its frames) are removed after the row; a file that can't be removed is left, never the other way round.
+ */
 export async function deleteRoute(client: TypedClient, userId: string, routeId: string): Promise<void> {
+  const route = await loadRoute(client, userId, routeId);
   const { error } = await client.from("routes").delete().eq("user_id", userId).eq("id", routeId);
   if (error) throw error;
+  if (route?.video) await removeWalkFiles(client, userId, route.video.path);
+}
+
+// ---------- video routes
+
+/** Removes a video and every frame in its folder (the person's own). Best effort: a failure leaves files, never breaks the caller. */
+export async function removeWalkFiles(client: TypedClient, userId: string, path: string, keepFrames: readonly string[] = []): Promise<void> {
+  try {
+    const key = keyOfVideoPath(userId, path);
+    if (!key) return;
+    const bucket = client.storage.from(WALKS_BUCKET);
+    const { data } = await bucket.list(`${userId}/${key}`, { limit: 1000 });
+    const keep = new Set(keepFrames);
+    const frames = (data ?? []).map((f) => `${userId}/${key}/${f.name}`).filter((p) => !keep.has(p));
+    await bucket.remove(keepFrames.length > 0 ? frames : [path, ...frames]);
+  } catch {
+    // files nobody points at any more; harmless
+  }
+}
+
+/** True when every path is a file in the person's walks folder. */
+async function filesThere(client: TypedClient, userId: string, key: string, video: string, frames: readonly string[]): Promise<boolean> {
+  const bucket = client.storage.from(WALKS_BUCKET);
+  const top = await bucket.list(userId, { search: key, limit: 100 });
+  if (top.error) throw top.error;
+  if (!(top.data ?? []).some((f) => `${userId}/${f.name}` === video)) return false;
+  if (frames.length === 0) return true;
+  const inside = await bucket.list(`${userId}/${key}`, { limit: 1000 });
+  if (inside.error) throw inside.error;
+  const have = new Set((inside.data ?? []).map((f) => `${userId}/${key}/${f.name}`));
+  return frames.every((p) => have.has(p));
+}
+
+export interface NewStop {
+  name: string;
+  atMs: number;
+}
+/** Thrown by the video route functions with a reason the screen can put in words. */
+export class VideoRouteError extends Error {
+  constructor(readonly reason: "stops" | "files" | "not_found" | "not_video", message: string) {
+    super(message);
+  }
+}
+
+/**
+ * A new video route from a walk the browser has already uploaded: the video at videoPath(user, key, type) and each stop's frame at framePath(user,
+ * key, atMs). Stops are saved in time order. The route is written only when every file is there; if its stops can't be saved, it is removed again.
+ */
+export async function createVideoRoute(
+  client: TypedClient,
+  userId: string,
+  walk: { name: string; key: string; type: VideoType; durationMs: number; stops: readonly NewStop[] },
+): Promise<string> {
+  const name = fitText(walk.name, LIMITS.routeName);
+  if (!name) throw new VideoRouteError("stops", "Give the route a name.");
+  if (!isWalkKey(walk.key)) throw new VideoRouteError("files", "That recording couldn't be found.");
+  const durationMs = Math.round(walk.durationMs);
+  const stops = [...walk.stops].map((s) => ({ name: fitText(s.name, LIMITS.placeName), atMs: Math.round(s.atMs) })).sort((a, b) => a.atMs - b.atMs);
+  const problem = checkStops(stops.map((s) => s.atMs), durationMs);
+  if (problem) throw new VideoRouteError("stops", problem);
+  if (stops.some((s) => !s.name)) throw new VideoRouteError("stops", "Give every stop a name.");
+  const video = videoPath(userId, walk.key, walk.type);
+  const frames = stops.map((s) => framePath(userId, walk.key, s.atMs));
+  if (!(await filesThere(client, userId, walk.key, video, frames))) throw new VideoRouteError("files", "The video or a stop's frame didn't finish uploading.");
+  const made = await client.from("routes").insert({ user_id: userId, name, kind: "video", video_path: video, video_type: walk.type, video_ms: durationMs }).select("id").single();
+  if (made.error) throw made.error;
+  const { error } = await client
+    .from("route_places")
+    .insert(stops.map((s, i) => ({ user_id: userId, route_id: made.data.id, position: i + 1, name: s.name, at_ms: s.atMs, still_path: frames[i]! })));
+  if (error) {
+    await client.from("routes").delete().eq("user_id", userId).eq("id", made.data.id);
+    throw error;
+  }
+  return made.data.id;
+}
+
+/**
+ * Saves a video route's stops as given: kept stops (with id) are renamed and moved, new ones added, the rest removed, all in time order. Every frame must
+ * already be uploaded. A removed stop's item stays in its palace, waiting for a new place, as on any route. Frames nobody uses any more are removed.
+ */
+export async function saveVideoStops(client: TypedClient, userId: string, routeId: string, input: readonly (NewStop & { id?: string })[]): Promise<void> {
+  const route = await loadRoute(client, userId, routeId);
+  if (!route) throw new VideoRouteError("not_found", "This route isn't there any more.");
+  if (!route.video) throw new VideoRouteError("not_video", "This route has no video.");
+  const key = keyOfVideoPath(userId, route.video.path);
+  if (!key) throw new VideoRouteError("files", "This route's video can't be found.");
+  const stops = input.map((s) => ({ id: s.id, name: fitText(s.name, LIMITS.placeName), atMs: Math.round(s.atMs) })).sort((a, b) => a.atMs - b.atMs);
+  const problem = checkStops(stops.map((s) => s.atMs), route.video.ms);
+  if (problem) throw new VideoRouteError("stops", problem);
+  if (stops.some((s) => !s.name)) throw new VideoRouteError("stops", "Give every stop a name.");
+  const frames = stops.map((s) => framePath(userId, key, s.atMs));
+  if (!(await filesThere(client, userId, key, route.video.path, frames))) throw new VideoRouteError("files", "A stop's frame didn't finish uploading.");
+  const known = new Set(route.places.map((p) => p.id));
+  const keep = new Set(stops.flatMap((s) => (s.id && known.has(s.id) ? [s.id] : [])));
+  const gone = route.places.map((p) => p.id).filter((id) => !keep.has(id));
+  if (gone.length > 0) {
+    const { error } = await client.from("route_places").delete().eq("user_id", userId).eq("route_id", routeId).in("id", gone);
+    if (error) throw error;
+  }
+  const rows = stops.map((s, i) => ({ id: s.id && keep.has(s.id) ? s.id : undefined, user_id: userId, route_id: routeId, position: i + 1, name: s.name, at_ms: s.atMs, still_path: frames[i]! }));
+  const kept = rows.filter((r) => r.id).map((r) => ({ ...r, id: r.id! }));
+  if (kept.length > 0) {
+    const { error } = await client.from("route_places").upsert(kept, { onConflict: "id" });
+    if (error) throw error;
+  }
+  const added = rows.filter((r) => !r.id).map(({ id: _id, ...r }) => r);
+  if (added.length > 0) {
+    const { error } = await client.from("route_places").insert(added);
+    if (error) throw error;
+  }
+  await removeWalkFiles(client, userId, route.video.path, frames);
+}
+
+/** Signed links (1 hour) for files in the person's walks folder, by path. A path that can't be signed is left out. */
+export async function signWalkFiles(client: TypedClient, userId: string, paths: readonly (string | null)[]): Promise<Record<string, string>> {
+  const own = [...new Set(paths.filter((p): p is string => typeof p === "string" && p.startsWith(`${userId}/`)))];
+  if (own.length === 0) return {};
+  const { data, error } = await client.storage.from(WALKS_BUCKET).createSignedUrls(own, 60 * 60);
+  if (error) return {};
+  const out: Record<string, string> = {};
+  for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) out[d.path] = d.signedUrl;
+  return out;
 }
 
 // ---------- the ULM House

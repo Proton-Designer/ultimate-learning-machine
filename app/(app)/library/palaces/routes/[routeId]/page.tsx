@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
-import { loadRoute } from "@/lib/self-mastery/palaces/store";
+import { loadRoute, signWalkFiles } from "@/lib/self-mastery/palaces/store";
+import { keyOfVideoPath } from "@/lib/self-mastery/palaces/video-stops";
 import { RoutePage } from "@/components/palaces/route-page";
 import { houseOf } from "@/lib/self-mastery/palaces/house";
 
@@ -14,8 +15,29 @@ export default async function EditRoutePage({ params }: { params: Promise<{ rout
   const { routeId } = await params;
   if (!UUID.test(routeId)) notFound();
   const user = await requirePageUser();
-  const route = await loadRoute(await createClient(), user.id, routeId);
+  const client = await createClient();
+  const route = await loadRoute(client, user.id, routeId);
   if (!route) notFound();
+  if (route.kind === "video" && route.video) {
+    const key = keyOfVideoPath(user.id, route.video.path);
+    const signed = await signWalkFiles(client, user.id, [route.video.path, ...route.places.map((p) => p.stillPath ?? null)]);
+    const src = signed[route.video.path];
+    if (key && src) {
+      return (
+        <RoutePage
+          video={{
+            id: route.id,
+            name: route.name,
+            userId: user.id,
+            key,
+            src,
+            durationMs: route.video.ms,
+            stops: route.places.map((p) => ({ key: p.id, id: p.id, name: p.name, atMs: p.atMs ?? 0, frame: (p.stillPath && signed[p.stillPath]) || "" })),
+          }}
+        />
+      );
+    }
+  }
   if (route.kind === "house") {
     const house = houseOf(route.sceneVersion);
     const roomOf = (i: number) => (house ? (house.rooms.find((r) => r.key === house.places[i]?.room)?.name ?? "") : "");

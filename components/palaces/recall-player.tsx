@@ -11,8 +11,9 @@ import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { useOnline } from "@/lib/client/use-online";
 import { dueWords } from "@/lib/self-mastery/palaces/ladder";
 import { HouseView } from "@/components/palaces/house-view";
+import { VideoView } from "@/components/palaces/video-view";
 import type { House } from "@/lib/self-mastery/palaces/house";
-import { houseCards } from "./walk-player";
+import { houseCards, type WalkVideo } from "./walk-player";
 
 export interface RecallStop {
   spotId: string;
@@ -31,7 +32,7 @@ const MAX_ANSWER = 500;
  * judgement; nothing grades it). At the end the score is saved: only the marks, never what they wrote. Missed items link to their pictures.
  * With `house` (`?view=3d`), the house view shows the place, and the card on it stays hidden until "Show what's here". Taps on the house do nothing.
  */
-export function RecallPlayer({ palaceId, title, direction, stops, house }: { palaceId: string; title: string; direction: Direction; stops: RecallStop[]; house?: House }) {
+export function RecallPlayer({ palaceId, title, direction, stops, house, video }: { palaceId: string; title: string; direction: Direction; stops: RecallStop[]; house?: House; video?: WalkVideo }) {
   const online = useOnline();
   const ids = useId();
   const order = direction === "backward" ? [...stops].reverse() : stops;
@@ -156,11 +157,19 @@ export function RecallPlayer({ palaceId, title, direction, stops, house }: { pal
       <p className="text-xs text-muted-foreground" aria-live="polite">
         Recall {direction === "forward" ? "forward" : "backward"} · {at + 1} of {order.length}
       </p>
-      {house ? (
+      {video ? (
+        <VideoView
+          src={video.src}
+          times={video.times}
+          at={stop!.position - 1}
+          card={{ place: stop!.place, title: stop!.item, lines: [stop!.detail, stop!.image].filter(Boolean), hidden: !shown }}
+          label={`${title}: your recorded walk`}
+        />
+      ) : house ? (
         <HouseView house={house} at={stop!.position - 1} cards={houseCards(house, [stop!], !shown)} label={`${title}: the ULM House`} onSelect={() => {}} />
       ) : null}
       <div className="flex flex-col gap-4 rounded-3xl border border-border/40 bg-card p-6" data-testid="recall-stop">
-        {house ? null : (
+        {house || video ? null : (
           <>
             <span className="text-xs uppercase tracking-wide text-muted-foreground">Place {stop!.position}</span>
             <h1 className="text-3xl font-semibold leading-tight [overflow-wrap:anywhere]">{stop!.place}</h1>
@@ -180,7 +189,7 @@ export function RecallPlayer({ palaceId, title, direction, stops, house }: { pal
           onChange={(e) => setAnswer(e.target.value)}
         />
         <SpeakAnswer value={answer} onChange={setAnswer} max={MAX_ANSWER} stop={shown} />
-        {shown && !house ? (
+        {shown && !house && !video ? (
           <div className="flex flex-col gap-2 border-t border-border/40 pt-4" data-testid="recall-answer">
             <p className="text-xl [overflow-wrap:anywhere]">{stop!.item}</p>
             {stop!.detail ? <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{stop!.detail}</p> : null}
