@@ -46,3 +46,19 @@ export function appendSpoken(value: string, phrase: string, max: number): string
   const next = value === "" || /\s$/.test(value) ? `${value}${phrase}` : `${value} ${phrase}`;
   return next.length > max ? null : next;
 }
+
+/** Said while voice answers are on: these words reveal the answer (and are not put in the box). */
+const REVEAL_COMMAND = /\b(?:show|reveal)\s+(?:me\s+)?(?:the\s+)?answer\b[\s.!?,]*/gi;
+
+/** A heard phrase split into the words for the box and whether it asked to show the answer ("show answer", "reveal the answer"). */
+export function revealCommand(phrase: string): { rest: string; reveal: boolean } {
+  let reveal = false;
+  const rest = phrase
+    .replace(REVEAL_COMMAND, () => {
+      reveal = true;
+      return " ";
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+  return { rest, reveal };
+}

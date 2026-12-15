@@ -11,6 +11,9 @@ vi.mock("@/app/(app)/personal/self-mastery-session-actions", () => ({
   gradeCard: (...a: unknown[]) => gradeCard(...a),
 }));
 vi.mock("@/app/(app)/feed/actions", () => ({ startFeedSession: (...a: unknown[]) => startFeedSession(...a), feedChoices: (...a: unknown[]) => feedChoices(...a) }));
+const hideLesson = vi.fn();
+const unhideLesson = vi.fn();
+vi.mock("@/app/(app)/library/hide-lesson-actions", () => ({ hideLesson: (...a: unknown[]) => hideLesson(...a), unhideLesson: (...a: unknown[]) => unhideLesson(...a) }));
 let signedInBrowser = true;
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { getSession: async () => ({ data: { session: signedInBrowser ? {} : null } }) } }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
@@ -37,6 +40,8 @@ beforeEach(() => {
   revealCardAnswer.mockReset().mockResolvedValue("Because forgetting makes the next recall stronger.");
   gradeCard.mockReset().mockResolvedValue({ scheduledDays: 3 });
   startFeedSession.mockReset().mockResolvedValue({ sessionId: "session-1" });
+  hideLesson.mockReset().mockResolvedValue({ status: "hidden", bookId: "b1" });
+  unhideLesson.mockReset().mockResolvedValue({ status: "shown", bookId: "b1" });
   Element.prototype.scrollTo = vi.fn() as never;
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
   setOnline(true);
@@ -921,5 +926,120 @@ describe("auto-advance: read aloud and move on", () => {
     act(() => said.at(-1)!.onerror!({ error: "synthesis-failed" }));
     expect(toggle()).toHaveAttribute("aria-checked", "false");
     expect(words()).toBe("The browser's voice stopped, so auto-advance is off.");
+  });
+});
+
+describe("Not useful: hide a lesson from the feed, with Undo", () => {
+  const hideButton = () => screen.getAllByRole("button", { name: "Not useful: hide this lesson" });
+  const toast = () => screen.getByTestId("feed-toast");
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("every idea has the button; a question has none", () => {
+    render(<FeedScreen items={items} />);
+    expect(hideButton()).toHaveLength(2);
+    for (const q of screen.getAllByTestId("feed-quiz")) expect(within(q).queryByRole("button", { name: /Not useful/ })).toBeNull();
+  });
+  it("a tap hides the lesson, fades its card and its questions, keeps every card in place, moves on, and offers Undo", async () => {
+    render(<FeedScreen items={items} />);
+    fireEvent.click(hideButton()[0]!);
+    await waitFor(() => expect(toast()).toHaveTextContent("Lesson hidden, with its cards."));
+    expect(hideLesson).toHaveBeenCalledWith("l1");
+    const listItems = within(screen.getByRole("region", { name: "Feed" })).getAllByRole("listitem");
+    expect(listItems).toHaveLength(4);
+    expect(listItems.map((li) => li.hasAttribute("data-hidden"))).toEqual([true, false, true, false]); // the idea and the question from its card
+    expect(listItems[0]).toHaveAttribute("aria-label", "Idea 1 of 4, hidden");
+    expect(screen.getByTestId("feed-position")).toHaveTextContent("2 / 4");
+
+    fireEvent.click(within(toast()).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(toast()).toHaveTextContent("Lesson back, with its cards."));
+    expect(unhideLesson).toHaveBeenCalledWith("l1");
+    expect(within(screen.getByRole("region", { name: "Feed" })).getAllByRole("listitem").some((li) => li.hasAttribute("data-hidden"))).toBe(false);
+    expect(within(toast()).queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+  it("a hidden card offers Undo on itself too, after the toast is gone", async () => {
+    render(<FeedScreen items={items} />);
+    fireEvent.click(hideButton()[1]!);
+    await waitFor(() => expect(hideLesson).toHaveBeenCalledWith("l2"));
+    const undoOnCard = await screen.findByRole("button", { name: "Undo: show this lesson again" });
+    fireEvent.click(undoOnCard);
+    await waitFor(() => expect(unhideLesson).toHaveBeenCalledWith("l2"));
+  });
+  it("a failed hide brings the card back and says so, in plain words, with no Undo", async () => {
+    hideLesson.mockResolvedValue({ status: "failed" });
+    render(<FeedScreen items={items} />);
+    fireEvent.click(hideButton()[0]!);
+    await waitFor(() => expect(toast()).toHaveTextContent("Couldn't hide that lesson. Try again."));
+    expect(within(toast()).queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Feed" })).getAllByRole("listitem").some((li) => li.hasAttribute("data-hidden"))).toBe(false);
+    expect(screen.getByTestId("feed-position")).toHaveTextContent("1 / 4");
+  });
+  it("an action that throws is a failure too (runSave), never a crash", async () => {
+    hideLesson.mockRejectedValue(new Error("boom"));
+    render(<FeedScreen items={items} />);
+    fireEvent.click(hideButton()[0]!);
+    await waitFor(() => expect(toast()).toHaveTextContent("Couldn't hide that lesson. Try again."));
+  });
+  it("a failed Undo leaves the lesson hidden and offers Undo again", async () => {
+    unhideLesson.mockResolvedValue({ status: "failed" });
+    render(<FeedScreen items={items} />);
+    fireEvent.click(hideButton()[0]!);
+    await waitFor(() => expect(toast()).toHaveTextContent("Lesson hidden"));
+    fireEvent.click(within(toast()).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(toast()).toHaveTextContent("Couldn't bring that lesson back. Try again."));
+    expect(within(toast()).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Feed" })).getAllByRole("listitem")[0]).toHaveAttribute("data-hidden");
+  });
+});
+
+describe("the animated slide", () => {
+  it("each sentence of an idea is its own part, so it can come in after the one before", () => {
+    render(<FeedScreen items={[{ kind: "lesson", id: "l8", title: "T", idea: "One thing. Then another.", why: null, action: null, bookTitle: "B" }]} />);
+    const idea = screen.getByTestId("feed-lesson-idea");
+    expect(within(idea).getByText("One thing.")).toBeInTheDocument();
+    expect(within(idea).getByText("Then another.")).toBeInTheDocument();
+    expect(idea).toHaveTextContent("The ideaOne thing. Then another.");
+    const delays = [within(idea).getByText("One thing."), within(idea).getByText("Then another.")].map((s) => parseInt(s.style.transitionDelay, 10));
+    expect(delays[1]).toBeGreaterThan(delays[0]!);
+  });
+  it("a card not on screen is waiting to come in; the one on screen has come in; reduced motion shows it at once", () => {
+    render(<FeedScreen items={items} />);
+    const [first, second] = screen.getAllByRole("heading", { level: 2 });
+    expect(first!.className).toContain("opacity-100");
+    expect(second!.className).toContain("opacity-0");
+    expect(second!.className).toContain("motion-reduce:opacity-100");
+  });
+});
+
+describe("auto-advance lights the sentence being read", () => {
+  type Said = { text: string; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
+  let said: Said[] = [];
+  beforeEach(() => {
+    said = [];
+    vi.useFakeTimers();
+    vi.stubGlobal("SpeechSynthesisUtterance", class { onend = null; onerror = null; onboundary = null; constructor(public text: string) {} });
+    vi.stubGlobal("speechSynthesis", { speak: (u: Said) => said.push(u), cancel: vi.fn(), getVoices: () => [] });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  it("the title, then each sentence in turn; nothing is lit once it is paused", () => {
+    render(<FeedScreen items={[{ kind: "lesson", id: "l8", title: "T", idea: "One thing. Then another.", why: "Why so.", action: null, bookTitle: "B" }, items[1]!]} />);
+    const lit = () => [...document.querySelectorAll("[data-reading]")].map((el) => el.textContent);
+    expect(lit()).toEqual([]);
+    fireEvent.click(screen.getByRole("switch", { name: "Auto-advance" }));
+    expect(lit()).toEqual(["T"]);
+    act(() => said.at(-1)!.onend!());
+    expect(lit()).toEqual(["One thing."]);
+    act(() => said.at(-1)!.onend!());
+    expect(lit()).toEqual(["Then another."]);
+    act(() => said.at(-1)!.onend!());
+    expect(lit()).toEqual(["Why so."]);
+    fireEvent.pointerDown(screen.getByTestId("feed-scroller"));
+    expect(lit()).toEqual([]);
   });
 });

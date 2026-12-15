@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createNarrator } from "@/lib/reader/narration";
 import { createWebSpeechBackend, isSpeechSupported } from "@/lib/reader/web-speech-backend";
-import { playlist } from "@/lib/self-mastery/stories/playlist";
+import { lessonSlide } from "@/lib/self-mastery/feed/slide";
 import type { FeedItem } from "@/lib/self-mastery/feed/build-feed";
+
+export { SAY_QUOTE, SAY_EXAMPLE } from "@/lib/self-mastery/feed/slide";
 
 /** After a move the card is given this long to arrive before it is read. */
 export const AUTO_SETTLE_MS = 500;
@@ -21,11 +23,6 @@ export const AUTO_WORDS: Record<AutoState, string | null> = {
   voice: "The browser's voice stopped, so auto-advance is off.",
 };
 
-/** Said before the words that are not the idea's own, so a listener can tell the book's from the AI's. */
-export const SAY_QUOTE = "From the book.";
-export const SAY_EXAMPLE = "An example written by your AI.";
-const cued = (cue: string, words: string | undefined) => (words ? [cue, words] : []);
-
 const never = () => () => {};
 
 /**
@@ -38,18 +35,20 @@ export function useAutoAdvance(items: FeedItem[], index: number, goTo: (next: nu
   const [state, setState] = useState<AutoState>("off");
   /** True from the press that switched it on until the first card is spoken: that one is spoken at once (some phones only allow a voice started by a press). */
   const pressed = useRef(false);
+  /** The word the voice is on, in the card being read (lessonSlide's word list): the screen lights the sentence that holds it. Null while nothing is read. */
+  const [spoken, setSpoken] = useState<{ index: number; word: number } | null>(null);
 
   useEffect(() => {
     if (state !== "on") return;
     const item = items[index];
     const backend = createWebSpeechBackend();
     if (!backend || item?.kind !== "lesson") return;
-    const { words } = playlist([{ title: item.title, story: [item.idea, item.why, item.action, ...cued(SAY_QUOTE, item.quote), ...cued(SAY_EXAMPLE, item.example)].filter(Boolean).join("\n") }]);
+    const { words } = lessonSlide(item);
     const narrator = createNarrator({
       backend,
       words,
       getSettings: () => ({ rate: 1, voiceUri: null }),
-      onWord: () => {},
+      onWord: (word) => setSpoken({ index, word }),
       onFinish: () => {
         const next = items[index + 1];
         if (!next) return setState("end");
@@ -66,6 +65,7 @@ export function useAutoAdvance(items: FeedItem[], index: number, goTo: (next: nu
     return () => {
       clearTimeout(timer);
       narrator.destroy();
+      setSpoken(null);
     };
   }, [state, index, items, goTo]);
 
@@ -78,5 +78,8 @@ export function useAutoAdvance(items: FeedItem[], index: number, goTo: (next: nu
 
   const takeOver = useCallback(() => setState((s) => (s === "on" ? "paused" : s)), []);
 
-  return { supported, on: state === "on", words: AUTO_WORDS[state], toggle, takeOver };
+  /** The word being read on card `index`, or null: only while auto-advance is on. */
+  const wordOn = (at: number): number | null => (state === "on" && spoken?.index === at ? spoken.word : null);
+
+  return { supported, on: state === "on", words: AUTO_WORDS[state], toggle, takeOver, wordOn };
 }

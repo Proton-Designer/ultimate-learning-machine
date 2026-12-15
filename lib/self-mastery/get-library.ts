@@ -62,10 +62,12 @@ export const getSelfMasteryLibrary = cache(async (): Promise<LibraryBook[]> => {
   // a separate RPC (see memory-strength.ts's header — the SQL RPC this
   // would otherwise call is retired, not just unused).
   const bookIds = books.map((b) => b.id);
+  // cards of a lesson the person hid ("Not useful") count nowhere, as on the book's page
   const { data: cardRows, error: cardsError } = await untypedFrom(supabase, "cards")
-    .select("id, book_id")
+    .select("id, book_id, lessons!inner(hidden_at)")
     .eq("user_id", userId)
     .in("book_id", bookIds)
+    .is("lessons.hidden_at", null)
     .returns<CardRow[]>();
   if (cardsError) throw cardsError;
 

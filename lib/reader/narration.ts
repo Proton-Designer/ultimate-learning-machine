@@ -27,10 +27,19 @@ export interface SpeakHandlers {
   onError(code: string): void;
 }
 
+/** `pitch` is the engine's own when left out; `ttsVoice` names a natural (OpenAI) voice, used only by the natural-voice backend. */
+export interface SpeakOptions {
+  rate: number;
+  voiceUri: string | null;
+  pitch?: number;
+  ttsVoice?: string;
+}
+
 export interface SpeechBackend {
-  /** `pitch` is the engine's own when left out. */
-  speak(text: string, opts: { rate: number; voiceUri: string | null; pitch?: number }, handlers: SpeakHandlers): void;
+  speak(text: string, opts: SpeakOptions, handlers: SpeakHandlers): void;
   cancel(): void;
+  /** Optional: get ready to speak `text` next (the natural-voice backend asks for its audio early). */
+  prepare?(text: string, opts: SpeakOptions): void;
 }
 
 export interface Chunk {
@@ -110,7 +119,7 @@ export interface NarratorOptions {
   backend: SpeechBackend;
   words: DocWords;
   /** Read at every utterance so a voice or rate change applies from the next one; `word` is the first one about to be spoken. */
-  getSettings(word: number): { rate: number; voiceUri: string | null; pitch?: number };
+  getSettings(word: number): SpeakOptions;
   /** The word now being spoken (global index). */
   onWord(index: number): void;
   /** Speech reached the end of the book. */
@@ -158,7 +167,7 @@ export function createNarrator(opts: NarratorOptions): Narrator {
       opts.onFinish();
       return;
     }
-    const { rate, voiceUri, pitch } = opts.getSettings(chunk.start);
+    const { rate, voiceUri, pitch, ttsVoice } = opts.getSettings(chunk.start);
     const startedAt = sched.now();
     let sawBoundary = false;
     setWord(chunk.start);
@@ -171,7 +180,7 @@ export function createNarrator(opts: NarratorOptions): Narrator {
     };
     timers.push(sched.setTimeout(estimate, BOUNDARY_GRACE_MS));
 
-    backend.speak(chunk.text, { rate, voiceUri, ...(pitch === undefined ? {} : { pitch }) }, {
+    backend.speak(chunk.text, { rate, voiceUri, ...(pitch === undefined ? {} : { pitch }), ...(ttsVoice === undefined ? {} : { ttsVoice }) }, {
       onBoundary(charIndex) {
         if (gen !== generation) return;
         sawBoundary = true;
@@ -192,6 +201,10 @@ export function createNarrator(opts: NarratorOptions): Narrator {
         opts.onError?.(code);
       },
     });
+    if (backend.prepare) {
+      const next = chunkFrom(words, chunk.end);
+      if (next) backend.prepare(next.text, opts.getSettings(next.start));
+    }
   }
 
   function begin(wordIndex: number) {

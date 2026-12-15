@@ -8,22 +8,29 @@ vi.mock("@/lib/self-mastery/session/build-session", () => ({
   hydrateQueueCards: (...args: unknown[]) => hydrateQueueCards(...args),
 }));
 
-import { buildFeed, CORE_ASKED, fetchFeedLessons, fetchFeedQuizzes, interleaveFeed, FEED_MAX_LESSONS, FEED_MAX_QUIZZES, type FeedLesson, type FeedQuiz } from "../build-feed";
+import { buildFeed, CORE_ASKED, fetchFeedLessons, fetchFeedQuizzes, interleaveFeed, FEED_MAX_LESSONS, FEED_MAX_QUIZZES, QUIZ_EVERY, type FeedLesson, type FeedQuiz } from "../build-feed";
 
 const lesson = (n: number): FeedLesson => ({ kind: "lesson", id: `l${n}`, title: `Lesson ${n}`, why: "why", action: "do", bookTitle: "Book" });
 const quiz = (n: number): FeedQuiz => ({ kind: "quiz", cardId: `c${n}`, lessonId: `l${n}`, prompt: `Q${n}?` });
 const label = (items: ReturnType<typeof interleaveFeed>) => items.map((i) => (i.kind === "lesson" ? i.id : i.cardId)).join(" ");
 
-describe("interleaveFeed: every 4th card is a question while both kinds are left", () => {
-  it("three ideas, then a question, and again", () => {
+describe("interleaveFeed: every 3rd card is a question while both kinds are left", () => {
+  it("the cadence is every 3rd card (more quick quizzes, December 2026)", () => {
+    expect(QUIZ_EVERY).toBe(3);
+  });
+  it("two ideas, then a question, and again", () => {
     const out = interleaveFeed([1, 2, 3, 4, 5, 6].map(lesson), [1, 2].map(quiz));
-    expect(label(out)).toBe("l1 l2 l3 c1 l4 l5 l6 c2");
+    expect(label(out)).toBe("l1 l2 c1 l3 l4 c2 l5 l6");
+  });
+  it("with enough questions, positions 3, 6, 9 ... are all questions", () => {
+    const out = interleaveFeed([1, 2, 3, 4, 5, 6, 7, 8].map(lesson), [1, 2, 3, 4].map(quiz));
+    expect(out.map((i, at) => (i.kind === "quiz" ? at + 1 : null)).filter((n) => n !== null)).toEqual([3, 6, 9, 12]);
   });
   it("the rest of the questions follow when the ideas run out", () => {
     expect(label(interleaveFeed([1, 2].map(lesson), [1, 2, 3].map(quiz)))).toBe("l1 l2 c1 c2 c3");
   });
   it("the rest of the ideas follow when the questions run out", () => {
-    expect(label(interleaveFeed([1, 2, 3, 4, 5].map(lesson), [1].map(quiz)))).toBe("l1 l2 l3 c1 l4 l5");
+    expect(label(interleaveFeed([1, 2, 3, 4, 5].map(lesson), [1].map(quiz)))).toBe("l1 l2 c1 l3 l4 l5");
   });
   it("no questions: only ideas; nothing at all: empty", () => {
     expect(label(interleaveFeed([1, 2, 3].map(lesson), []))).toBe("l1 l2 l3");
@@ -64,6 +71,7 @@ describe("fetchFeedLessons: only the person's own selected lessons of ready, vis
     expect(calls).toContainEqual(["eq", ["user_id", "user-1"]]);
     expect(calls).toContainEqual(["not", ["rank", "is", null]]);
     expect(calls).toContainEqual(["eq", ["status", "active"]]);
+    expect(calls).toContainEqual(["is", ["hidden_at", null]]);
     expect(calls).toContainEqual(["is", ["books.deleted_at", null]]);
     expect(calls).toContainEqual(["eq", ["books.status", "ready"]]);
     expect(calls).toContainEqual(["order", ["rank", { ascending: true }]]);
@@ -116,7 +124,7 @@ describe("buildFeed", () => {
     fetchQueueEntries.mockResolvedValueOnce([{ cardId: "c1", bookId: "b", queuePosition: 1, reason: "due" }]);
     hydrateQueueCards.mockResolvedValueOnce([{ id: "c1", lessonId: "l1", bookId: "b", promptType: "free_recall", prompt: "Q?", reason: "due", queuePosition: 1 }]);
     const items = await buildFeed(client, "user-1");
-    expect(items.map((i) => i.kind)).toEqual(["lesson", "lesson", "lesson", "quiz", "lesson"]);
+    expect(items.map((i) => i.kind)).toEqual(["lesson", "lesson", "quiz", "lesson", "lesson"]);
   });
 });
 

@@ -10,9 +10,11 @@ import { Label } from "@/components/ui/label";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
 import { removeRoute, saveVideoStopsAction } from "@/app/(app)/library/palaces/palace-actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
-import { ROUTE_NAME_MAX, checkStops, defaultStopName, framePath, stopMessage } from "@/lib/self-mastery/palaces/video-stops";
+import { ROUTE_NAME_MAX, VIDEO_LIMITS, checkStops, defaultStopName, framePath, stopMessage } from "@/lib/self-mastery/palaces/video-stops";
 import { UploadError, uploadWalkFile } from "@/lib/self-mastery/palaces/walk-files";
+import { anchorBefore } from "@/lib/self-mastery/palaces/photo-stops";
 import { VideoStopEditor, type EditStop } from "./video-stop-editor";
+import { AddStopHere, PhotoBar, usePhotoStops } from "./photo-stop-adder";
 
 export interface VideoRouteInfo {
   id: string;
@@ -34,26 +36,43 @@ export function VideoRoute({ route }: { route: VideoRouteInfo }) {
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const room = VIDEO_LIMITS.maxStops - stops.length;
+  const photos = usePhotoStops({ routeId: route.id, userId: route.userId, room });
+
+  const addPhotos = async (files: File[], index: number) => {
+    const added = await photos.add(files, anchorBefore(stops, index));
+    if (!added) return;
+    const made: EditStop[] = added.map((p) => ({ key: p.id, id: p.id, name: p.name, atMs: 0, frame: p.photo, photo: true, fresh: true }));
+    setStops((cur) => [...cur.slice(0, index).map((x) => ({ ...x, fresh: false })), ...made, ...cur.slice(index).map((x) => ({ ...x, fresh: false }))]);
+  };
+  const addHere = (index: number) => (
+    <AddStopHere
+      label={index >= stops.length ? "Add a stop after the last stop" : `Add a stop between stop ${index} and stop ${index + 1}`}
+      disabled={busy !== null || photos.busy !== null || room <= 0}
+      onFiles={(f) => void addPhotos(f, index)}
+    />
+  );
 
   const save = async () => {
     setWords(null);
     setProblem(null);
     setSaved(false);
     const named = stops.map((s, i) => ({ ...s, name: s.name.trim() || defaultStopName(i) }));
-    const bad = checkStops(named.map((s) => s.atMs), route.durationMs);
+    const timed = named.filter((s) => !s.photo);
+    const bad = timed.length > 0 ? checkStops(timed.map((s) => s.atMs), route.durationMs) : null;
     if (bad) return setWords(stopMessage(bad));
     setBusy("saving");
     try {
-      for (const s of named) if (s.blob) await uploadWalkFile(framePath(route.userId, route.key, s.atMs), s.blob, "image/jpeg");
+      for (const s of timed) if (s.blob) await uploadWalkFile(framePath(route.userId, route.key, s.atMs), s.blob, "image/jpeg");
     } catch (error) {
       setBusy(null);
       return setWords(error instanceof UploadError ? error.message : "A frame didn't upload. Try again.");
     }
-    const out = await runSave(() => saveVideoStopsAction(route.id, name, named.map((s) => ({ id: s.id, name: s.name, atMs: s.atMs }))));
+    const out = await runSave(() => saveVideoStopsAction(route.id, name, named.map((s) => ({ id: s.id, name: s.name, atMs: s.photo ? null : s.atMs }))));
     setBusy(null);
     if (!out.ok) return setProblem({ failure: out.failure, message: out.message });
     if (!out.value.ok) return setWords(out.value.message);
-    setStops(named.map((s) => ({ ...s, blob: undefined })));
+    setStops(named.map((s) => ({ ...s, blob: undefined, fresh: false })));
     setSaved(true);
     router.refresh();
   };
@@ -77,7 +96,8 @@ export function VideoRoute({ route }: { route: VideoRouteInfo }) {
         <Label htmlFor="video-route-name">Route name</Label>
         <Input id="video-route-name" value={name} maxLength={ROUTE_NAME_MAX} onChange={(e) => setName(e.target.value)} disabled={busy !== null} />
       </div>
-      <VideoStopEditor src={route.src} durationMs={route.durationMs} stops={stops} onStops={(s) => (setStops(s), setSaved(false))} disabled={busy !== null} />
+      <VideoStopEditor src={route.src} durationMs={route.durationMs} stops={stops} onStops={(s) => (setStops(s), setSaved(false))} disabled={busy !== null} addHere={addHere} />
+      <PhotoBar onFiles={(f) => void addPhotos(f, stops.length)} disabled={busy !== null || room <= 0} busy={photos.busy} words={photos.words} note={photos.note} />
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" onClick={() => void save()} disabled={busy !== null || stops.length === 0}>
           {busy === "saving" ? "Saving…" : "Save stops"}

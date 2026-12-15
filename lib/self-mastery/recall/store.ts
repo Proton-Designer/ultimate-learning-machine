@@ -73,7 +73,7 @@ export async function loadRecallBook(client: TypedClient, userId: string, bookId
   const recalls = await client.from("book_recalls").select("id, made_at").eq("user_id", userId).eq("book_id", bookId).order("made_at", { ascending: false }).order("id").limit(PAST_SHOWN);
   if (isTableMissing(recalls.error)) return { ...empty, available: false };
   if (recalls.error) throw recalls.error;
-  const lessons = await client.from("lessons").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("book_id", bookId).eq("status", "active");
+  const lessons = await client.from("lessons").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("book_id", bookId).eq("status", "active").is("hidden_at", null);
   if (lessons.error) throw lessons.error;
   const marks = await marksOf(client, userId, (recalls.data ?? []).map((r) => r.id));
   const past = (recalls.data ?? []).map((r) => ({ id: r.id, madeAt: r.made_at, counts: countMarks(marks.filter((m) => m.recall_id === r.id).map((m) => (isMark(m.mark) ? m.mark : null))) }));

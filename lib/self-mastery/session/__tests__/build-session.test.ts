@@ -72,16 +72,16 @@ describe("the non-negotiable invariant: the answer must never reach the client b
   });
 
   it("fetchLessonContext reads mechanism/action_template from lessons by id, only at reveal time (Boss ruling, R7 task 2)", async () => {
-    const chain = makeChain({ data: { mechanism: "why it works", action_template: "try this" }, error: null });
+    const chain = makeChain({ data: { title: "The generation effect", mechanism: "why it works", action_template: "try this" }, error: null });
     const client = { from: vi.fn(() => chain) } as unknown as Parameters<typeof hydrateQueueCards>[0];
 
     const context = await fetchLessonContext(client, "lesson-1");
 
     expect(client.from).toHaveBeenCalledWith("lessons");
-    expect(chain.select).toHaveBeenCalledWith("mechanism, action_template");
+    expect(chain.select).toHaveBeenCalledWith("title, mechanism, action_template");
     expect(chain.eq).toHaveBeenCalledWith("id", "lesson-1");
     expect(chain.single).toHaveBeenCalled();
-    expect(context).toEqual({ mechanism: "why it works", actionTemplate: "try this" });
+    expect(context).toEqual({ mechanism: "why it works", actionTemplate: "try this", title: "The generation effect" });
   });
 
   it("fetchLessonContext maps a lesson missing both fields to nulls, not empty strings or omission", async () => {
@@ -90,7 +90,7 @@ describe("the non-negotiable invariant: the answer must never reach the client b
 
     const context = await fetchLessonContext(client, "lesson-2");
 
-    expect(context).toEqual({ mechanism: null, actionTemplate: null });
+    expect(context).toEqual({ mechanism: null, actionTemplate: null, title: null });
   });
 
   it("fetchDueCardDetail returns nulls when there are no due cards -- a fresh deck (real NEW cards) is a real candidate without this", async () => {
@@ -296,7 +296,7 @@ describe("countDueCards vs countNewCards -- the day-one distinction", () => {
   });
 });
 
-describe("the counts leave out what get_session_queue skips: cards of a hidden (deleted) book and paused (suspended) cards", () => {
+describe("the counts leave out what get_session_queue skips: cards of a hidden (deleted) book, paused (suspended) cards and cards of a hidden lesson", () => {
   // The session itself never serves these cards. If the numbers on the Review page and the library entry card counted
   // them, a person would see "3 due" and open an empty session.
   const NOW = new Date("2026-09-01T12:00:00Z");
@@ -315,9 +315,11 @@ describe("the counts leave out what get_session_queue skips: cards of a hidden (
     expect(client.from).toHaveBeenCalledWith("card_states");
     const columns = chain.select.mock.calls[0]![0] as string;
     expect(columns, "the select must join the book as an inner join, or a hidden book's rows would stay").toContain("books!inner(deleted_at)");
-    expect(columns, "the select must join the card as an inner join, or a paused card's row would stay").toContain("cards!inner(suspended_at)");
+    expect(columns, "the select must join the card as an inner join, or a paused card's row would stay").toContain("cards!inner(suspended_at, lessons!inner(hidden_at))");
     expect(chain.is).toHaveBeenCalledWith("books.deleted_at", null);
     expect(chain.is).toHaveBeenCalledWith("cards.suspended_at", null);
+    // and the cards of a lesson the person hid ("Not useful"), which get_session_queue leaves out too
+    expect(chain.is).toHaveBeenCalledWith("cards.lessons.hidden_at", null);
   });
 
   it("hidden-book cards and paused cards are not counted: only rows the database returns after the filters are counted", async () => {
@@ -329,6 +331,8 @@ describe("the counts leave out what get_session_queue skips: cards of a hidden (
       { state: "new", due: null, bookHidden: false, paused: false },
       { state: "new", due: null, bookHidden: true, paused: false },
       { state: "new", due: null, bookHidden: false, paused: true },
+      { state: "review", due: "2026-08-31T00:00:00Z", bookHidden: false, paused: false, lessonHidden: true },
+      { state: "new", due: null, bookHidden: false, paused: false, lessonHidden: true },
     ];
     const makeClient = () => {
       const filters: ((r: (typeof rows)[number]) => boolean)[] = [];
@@ -341,6 +345,7 @@ describe("the counts leave out what get_session_queue skips: cards of a hidden (
           if (v !== null) return chain;
           if (col === "books.deleted_at") filters.push((r) => !r.bookHidden);
           if (col === "cards.suspended_at") filters.push((r) => !r.paused);
+          if (col === "cards.lessons.hidden_at") filters.push((r) => !("lessonHidden" in r && r.lessonHidden));
           return chain;
         },
         then: (resolve: (v: { count: number; error: null }) => void) => resolve({ count: rows.filter((r) => filters.every((f) => f(r))).length, error: null }),

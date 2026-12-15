@@ -125,14 +125,14 @@ isOneToOne: false
                   Relationships: []
                 },"group_members": {
                   Row: {
-                    "group_id": string,"user_id": string,"shown_name": string,"show_points": boolean,"points": number | null,"points_week": number | null,"joined_at": string
+                    "group_id": string,"user_id": string,"shown_name": string,"show_points": boolean,"points": number | null,"points_week": number | null,"joined_at": string,"points_month": number | null,"show_reading": boolean,"reading_title": string | null,"reading_pct": number | null,"words_today": number | null,"activity_updated_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "group_id": string,"user_id": string,"shown_name": string,"show_points"?: boolean,"points"?: number | null,"points_week"?: number | null,"joined_at"?: string
+                    "group_id": string,"user_id": string,"shown_name": string,"show_points"?: boolean,"points"?: number | null,"points_week"?: number | null,"joined_at"?: string,"points_month"?: number | null,"show_reading"?: boolean,"reading_title"?: string | null,"reading_pct"?: number | null,"words_today"?: number | null,"activity_updated_at"?: string | null
                   }
                   Update: {
-                    "group_id"?: string,"user_id"?: string,"shown_name"?: string,"show_points"?: boolean,"points"?: number | null,"points_week"?: number | null,"joined_at"?: string
+                    "group_id"?: string,"user_id"?: string,"shown_name"?: string,"show_points"?: boolean,"points"?: number | null,"points_week"?: number | null,"joined_at"?: string,"points_month"?: number | null,"show_reading"?: boolean,"reading_title"?: string | null,"reading_pct"?: number | null,"words_today"?: number | null,"activity_updated_at"?: string | null
                   }
                   Relationships: [{
       foreignKeyName: "group_members_group_fkey"
@@ -801,14 +801,14 @@ isOneToOne: false
                   ]
                 },"lessons": {
                   Row: {
-                    "action_template": string | null,"ai_example": string | null,"book_id": string,"core_claim": string | null,"created_at": string,"embedding": string | null,"embedding_model": string | null,"evidence_strength": Database["public"]['Enums']["evidence_strength"] | null,"extracted_by": Database["public"]['Enums']["extracted_by"] | null,"id": string,"mechanism": string | null,"page_ref": number | null,"provenance_quote": string,"rank": number | null,"relevance_floor": Database["public"]['Enums']["relevance_floor_status"],"section_id": string | null,"source_chunk_id": string | null,"status": Database["public"]['Enums']["lesson_status"],"title": string,"user_id": string
+                    "action_template": string | null,"ai_example": string | null,"book_id": string,"core_claim": string | null,"created_at": string,"embedding": string | null,"embedding_model": string | null,"evidence_strength": Database["public"]['Enums']["evidence_strength"] | null,"extracted_by": Database["public"]['Enums']["extracted_by"] | null,"hidden_at": string | null,"id": string,"mechanism": string | null,"page_ref": number | null,"provenance_quote": string,"rank": number | null,"relevance_floor": Database["public"]['Enums']["relevance_floor_status"],"section_id": string | null,"source_chunk_id": string | null,"status": Database["public"]['Enums']["lesson_status"],"title": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "action_template"?: string | null,"ai_example"?: string | null,"book_id": string,"core_claim"?: string | null,"created_at"?: string,"embedding"?: string | null,"embedding_model"?: string | null,"evidence_strength"?: Database["public"]['Enums']["evidence_strength"] | null,"extracted_by"?: Database["public"]['Enums']["extracted_by"] | null,"id"?: string,"mechanism"?: string | null,"page_ref"?: number | null,"provenance_quote": string,"rank"?: number | null,"relevance_floor"?: Database["public"]['Enums']["relevance_floor_status"],"section_id"?: string | null,"source_chunk_id"?: string | null,"status"?: Database["public"]['Enums']["lesson_status"],"title": string,"user_id": string
+                    "action_template"?: string | null,"ai_example"?: string | null,"book_id": string,"core_claim"?: string | null,"created_at"?: string,"embedding"?: string | null,"embedding_model"?: string | null,"evidence_strength"?: Database["public"]['Enums']["evidence_strength"] | null,"extracted_by"?: Database["public"]['Enums']["extracted_by"] | null,"hidden_at"?: string | null,"id"?: string,"mechanism"?: string | null,"page_ref"?: number | null,"provenance_quote": string,"rank"?: number | null,"relevance_floor"?: Database["public"]['Enums']["relevance_floor_status"],"section_id"?: string | null,"source_chunk_id"?: string | null,"status"?: Database["public"]['Enums']["lesson_status"],"title": string,"user_id": string
                   }
                   Update: {
-                    "action_template"?: string | null,"ai_example"?: string | null,"book_id"?: string,"core_claim"?: string | null,"created_at"?: string,"embedding"?: string | null,"embedding_model"?: string | null,"evidence_strength"?: Database["public"]['Enums']["evidence_strength"] | null,"extracted_by"?: Database["public"]['Enums']["extracted_by"] | null,"id"?: string,"mechanism"?: string | null,"page_ref"?: number | null,"provenance_quote"?: string,"rank"?: number | null,"relevance_floor"?: Database["public"]['Enums']["relevance_floor_status"],"section_id"?: string | null,"source_chunk_id"?: string | null,"status"?: Database["public"]['Enums']["lesson_status"],"title"?: string,"user_id"?: string
+                    "action_template"?: string | null,"ai_example"?: string | null,"book_id"?: string,"core_claim"?: string | null,"created_at"?: string,"embedding"?: string | null,"embedding_model"?: string | null,"evidence_strength"?: Database["public"]['Enums']["evidence_strength"] | null,"extracted_by"?: Database["public"]['Enums']["extracted_by"] | null,"hidden_at"?: string | null,"id"?: string,"mechanism"?: string | null,"page_ref"?: number | null,"provenance_quote"?: string,"rank"?: number | null,"relevance_floor"?: Database["public"]['Enums']["relevance_floor_status"],"section_id"?: string | null,"source_chunk_id"?: string | null,"status"?: Database["public"]['Enums']["lesson_status"],"title"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -1301,6 +1301,10 @@ isOneToOne: false
 { Args: { "p_group": string,"p_show": boolean,"p_points": number,"p_points_week": number }; Returns: undefined },
 "refresh_group_points":
 { Args: { "p_points": number,"p_points_week": number }; Returns: undefined },
+"set_group_reading":
+{ Args: { "p_group": string,"p_show": boolean }; Returns: undefined },
+"set_group_activity":
+{ Args: { "p_points": number | null,"p_points_week": number | null,"p_points_month": number | null,"p_reading_title": string | null,"p_reading_pct": number | null,"p_words_today": number | null }; Returns: undefined },
 "share_group_book":
 { Args: { "p_group": string,"p_book": string }; Returns: number },
 "unshare_group_book":

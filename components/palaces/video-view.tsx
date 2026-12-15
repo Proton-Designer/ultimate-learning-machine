@@ -95,33 +95,38 @@ export function VideoView({ src, times, at, card, label }: { src: string; times:
       >
         <RotateCcw />
       </Button>
-      {card ? (
-        <div
-          aria-live="polite"
-          className={`absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/90 via-black/70 to-transparent p-5 pt-12 text-white transition-opacity ${moving ? "opacity-0" : "opacity-100"}`}
-          data-testid="video-card"
-        >
-          <span className="text-xs uppercase tracking-wide text-white/70">
-            Place {at + 1} · {card.place}
-          </span>
-          {card.hidden ? (
-            <p className="text-2xl font-semibold" data-testid="video-card-title">
-              ?
-            </p>
-          ) : (
-            <>
-              <p className="text-2xl font-semibold [overflow-wrap:anywhere]" data-testid="video-card-title">
-                {card.title}
-              </p>
-              {card.lines.map((line, i) => (
-                <p key={i} className="text-sm text-white/80 [overflow-wrap:anywhere]">
-                  {line}
-                </p>
-              ))}
-            </>
-          )}
-        </div>
-      ) : null}
+      {card ? <StopCard at={at} card={card} faded={moving} /> : null}
     </section>
+  );
+}
+
+/** The item's card over a stop's picture (a video frame or a photo): place, then the item and its lines, or "?" while hidden. */
+export function StopCard({ at, card, faded = false }: { at: number; card: VideoCard; faded?: boolean }) {
+  return (
+    <div
+      aria-live="polite"
+      className={`absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/90 via-black/70 to-transparent p-5 pt-12 text-white transition-opacity ${faded ? "opacity-0" : "opacity-100"}`}
+      data-testid="video-card"
+    >
+      <span className="text-xs uppercase tracking-wide text-white/70">
+        Place {at + 1} · {card.place}
+      </span>
+      {card.hidden ? (
+        <p className="text-2xl font-semibold" data-testid="video-card-title">
+          ?
+        </p>
+      ) : (
+        <>
+          <p className="text-2xl font-semibold [overflow-wrap:anywhere]" data-testid="video-card-title">
+            {card.title}
+          </p>
+          {card.lines.map((line, i) => (
+            <p key={i} className="text-sm text-white/80 [overflow-wrap:anywhere]">
+              {line}
+            </p>
+          ))}
+        </>
+      )}
+    </div>
   );
 }

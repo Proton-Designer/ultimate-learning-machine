@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireUser } from "@/lib/supabase/auth";
-import { failureOf, type GroupFailure } from "@/lib/groups/store";
+import { getProfile, requireUser } from "@/lib/supabase/auth";
+import { pushActivity } from "@/lib/groups/push";
+import { failureOf, isNotThereYet, type GroupFailure } from "@/lib/groups/store";
 import { NAME_MAX, SHOWN_MAX } from "@/lib/groups/words";
 import { getXp } from "@/lib/self-mastery/xp/get-xp";
 
@@ -66,7 +67,7 @@ export async function removeMember(groupId: string, memberId: string): Promise<G
 
 /** The points come from the person's own rows on the server, never from the screen. */
 export async function showMyPoints(groupId: string, show: boolean): Promise<GroupResult> {
-  const { supabase } = await requireUser();
+  const { supabase, userId } = await requireUser();
   const g = id.safeParse(groupId);
   const on = z.boolean().safeParse(show);
   if (!g.success || !on.success) return NOT;
@@ -79,7 +80,47 @@ export async function showMyPoints(groupId: string, show: boolean): Promise<Grou
     }
   }
   const { error } = await supabase.rpc("set_group_points", { p_group: g.data, p_show: on.data, p_points: points.total, p_points_week: points.week });
+  if (!error && on.data) await pushNow(supabase, userId);
   return done(error);
+}
+
+/** "Show my reading here": the book they read now, how far they are and their words today, sent by their own app. Off until they turn it on. */
+export async function showMyReading(groupId: string, show: boolean): Promise<GroupResult> {
+  const { supabase, userId } = await requireUser();
+  const g = id.safeParse(groupId);
+  const on = z.boolean().safeParse(show);
+  if (!g.success || !on.success) return NOT;
+  const { error } = await supabase.rpc("set_group_reading", { p_group: g.data, p_show: on.data });
+  if (isNotThereYet(error)) return NOT;
+  if (!error && on.data) await pushNow(supabase, userId);
+  return done(error);
+}
+
+/** Right after turning something on, so the group sees it at once. A failure here only means the next open of the app sends it. */
+async function pushNow(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string): Promise<void> {
+  try {
+    await pushActivity(supabase, userId, (await getProfile())?.timezone ?? "UTC", 0);
+  } catch {
+    // sent at the next open
+  }
+}
+
+/** The server waits this long between two sends of the same person, whatever the screen asks. */
+const PUSH_GAP_MS = 5 * 60_000;
+
+/**
+ * Called by the app itself when the person opens it (components/groups/group-activity-push): sends their points and reading to the groups where they
+ * turned that on, and to no other. Does nothing for someone shown in no group. Signed in, it never throws; it says nothing on screen.
+ */
+export async function pushMyActivity(): Promise<{ ok: boolean; pushed: boolean }> {
+  // signed out: refused like every action (app/(app)/__tests__/signed-out.test.ts); the caller ignores it
+  const { supabase, userId } = await requireUser();
+  try {
+    const out = await pushActivity(supabase, userId, (await getProfile())?.timezone ?? "UTC", PUSH_GAP_MS);
+    return { ok: true, pushed: out === "pushed" };
+  } catch {
+    return { ok: false, pushed: false };
+  }
 }
 
 export async function shareBook(groupId: string, bookId: string): Promise<GroupResult> {

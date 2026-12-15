@@ -33,13 +33,20 @@ function missedTwice(ideas: number, extra: Row[] = []) {
   const review = (i: number, k: number) => ({ user_id: "u", card_id: `c${i}`, rating: 1, confidence: null, reviewed_at: `2026-12-0${k}T10:00:00Z` });
   return {
     books: [{ id: "b", user_id: "u", title: "Book", status: "ready", deleted_at: null }],
-    lessons: ids.map((i) => ({ id: `l${i}`, user_id: "u", book_id: "b", title: `Idea ${i}`, status: "active" })),
+    lessons: ids.map((i) => ({ id: `l${i}`, user_id: "u", book_id: "b", title: `Idea ${i}`, status: "active", hidden_at: null })),
     cards: ids.map((i) => ({ id: `c${i}`, user_id: "u", lesson_id: `l${i}`, suspended_at: null })),
     reviews: [...ids.flatMap((i) => [review(i, 2), review(i, 1)]), ...extra],
   };
 }
 
 describe("reading the weak spots", () => {
+  it("a lesson the person hid (Not useful) is never a weak spot", async () => {
+    const tables = missedTwice(2);
+    Object.assign(tables.lessons[1]!, { hidden_at: "2026-12-14T10:00:00Z" });
+    const { client, requests } = fake(tables);
+    expect((await loadWeakSpots(client, "u", "UTC")).map((s) => s.lessonId)).toEqual(["l0"]);
+    expect(requests.find((r) => r.table === "lessons")!.filters).toContain("is hidden_at");
+  });
   it("never one read per card: 250 weak ideas take a handful of reads", async () => {
     const { client, requests } = fake(missedTwice(250));
     expect(await loadWeakSpots(client, "u", "UTC")).toHaveLength(250);

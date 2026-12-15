@@ -10,7 +10,7 @@ interface Row {
   user_id: string;
   state: "new" | "learning" | "review";
   last_rating: number | null;
-  cards: { lesson_id: string; prompt_type: string; suspended_at: string | null };
+  cards: { lesson_id: string; prompt_type: string; suspended_at: string | null; lessons: { hidden_at: string | null } };
   books: { deleted_at: string | null };
 }
 
@@ -20,7 +20,7 @@ function card(card_id: string, lesson: string, type: string, over: Partial<{ use
     user_id: over.user ?? "u1",
     state: over.state ?? (over.rating ? "learning" : "new"),
     last_rating: over.rating ?? null,
-    cards: { lesson_id: lesson, prompt_type: type, suspended_at: over.paused ? "2026-01-01T00:00:00Z" : null },
+    cards: { lesson_id: lesson, prompt_type: type, suspended_at: over.paused ? "2026-01-01T00:00:00Z" : null, lessons: { hidden_at: null } },
     books: { deleted_at: over.hidden ? "2026-01-01T00:00:00Z" : null },
   };
 }

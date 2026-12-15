@@ -19,6 +19,7 @@ import { CheckInList } from "@/components/promotions/verdict-card";
 import { getDueCheckIns } from "@/lib/promotions/read";
 import { ImportReaderDialog } from "@/components/reader/import-reader-dialog";
 import { ReadButton } from "./read-button";
+import { LifeLessonDialog } from "./life-lesson-dialog";
 import { WeeklyRecapCard } from "./weekly-recap-card";
 import { getSelfMasteryLibrary } from "@/lib/self-mastery/get-library";
 import { getWeeklyRecapForCaller } from "@/lib/self-mastery/get-weekly-recap";
@@ -26,6 +27,7 @@ import { INGESTION_UNAVAILABLE_MESSAGE, isIngestionAvailable } from "@/lib/self-
 import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-stage";
 import { getDueSummary } from "@/app/(app)/personal/self-mastery-session-actions";
 import { contentTypeLabel, percentReadSuffix, type LibraryBook } from "@/lib/self-mastery/types";
+import { LIFE_LESSONS_MARK } from "@/lib/self-mastery/life-lessons/shape";
 
 /** What tells the two buttons beside the title apart. */
 export const ADD_OR_IMPORT = "“Add a book” makes lessons and cards from it. “Import to read” keeps it for reading only.";
@@ -77,10 +79,17 @@ function ContinueReadingCard({ book }: { book: LibraryBook }) {
   );
 }
 
+const TILE_CLASS = "flex min-h-20 w-full flex-col items-center justify-center gap-1.5 rounded-2xl bg-card px-1 py-3 text-center text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2";
+
+/** What the library card says a book is: the person's "My life lessons" book is not a PDF. */
+function kindLabel(book: LibraryBook): string | null {
+  return book.readerSourceUrl === LIFE_LESSONS_MARK ? "From your life" : contentTypeLabel(book.readerSource, true, book.readerSourceUrl);
+}
+
 function ToolTile({ href, icon: Icon, label, hint, testId }: { href: string; icon: LucideIcon; label: string; hint: string; testId: string }) {
   return (
     <li>
-      <Link href={href} title={hint} className="flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-2xl bg-card px-1 py-3 text-center text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2" data-testid={testId}>
+      <Link href={href} title={hint} className={TILE_CLASS} data-testid={testId}>
         <Icon className="size-[22px] text-primary" aria-hidden />
         {label}
         <span className="sr-only">: {hint}</span>
@@ -180,7 +189,7 @@ export async function SelfMasteryLibrary() {
                 {book.status === "ready" ? (
                   <>
                     <span className="text-xs text-muted-foreground" data-testid="book-meta">
-                      {contentTypeLabel(book.readerSource, true, book.readerSourceUrl)} · {book.lessonCount} lesson{book.lessonCount === 1 ? "" : "s"}
+                      {kindLabel(book)} · {book.lessonCount} lesson{book.lessonCount === 1 ? "" : "s"}
                       {percentReadSuffix(book.readProgress?.pct)}
                     </span>
                     <MemoryStrengthBar value={book.memoryStrength} size="sm" />
@@ -217,6 +226,10 @@ export async function SelfMasteryLibrary() {
       <nav aria-label="Library tools" className="flex flex-col gap-3">
         <h2 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Tools</h2>
         <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+          <li>
+            {/* "Lesson from my life": a dialog, not a page; the person's own AI turns what they lived into cards */}
+            <LifeLessonDialog triggerClassName={TILE_CLASS} />
+          </li>
           <ToolTile href="/library/palaces" icon={Castle} label="Palaces" hint="Put ideas on places you know" testId="palaces-link" />
           {hasReady ? <ToolTile href="/library/concepts" icon={Network} label="Idea map" hint="Every idea from your books" testId="concept-map-link" /> : null}
           {hasReady ? <ToolTile href="/library/stories" icon={Headphones} label="Stories" hint="Short stories from your lessons" testId="stories-link" /> : null}

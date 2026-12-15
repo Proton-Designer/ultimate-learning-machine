@@ -3,6 +3,7 @@ import { requirePageUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 import { loadPalace, signWalkFiles } from "@/lib/self-mastery/palaces/store";
 import { houseOf } from "@/lib/self-mastery/palaces/house";
+import { isPhotoStop } from "@/lib/self-mastery/palaces/photo-stops";
 import { WalkPlayer } from "@/components/palaces/walk-player";
 import { RecallPlayer } from "@/components/palaces/recall-player";
 
@@ -28,17 +29,24 @@ export default async function WalkPage({
   const client = await createClient();
   const palace = await loadPalace(client, user.id, palaceId);
   if (!palace) notFound();
-  // a recorded walk always shows its video; its stops are the route's places, by position
+  // photo stops (any route but a house) show their photo, the same way a recorded walk shows a stop's frame
+  const photoPlaces = palace.route.places.filter(isPhotoStop);
+  const isVideo = palace.route.kind === "video" && palace.route.video;
+  const signed = await signWalkFiles(client, user.id, [isVideo ? palace.route.video!.path : null, ...photoPlaces.map((p) => p.stillPath ?? null)]);
+  const photoOf = new Map(photoPlaces.flatMap((p) => (p.stillPath && signed[p.stillPath] ? [[p.id, signed[p.stillPath]!] as const] : [])));
+  // a recorded walk always shows its video; its stops are the route's places, by position (a photo stop keeps the video where the last stop left it)
   let video: { src: string; times: number[] } | undefined;
-  if (palace.route.kind === "video" && palace.route.video) {
-    const src = (await signWalkFiles(client, user.id, [palace.route.video.path]))[palace.route.video.path];
+  if (isVideo) {
+    const src = signed[palace.route.video!.path];
     const byPosition = [...palace.route.places].sort((a, b) => a.position - b.position);
-    if (src) video = { src, times: byPosition.map((p) => p.atMs ?? 0) };
+    let last = 0;
+    if (src) video = { src, times: byPosition.map((p) => (p.atMs == null ? last : (last = p.atMs))) };
   }
+  const photo = (placeId: string) => (photoOf.has(placeId) ? { photo: photoOf.get(placeId)! } : {});
   const house = view === "3d" && palace.route.kind === "house" ? (houseOf(palace.route.sceneVersion) ?? undefined) : undefined;
-  const stops = palace.placed.flatMap(({ place, spot }) => (spot ? [{ position: place.position, place: place.name, item: spot.item, detail: spot.detail, image: spot.image }] : []));
+  const stops = palace.placed.flatMap(({ place, spot }) => (spot ? [{ position: place.position, place: place.name, item: spot.item, detail: spot.detail, image: spot.image, ...photo(place.id) }] : []));
   if (mode === "recall") {
-    const recall = palace.placed.flatMap(({ place, spot }) => (spot ? [{ spotId: spot.id, position: place.position, place: place.name, item: spot.item, detail: spot.detail, image: spot.image }] : []));
+    const recall = palace.placed.flatMap(({ place, spot }) => (spot ? [{ spotId: spot.id, position: place.position, place: place.name, item: spot.item, detail: spot.detail, image: spot.image, ...photo(place.id) }] : []));
     return <RecallPlayer palaceId={palace.id} title={palace.title} direction={dir === "backward" ? "backward" : "forward"} stops={recall} house={house} video={video} />;
   }
   return <WalkPlayer palaceId={palace.id} title={palace.title} stops={stops} house={house} video={video} />;

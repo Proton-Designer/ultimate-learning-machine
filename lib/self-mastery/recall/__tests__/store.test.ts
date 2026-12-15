@@ -58,7 +58,7 @@ function fake(tables: Record<string, Row[]>, fail?: Fail) {
 }
 
 const book = (id: string, more: Row = {}) => ({ id, user_id: "u", title: `Book ${id}`, status: "ready", deleted_at: null, ...more });
-const lesson = (id: string, more: Row = {}) => ({ id, user_id: "u", book_id: "b", title: `Idea ${id}`, core_claim: `Claim ${id}`, rank: null, status: "active", ...more });
+const lesson = (id: string, more: Row = {}) => ({ id, user_id: "u", book_id: "b", title: `Idea ${id}`, core_claim: `Claim ${id}`, rank: null, status: "active", hidden_at: null, ...more });
 const recall = (id: string, day: number, more: Row = {}) => ({ id, user_id: "u", book_id: "b", written: `text ${id}`, made_at: `2026-11-${String(day).padStart(2, "0")}T10:00:00Z`, ...more });
 const idea = (recallId: string, lessonId: string, mark: string | null = null) => ({ user_id: "u", recall_id: recallId, lesson_id: lessonId, mark });
 
@@ -76,6 +76,12 @@ describe("a book's free recall page", () => {
     expect(found!.past.map((p) => p.id)).toEqual(["new", "old"]);
     expect(found!.past[1]!.counts).toEqual({ total: 4, remembered: 1, partly: 1, missed: 1, unmarked: 1 });
     expect(found!.past[0]!.counts).toEqual({ total: 1, remembered: 0, partly: 0, missed: 0, unmarked: 1 });
+  });
+
+  it("a lesson the person hid (Not useful) is not counted among the book's ideas", async () => {
+    const w = world();
+    w.lessons.push(lesson("hid", { hidden_at: "2026-12-14T10:00:00Z" }));
+    expect(await loadRecallBook(fake(w).client, "u", "b")).toMatchObject({ ideas: 4 });
   });
 
   it("reads no title or text of an idea: nothing of the book can show before Done", async () => {

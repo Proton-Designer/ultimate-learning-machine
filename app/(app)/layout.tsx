@@ -7,6 +7,7 @@ import { OfflineGuard } from "@/components/offline/offline-guard";
 import { OfflineSync } from "@/components/offline/offline-sync";
 import { LogoMark } from "@/components/shell/logo";
 import { CountOpens } from "@/components/usage/count-opens";
+import { GroupActivityPush } from "@/components/groups/group-activity-push";
 
 /** Every page under (app) is private. The proxy already turned signed-out visitors away; this checks again. */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -18,6 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen pb-[calc(6rem+env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] sm:pb-0">
       <OfflineGuard userId={user.id} />
       <CountOpens />
+      <GroupActivityPush userId={user.id} />
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm"

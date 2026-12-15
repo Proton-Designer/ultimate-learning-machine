@@ -57,9 +57,9 @@ export async function loadWeakSpots(client: TypedClient, userId: string, timezon
   }
   const maybe = [...seen].filter(([, s]) => s.count >= MISSES_TO_LIST || s.sure).map(([id]) => id);
 
-  // 2. only active ideas of ready books that are not in the bin
+  // 2. only active ideas the person has not hidden ("Not useful"), of ready books that are not in the bin
   const lessons = await inChunks<{ id: string; title: string; book_id: string }>(maybe, (some, from, to) =>
-    client.from("lessons").select("id, title, book_id").eq("user_id", userId).eq("status", "active").in("id", some).order("id").range(from, to),
+    client.from("lessons").select("id, title, book_id").eq("user_id", userId).eq("status", "active").is("hidden_at", null).in("id", some).order("id").range(from, to),
   );
   const books = await inChunks<{ id: string; title: string }>([...new Set(lessons.map((l) => l.book_id))], (some, from, to) =>
     client.from("books").select("id, title").eq("user_id", userId).eq("status", "ready").is("deleted_at", null).in("id", some).order("id").range(from, to),

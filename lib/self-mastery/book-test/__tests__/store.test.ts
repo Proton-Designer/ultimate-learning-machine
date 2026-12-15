@@ -69,7 +69,8 @@ describe("what a book's test is", () => {
     const f = fakeClient(missedReads(), overview({ failed_test: "t", retry_at: "2026-12-04T10:00:00Z" }));
     expect(await loadBookTestState(f.client, "user-1", "b")).toEqual({ kind: "waiting", retryAt: "2026-12-04T10:00:00Z", missed: [{ lessonId: "l2", title: "Two" }, { lessonId: "l1", title: "One" }] });
     expect(filters(f.calls, "book_test_questions")).toEqual([["test_id", "t"], ["user_id", "user-1"], ["rating", 3]]);
-    expect(filters(f.calls, "lessons")).toEqual([["user_id", "user-1"], ["status", "active"]]);
+    // a hidden lesson ("Not useful") is not listed as missed either
+    expect(filters(f.calls, "lessons")).toEqual([["user_id", "user-1"], ["status", "active"], ["hidden_at", null]]);
   });
   it("waiting with too few ideas learned: how many are still missing", async () => {
     expect(await loadBookTestState(fakeClient({}, overview({ learned: 6, retry_at: "2026-12-04T10:00:00Z" })).client, "u", "b")).toMatchObject({ kind: "waiting", toGo: 2 });

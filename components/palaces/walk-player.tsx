@@ -10,6 +10,7 @@ import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { createWebSpeechBackend, isSpeechSupported } from "@/lib/reader/web-speech-backend";
 import { HouseView } from "@/components/palaces/house-view";
 import { VideoView } from "@/components/palaces/video-view";
+import { PhotoView } from "@/components/palaces/photo-view";
 import type { House, HouseCard } from "@/lib/self-mastery/palaces/house";
 
 export interface Stop {
@@ -18,6 +19,8 @@ export interface Stop {
   item: string;
   detail: string;
   image: string;
+  /** a photo stop: the signed link to its photo */
+  photo?: string;
 }
 type Direction = "forward" | "backward";
 type Stage = { walking: Direction; at: number } | { between: true } | { done: true };
@@ -170,15 +173,21 @@ export function WalkPlayer({ palaceId, title, stops, house, video }: { palaceId:
       <p className="text-xs text-muted-foreground" aria-live="polite">
         {stage.walking === "forward" ? "Forward" : "Backward"} · {at + 1} of {stops.length}
       </p>
+      {stop!.photo ? (
+        <PhotoView src={stop!.photo} at={stop!.position - 1} card={{ place: stop!.place, title: stop!.item, lines: [stop!.detail, stop!.image].filter(Boolean) }} label={`${title}: your photo of ${stop!.place}`} />
+      ) : null}
       {video ? (
-        <VideoView
-          src={video.src}
-          times={video.times}
-          at={stop!.position - 1}
-          card={{ place: stop!.place, title: stop!.item, lines: [stop!.detail, stop!.image].filter(Boolean) }}
-          label={`${title}: your recorded walk`}
-        />
-      ) : house ? (
+        // kept mounted (hidden at a photo stop) so the video doesn't load again
+        <div className={stop!.photo ? "hidden" : "contents"}>
+          <VideoView
+            src={video.src}
+            times={video.times}
+            at={stop!.position - 1}
+            card={{ place: stop!.place, title: stop!.item, lines: [stop!.detail, stop!.image].filter(Boolean) }}
+            label={`${title}: your recorded walk`}
+          />
+        </div>
+      ) : stop!.photo ? null : house ? (
         <HouseView
           house={house}
           at={stop!.position - 1}

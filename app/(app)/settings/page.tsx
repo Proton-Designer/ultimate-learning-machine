@@ -3,6 +3,9 @@ import { OfflineSettings } from "@/components/offline/offline-settings";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { SignOutForm } from "@/components/shell/sign-out-form";
+import { AiSettings } from "@/components/settings/ai-settings";
+import { ReminderTime } from "@/components/settings/reminder-time";
+import { loadAiReminder, type AiReminderState } from "@/lib/settings/ai-reminder";
 import { ApiKeySettings } from "@/components/settings/api-key-settings";
 import { ReviewSettings } from "@/components/settings/review-settings";
 import { AboutYouSettings } from "@/components/settings/about-you";
@@ -46,6 +49,15 @@ async function loadOpenedHere(userId: string): Promise<Opened> {
   }
 }
 
+/** The AI cap, provider/model and reminder time; a failed read hides those two sections' forms rather than showing wrong values. */
+async function loadAiReminderHere(userId: string): Promise<AiReminderState | null> {
+  try {
+    return await loadAiReminder(await createClient(), userId);
+  } catch {
+    return null;
+  }
+}
+
 /** The connections with their dates said on the server, in the person's own time zone. */
 async function loadConnections(): Promise<ConnectionsInitial> {
   const [state, profile] = await Promise.all([Promise.resolve().then(() => getMyConnections()).catch(() => ({ ok: false as const })), Promise.resolve().then(() => getProfile()).catch(() => null)]);
@@ -71,6 +83,7 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
   const params = (await searchParams) ?? {};
   const [keyStatuses, reviewSettings, notificationState, connections, about] = await Promise.all([getApiKeyStatuses(), getReviewSettings(), getNotificationState(), loadConnections(), getAboutYou()]);
   const opened = await loadOpenedHere(user.id);
+  const aiReminder = await loadAiReminderHere(user.id);
   const providers = PROVIDER_IDS.map((id) => ({ id, label: PROVIDERS[id].label, consoleUrl: PROVIDERS[id].consoleUrl, unlocks: PROVIDERS[id].unlocks }));
 
   return (
@@ -92,9 +105,13 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
       )}
       <Section id="notifications-heading" title="Notifications">
         <NotificationSettings initial={notificationState} />
+        {aiReminder ? <ReminderTime initial={aiReminder.reminderTime} /> : null}
       </Section>
       <Section id="offline-heading" title="Use without internet">
         <OfflineSettings userId={user.id} />
+      </Section>
+      <Section id="ai-heading" anchor="ai" title="AI: cap, provider and model">
+        {aiReminder ? <AiSettings initial={aiReminder} /> : <p className="text-sm text-muted-foreground">Couldn&apos;t load your AI settings. Reload to try again.</p>}
       </Section>
       <Section id="keys-heading" title="AI keys">
         <ApiKeySettings providers={providers} initialStatuses={keyStatuses} storageConfigured={isKeyStorageConfigured()} />
