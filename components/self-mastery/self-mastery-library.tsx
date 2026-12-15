@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, Castle, Headphones, Network, MessageCircleQuestion, Users } from "lucide-react";
+import { BookOpen, Castle, Gauge, Headphones, Network, MessageCircleQuestion, Users, type LucideIcon } from "lucide-react";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,51 @@ function statusLine(book: LibraryBook, now: Date): string {
   return book.status === "uploading" ? STATUS_LABEL.uploading : processingLabel(book.stage, book.progressPct);
 }
 
+/** The book to pick up again: the one read most recently that is started and not finished. */
+export function continueReading(books: LibraryBook[]): LibraryBook | null {
+  let best: LibraryBook | null = null;
+  for (const b of books) {
+    const p = b.readProgress;
+    if (!b.canRead || !p || (p.pct ?? 0) >= 100) continue;
+    if (!best || p.updatedAt > best.readProgress!.updatedAt) best = b;
+  }
+  return best;
+}
+
+function ContinueReadingCard({ book }: { book: LibraryBook }) {
+  const pct = Math.max(0, Math.min(100, Math.round(book.readProgress?.pct ?? 0)));
+  return (
+    <section aria-labelledby="continue-heading" className="flex flex-col gap-3" data-testid="continue-reading">
+      <h2 id="continue-heading" className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+        Continue reading
+      </h2>
+      <Link href={`/read/${book.id}`} className="flex items-center gap-4 rounded-3xl bg-card p-4 transition-colors hover:bg-accent/40 focus-visible:outline-2">
+        <BookCoverChip title={book.title} author={book.author} coverHue={book.coverHue} />
+        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <span className="line-clamp-2 text-base font-semibold [overflow-wrap:anywhere]">{book.title}</span>
+          {book.author ? <span className="truncate text-sm text-muted-foreground">{book.author}</span> : null}
+          <span className="h-1.5 rounded-full bg-muted" aria-hidden>
+            <span className="block h-1.5 rounded-full bg-primary" style={{ width: `${pct}%` }} />
+          </span>
+          <span className="text-xs text-muted-foreground">{pct}% read</span>
+        </span>
+      </Link>
+    </section>
+  );
+}
+
+function ToolTile({ href, icon: Icon, label, hint, testId }: { href: string; icon: LucideIcon; label: string; hint: string; testId: string }) {
+  return (
+    <li>
+      <Link href={href} title={hint} className="flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-2xl bg-card px-1 py-3 text-center text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2" data-testid={testId}>
+        <Icon className="size-[22px] text-primary" aria-hidden />
+        {label}
+        <span className="sr-only">: {hint}</span>
+      </Link>
+    </li>
+  );
+}
+
 /**
  * The library: every book with its state, the review entry card, and rename / delete / retry on each book.
  * The books come right after the review card and what is due; the other things (concept map, stories, search, ask, shared, last week) after them.
@@ -60,6 +105,8 @@ export async function SelfMasteryLibrary() {
   const recap = books.length > 0 ? await getWeeklyRecapForCaller() : null;
   // The check-ins that are due. A failed read must not take the library down: it is said in their place.
   const checkIns = await getDueCheckIns().catch(() => null);
+  const hasReady = books.some((b) => b.status === "ready");
+  const continuing = continueReading(books);
 
   return (
     <PageContainer>
@@ -95,6 +142,8 @@ export async function SelfMasteryLibrary() {
 
       <SessionEntryCard dueSummary={dueSummary} />
 
+      {continuing ? <ContinueReadingCard book={continuing} /> : null}
+
       <CheckInList promotions={checkIns} />
 
       {marks.failed ? (
@@ -118,7 +167,7 @@ export async function SelfMasteryLibrary() {
       ) : (
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Books">
           {books.map((book) => (
-            <li key={book.id} className="flex flex-col gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border">
+            <li key={book.id} className="flex flex-col gap-3 rounded-3xl bg-card p-4 transition-colors hover:bg-accent/30">
               <Link href={`/library/${book.id}`} className="flex flex-col gap-3 rounded-md focus-visible:outline-2">
                 <div className="flex items-start gap-3">
                   <BookCoverChip title={book.title} author={book.author} coverHue={book.coverHue} />
@@ -165,53 +214,19 @@ export async function SelfMasteryLibrary() {
         </ul>
       )}
 
-      {books.some((b) => b.status === "ready") ? (
-        <Link href="/library/concepts" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="concept-map-link">
-          <Network className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium text-foreground">Concept map</span>
-            <span className="text-xs text-muted-foreground">Every idea from your books in one list.</span>
-          </span>
-        </Link>
-      ) : null}
-
-      {books.some((b) => b.status === "ready") ? (
-        <Link href="/library/stories" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="stories-link">
-          <Headphones className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium text-foreground">Stories</span>
-            <span className="text-xs text-muted-foreground">Listen to short stories made from your lessons.</span>
-          </span>
-        </Link>
-      ) : null}
-
-      <Link href="/library/palaces" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="palaces-link">
-        <Castle className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="flex min-w-0 flex-col">
-          <span className="text-sm font-medium text-foreground">Memory palaces</span>
-          <span className="text-xs text-muted-foreground">Put ideas or your own lists on places you know, then walk them.</span>
-        </span>
-      </Link>
+      <nav aria-label="Library tools" className="flex flex-col gap-3">
+        <h2 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Tools</h2>
+        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+          <ToolTile href="/library/palaces" icon={Castle} label="Palaces" hint="Put ideas on places you know" testId="palaces-link" />
+          {hasReady ? <ToolTile href="/library/concepts" icon={Network} label="Idea map" hint="Every idea from your books" testId="concept-map-link" /> : null}
+          {hasReady ? <ToolTile href="/library/stories" icon={Headphones} label="Stories" hint="Short stories from your lessons" testId="stories-link" /> : null}
+          {hasReady ? <ToolTile href="/library/ask" icon={MessageCircleQuestion} label="Ask" hint="Your AI answers from your books" testId="ask-link" /> : null}
+          <ToolTile href="/library/shared" icon={Users} label="Friends" hint="Groups, shared books and points" testId="shared-link" />
+          <ToolTile href="/read/speed-test" icon={Gauge} label="Speed test" hint="Find your reading speed" testId="speed-test-link" />
+        </ul>
+      </nav>
 
       {books.length > 0 ? <SemanticSearchPanel /> : null}
-
-      {books.some((b) => b.status === "ready") ? (
-        <Link href="/library/ask" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="ask-link">
-          <MessageCircleQuestion className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium text-foreground">Ask your library</span>
-            <span className="text-xs text-muted-foreground">Your AI answers from your books and names the passage.</span>
-          </span>
-        </Link>
-      ) : null}
-
-      <Link href="/library/shared" className="flex min-h-11 items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="shared-link">
-        <Users className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="flex min-w-0 flex-col">
-          <span className="text-sm font-medium text-foreground">Shared library</span>
-          <span className="text-xs text-muted-foreground">Share books&apos; main ideas and points in a group you make or join.</span>
-        </span>
-      </Link>
 
       {books.length > 0 ? <WeeklyRecapCard recap={recap} /> : null}
 

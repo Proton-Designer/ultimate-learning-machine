@@ -4,7 +4,7 @@ import { render, screen, within } from "@testing-library/react";
 let pathname = "/library";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
-import { AppNav, NAV_ITEMS, isActive } from "../app-nav";
+import { AppNav, NAV_ITEMS, activeHref, isActive } from "../app-nav";
 
 describe("isActive", () => {
   it("matches the path itself and anything under it, never a lookalike", () => {
@@ -15,8 +15,18 @@ describe("isActive", () => {
   });
 });
 
+describe("activeHref", () => {
+  it("picks the longest matching item, so the shared library is Friends and not also Library", () => {
+    expect(activeHref("/library/shared")).toBe("/library/shared");
+    expect(activeHref("/library/shared/abc")).toBe("/library/shared");
+    expect(activeHref("/library/abc")).toBe("/library");
+    expect(activeHref("/settings")).toBe("/settings");
+    expect(activeHref("/elsewhere")).toBeNull();
+  });
+});
+
 describe("AppNav", () => {
-  it("has Library, Review, Feed and Settings in both the top and the bottom bar, each a real link", () => {
+  it("has Library, Review, Feed, Friends and Me in both the top and the bottom bar, each a real link", () => {
     pathname = "/review";
     render(
       <>
@@ -28,7 +38,7 @@ describe("AppNav", () => {
       const nav = screen.getByRole("navigation", { name });
       const links = within(nav).getAllByRole("link");
       expect(links.map((l) => l.textContent)).toEqual(NAV_ITEMS.map((i) => i.label));
-      expect(links.map((l) => l.getAttribute("href"))).toEqual(["/library", "/review", "/feed", "/settings"]);
+      expect(links.map((l) => l.getAttribute("href"))).toEqual(["/library", "/review", "/feed", "/library/shared", "/settings"]);
     }
   });
 

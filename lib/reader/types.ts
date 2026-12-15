@@ -47,6 +47,9 @@ export interface ReaderImportPreview {
 
 export type ReaderTheme = "dark" | "light" | "sepia" | "contrast";
 
+/** Book mode: screen-sized pages turned by tap/swipe/keys, or one continuous scroll. */
+export type BookLayout = "pages" | "scroll";
+
 export interface ReaderSettings {
   wpm: number;
   fontScale: number;
@@ -55,6 +58,8 @@ export interface ReaderSettings {
   speechRate: number;
   focalLines: boolean;
   dailyWordGoal: number | null;
+  /** Kept in this browser only (no server column): a layout is a per-device choice. */
+  bookLayout: BookLayout;
 }
 
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
@@ -65,4 +70,5 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   speechRate: 1,
   focalLines: true,
   dailyWordGoal: null,
+  bookLayout: "pages",
 };

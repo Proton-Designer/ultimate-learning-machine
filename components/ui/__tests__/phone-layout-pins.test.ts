@@ -34,7 +34,7 @@ describe("P10: 44 px touch targets on a phone", () => {
   });
 
   it("controls outside the Button component that were measured too small were given a 44 px phone size", () => {
-    expect(read("app/(app)/layout.tsx")).toMatch(/href="\/library" className="[^"]*max-sm:min-h-11 max-sm:min-w-11/); // the ULM link
+    expect(read("app/(app)/layout.tsx")).toMatch(/<header className="hidden [^"]*sm:flex/); // the ULM link sits in a header that phones don't show (December 2026 redesign: the floating nav does the job)
     expect(read("components/self-mastery/book-detail-view.tsx")).toContain("max-sm:min-h-11"); // the Library back link
     expect(read("components/settings/notification-settings.tsx")).toContain("max-sm:min-h-11"); // the row of the switch
     expect(read("components/shared/speak-answer.tsx")).toContain("inline-flex min-h-11"); // the Speak button (card F12; it was the review screen's own dictate button)

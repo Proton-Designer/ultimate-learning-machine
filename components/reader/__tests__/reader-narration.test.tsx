@@ -4,6 +4,10 @@ import { SAMPLE_DOC } from "@/lib/reader/__fixtures__/sample-doc";
 import { buildDocWords } from "@/lib/reader/doc-words";
 import { resetBodyPinForTests } from "@/lib/client/use-body-pin";
 import { ReaderApp } from "../reader-app";
+// Book mode's font comes from next/font, which only exists in a Next build.
+vi.mock("next/font/google", () => ({ Literata: () => ({ className: "", style: { fontFamily: "Literata" } }) }));
+// These tests drive the Fast (RSVP) view; a book never opened now starts in Book view, so each test starts in Fast.
+const startInFast = (bookId = "b1") => localStorage.setItem(`ulm.reader.mode.${bookId}`, JSON.stringify("rsvp"));
 
 const dw = buildDocWords(SAMPLE_DOC);
 
@@ -39,6 +43,7 @@ describe("ReaderApp narration", () => {
     vi.useFakeTimers();
     resetBodyPinForTests();
     localStorage.clear();
+    startInFast();
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   });
   afterEach(() => {

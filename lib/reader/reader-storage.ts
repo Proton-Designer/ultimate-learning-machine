@@ -1,4 +1,4 @@
-import { DEFAULT_READER_SETTINGS, type ReaderSettings, type ReaderTheme } from "./types";
+import { DEFAULT_READER_SETTINGS, type BookLayout, type ReaderSettings, type ReaderTheme } from "./types";
 import { clampWpm } from "./rsvp";
 import { READER_THEMES } from "./themes";
 
@@ -6,7 +6,8 @@ import { READER_THEMES } from "./themes";
 // Every access is wrapped: storage can be absent, full or blocked (private windows), and the reader must still work.
 
 export type ReaderStorage = Pick<Storage, "getItem" | "setItem">;
-export type ReaderMode = "rsvp" | "page";
+export type ReaderMode = "rsvp" | "page" | "book";
+const READER_MODES: readonly ReaderMode[] = ["rsvp", "page", "book"];
 
 export interface StoredPosition {
   /** Global word index. */
@@ -65,7 +66,7 @@ export function pickNewestPosition(local: StoredPosition | null, remote: StoredP
 
 export function loadMode(storage: ReaderStorage | null, bookId: string): ReaderMode | null {
   const v = readJson(storage, MODE_PREFIX + bookId);
-  return v === "rsvp" || v === "page" ? v : null;
+  return READER_MODES.includes(v as ReaderMode) ? (v as ReaderMode) : null;
 }
 
 export function saveMode(storage: ReaderStorage | null, bookId: string, mode: ReaderMode): void {
@@ -89,6 +90,7 @@ export function sanitizeSettings(raw: unknown): ReaderSettings {
     speechRate: num(v.speechRate, 0.5, 3, d.speechRate),
     focalLines: typeof v.focalLines === "boolean" ? v.focalLines : d.focalLines,
     dailyWordGoal: typeof goal === "number" && Number.isInteger(goal) && goal > 0 ? goal : null,
+    bookLayout: v.bookLayout === "pages" || v.bookLayout === "scroll" ? (v.bookLayout as BookLayout) : d.bookLayout,
   };
 }
 

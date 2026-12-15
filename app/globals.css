@@ -16,6 +16,7 @@
 }
 
 @theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-accent-noise: var(--accent-noise);
@@ -52,39 +53,39 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Dark palette only for now: :root carries it directly, there is no light variant to fall back to. */
+/* Evergreen (December 2026 redesign): near-black ground, soft tiles, leaf-green accent. Dark palette only for now: :root carries it directly, there is no light variant to fall back to. */
 :root {
   color-scheme: dark;
-  --background: #0a0a0c;
-  --foreground: #f2efec;
-  --card: #131316;
-  --card-foreground: #f2efec;
-  --popover: #131316;
-  --popover-foreground: #f2efec;
-  --primary: #f2efec;
-  --primary-foreground: #0a0a0c;
-  --secondary: #1c1c20;
-  --secondary-foreground: #f2efec;
-  --muted: #1c1c20;
-  --muted-foreground: #9a9aa2;
-  --accent: #1c1c20;
-  --accent-foreground: #f2efec;
+  --background: #0a0d0b;
+  --foreground: #eef2ee;
+  --card: #141a16;
+  --card-foreground: #eef2ee;
+  --popover: #141a16;
+  --popover-foreground: #eef2ee;
+  --primary: #4ade80;
+  --primary-foreground: #0a0d0b;
+  --secondary: #1a211d;
+  --secondary-foreground: #eef2ee;
+  --muted: #1a211d;
+  --muted-foreground: #a3b3a8;
+  --accent: #123a28;
+  --accent-foreground: #bbf7d0;
   --destructive: #e85050;
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: #6a6a72;
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
+  --ring: #4ade80;
+  --chart-1: #4ade80;
+  --chart-2: #22a35a;
+  --chart-3: #15703f;
+  --chart-4: #f59e0b;
+  --chart-5: #5b8fd9;
+  --radius: 0.875rem;
 
   /* Status colours: noise = error/red, warning = amber, info = blue, success = green. */
   --accent-noise: #e85050;
-  --accent-warning: #e0a030;
+  --accent-warning: #f59e0b;
   --accent-info: #5b8fd9;
-  --accent-success: #4caf7d;
+  --accent-success: #4ade80;
 }
 
 /*

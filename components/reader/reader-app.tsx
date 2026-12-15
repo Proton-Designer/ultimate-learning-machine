@@ -27,6 +27,7 @@ import type { ReadingStats } from "@/lib/reader/server/stats";
 import { readerThemeVars } from "@/lib/reader/themes";
 import { DEFAULT_READER_SETTINGS, type ReaderDoc, type ReaderSettings } from "@/lib/reader/types";
 import { cn } from "@/lib/utils";
+import { BookFooter, BookView, type BookViewHandle } from "./book-view";
 import { ChapterDialog } from "./chapter-dialog";
 import { HighlightsDialog } from "./highlights-dialog";
 import { GoalRing, ReadingStatsDialog, statsLabel } from "./reading-stats";
@@ -38,6 +39,8 @@ import { RsvpView } from "./rsvp-view";
 import { useNarration } from "./use-narration";
 import { useRsvpPlayer } from "./use-rsvp-player";
 import { useWakeLock } from "./use-wake-lock";
+
+const MODE_LABEL: Record<ReaderMode, string> = { book: "Book", page: "Page", rsvp: "Fast" };
 
 interface Boot {
   settings: ReaderSettings;
@@ -102,11 +105,14 @@ export function ReaderApp({
     const saved = jump !== null ? null : pickNewestPosition(loadPosition(storage, bookId), serverPosition);
     // never opened: past the edition's own pages. Dated 0, so that any saved place is newer.
     const first = jump === null && !saved ? firstReadingWord(doc.chapters) : 0;
+    const local = loadSettings(storage);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setBoot({
-      settings: serverSettings ?? loadSettings(storage),
+      // The book layout has no server column, so this browser's choice is kept over the server's default.
+      settings: serverSettings ? { ...serverSettings, bookLayout: local.bookLayout } : local,
       position: jump !== null ? { index: jump, updatedAt: Date.now() } : (saved ?? (first > 0 ? { index: first, updatedAt: 0 } : null)),
-      mode: jump !== null ? "page" : (loadMode(storage, bookId) ?? "rsvp"),
+      // A book never opened before reads as a book; a quote link opens the Page view, where the quote is marked.
+      mode: jump !== null ? "page" : (loadMode(storage, bookId) ?? "book"),
     });
     // Boot once per book; a later server position must not yank the reader mid-sentence.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -324,11 +330,20 @@ function ReaderSession({
 
   const changeMode = useCallback(
     (next: ReaderMode) => {
+      // Book mode has no clock and no voice: stop both, keeping the place they reached.
+      if (next === "book") {
+        player.pause();
+        if (listenMode) {
+          narration.pause();
+          setListenMode(false);
+        }
+      }
       setMode(next);
       saveMode(browserStorage(), bookId, next);
     },
-    [bookId]
+    [bookId, player, listenMode, narration]
   );
+  const bookRef = useRef<BookViewHandle>(null);
 
   // Keyboard: Space, arrows. Refs keep one stable listener while the handlers change every tick.
   const highlightSentence = useCallback(() => void saveHighlight(sentenceRange(dw, index)), [saveHighlight, dw, index]);
@@ -352,6 +367,8 @@ function ReaderSession({
         case "forwardParagraph": announce(); p.forwardParagraph(); break;
         case "wpmUp": update({ wpm: p.wpm + WPM_STEP }); break;
         case "wpmDown": update({ wpm: p.wpm - WPM_STEP }); break;
+        case "pageBack": bookRef.current?.turn(-1); break;
+        case "pageForward": bookRef.current?.turn(1); break;
       }
     }
     document.addEventListener("keydown", onKey);
@@ -376,10 +393,13 @@ function ReaderSession({
           <ChevronLeft aria-hidden className="size-5" />
         </Link>
         <h1 className="min-w-0 flex-1 truncate px-1 text-sm font-medium max-sm:basis-[calc(100%-3rem)]">{doc.title}</h1>
-        <button type="button" aria-label="Highlight this sentence" onClick={highlightSentence} className={cn(READER_BTN, "size-11")}>
-          <Highlighter aria-hidden className="size-5" />
-        </button>
-        {narration.supported ? (
+        {/* Book mode has no current sentence to highlight or read from */}
+        {mode !== "book" ? (
+          <button type="button" aria-label="Highlight this sentence" onClick={highlightSentence} className={cn(READER_BTN, "size-11")}>
+            <Highlighter aria-hidden className="size-5" />
+          </button>
+        ) : null}
+        {narration.supported && mode !== "book" ? (
           <button
             type="button"
             aria-label="Listen"
@@ -391,15 +411,15 @@ function ReaderSession({
           </button>
         ) : null}
         <div role="group" aria-label="View" className="flex rounded-full border border-[var(--reader-border)] bg-[var(--reader-surface)] p-0.5 text-sm">
-          {(["rsvp", "page"] as const).map((m) => (
+          {(["book", "page", "rsvp"] as const).map((m) => (
             <button
               key={m}
               type="button"
               aria-pressed={mode === m}
               onClick={() => changeMode(m)}
-              className={cn("min-h-11 rounded-full px-3 max-sm:px-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-focal)]", mode === m ? "bg-[var(--reader-fg)] text-[var(--reader-bg)]" : "text-[var(--reader-muted)]")}
+              className={cn("min-h-11 rounded-full px-3 max-sm:px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--reader-focal)]", mode === m ? "bg-[var(--reader-fg)] text-[var(--reader-bg)]" : "text-[var(--reader-muted)]")}
             >
-              {m === "rsvp" ? "Fast" : "Page"}
+              {MODE_LABEL[m]}
             </button>
           ))}
         </div>
@@ -438,6 +458,17 @@ function ReaderSession({
       <main className="relative min-h-0 flex-1">
         {dw.words.length === 0 ? (
           <p className="p-6 text-center text-sm text-[var(--reader-muted)]">There is nothing to read in this book yet.</p>
+        ) : mode === "book" ? (
+          <BookView
+            ref={bookRef}
+            doc={doc}
+            dw={dw}
+            index={index}
+            layout={settings.bookLayout}
+            fontScale={settings.fontScale}
+            highlights={highlightRanges}
+            onPosition={player.seek}
+          />
         ) : mode === "rsvp" ? (
           <RsvpView word={word} before={before} after={after} fontScale={settings.fontScale} focalLines={settings.focalLines} />
         ) : (
@@ -450,29 +481,33 @@ function ReaderSession({
         ) : null}
       </main>
 
-      <ReaderControls
-        totalWords={dw.words.length}
-        index={index}
-        playing={listenMode ? narrating : playing}
-        wpm={player.wpm}
-        chapterTitle={chapterIdx >= 0 ? doc.chapters[chapterIdx].title : null}
-        word={word}
-        announceSeq={announceSeq}
-        onToggle={togglePlay}
-        onBack={() => {
-          bump();
-          player.backSentence();
-        }}
-        onForward={() => {
-          bump();
-          player.forwardSentence();
-        }}
-        onSeek={(i) => {
-          bump();
-          player.seek(i);
-        }}
-        onWpm={(w) => updateSettings({ wpm: w })}
-      />
+      {mode === "book" ? (
+        <BookFooter totalWords={dw.words.length} index={index} chapters={doc.chapters} wpm={stats?.avgWpm ?? settings.wpm} />
+      ) : (
+        <ReaderControls
+          totalWords={dw.words.length}
+          index={index}
+          playing={listenMode ? narrating : playing}
+          wpm={player.wpm}
+          chapterTitle={chapterIdx >= 0 ? doc.chapters[chapterIdx].title : null}
+          word={word}
+          announceSeq={announceSeq}
+          onToggle={togglePlay}
+          onBack={() => {
+            bump();
+            player.backSentence();
+          }}
+          onForward={() => {
+            bump();
+            player.forwardSentence();
+          }}
+          onSeek={(i) => {
+            bump();
+            player.seek(i);
+          }}
+          onWpm={(w) => updateSettings({ wpm: w })}
+        />
+      )}
 
       <ChapterDialog open={chaptersOpen} onOpenChange={setChaptersOpen} chapters={doc.chapters} currentChapter={chapterIdx} onPick={(w) => {
         bump();

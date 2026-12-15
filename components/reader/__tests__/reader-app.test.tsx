@@ -5,6 +5,10 @@ import { buildDocWords } from "@/lib/reader/doc-words";
 import { delayMs } from "@/lib/reader/rsvp";
 import { resetBodyPinForTests } from "@/lib/client/use-body-pin";
 import { ReaderApp } from "../reader-app";
+// Book mode's font comes from next/font, which only exists in a Next build.
+vi.mock("next/font/google", () => ({ Literata: () => ({ className: "", style: { fontFamily: "Literata" } }) }));
+// These tests drive the Fast (RSVP) view; a book never opened now starts in Book view, so each test starts in Fast.
+const startInFast = (bookId = "b1") => localStorage.setItem(`ulm.reader.mode.${bookId}`, JSON.stringify("rsvp"));
 
 const dw = buildDocWords(SAMPLE_DOC);
 const POS_KEY = "ulm.reader.position.b1";
@@ -21,6 +25,7 @@ describe("ReaderApp", () => {
     vi.useFakeTimers();
     resetBodyPinForTests();
     localStorage.clear();
+    startInFast();
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   });
   afterEach(() => {
@@ -36,6 +41,7 @@ describe("ReaderApp", () => {
     expect(shownWord()).toBe(dw.words[second]);
     first.unmount();
     localStorage.clear();
+    startInFast();
     mount({ doc, serverPosition: { index: 3, updatedAt: 1 } });
     expect(shownWord()).toBe(dw.words[3]);
   });
@@ -206,7 +212,7 @@ describe("ReaderApp", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reader settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Sepia" }));
     expect(screen.getByTestId("reader-root")).toHaveAttribute("data-theme", "sepia");
-    expect(screen.getByTestId("reader-root").style.getPropertyValue("--reader-bg")).toBe("#f4ecd8");
+    expect(screen.getByTestId("reader-root").style.getPropertyValue("--reader-bg")).toBe("#f5ecd9");
 
     fireEvent.click(screen.getByLabelText("Focus guide lines"));
     expect(screen.queryByTestId("focal-lines")).not.toBeInTheDocument();

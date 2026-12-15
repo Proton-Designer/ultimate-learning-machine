@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, ChevronUp, WifiOff } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { runSave } from "@/lib/client/run-save";
@@ -199,8 +199,17 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
 
   return (
     // the scroll area is as wide as the screen, so its scroll bar sits at the edge; the cards, notes and buttons keep a reading column in the middle
-    <div className="relative" onPointerDownCapture={pauseAuto} onTouchStartCapture={pauseAuto} onWheelCapture={pauseAuto} onKeyDownCapture={pauseAuto}>
+    // full screen, like a short-video app: the feed covers the app's header and nav (as the reader does); the back button leaves it
+    <div className="fixed inset-0 z-50 flex flex-col bg-background pt-[env(safe-area-inset-top)]" onPointerDownCapture={pauseAuto} onTouchStartCapture={pauseAuto} onWheelCapture={pauseAuto} onKeyDownCapture={pauseAuto}>
       <h1 className="sr-only">Feed</h1>
+      <Link
+        href="/library"
+        aria-label="Leave the feed"
+        className="absolute left-2 top-[calc(0.5rem+env(safe-area-inset-top))] z-10 flex size-11 items-center justify-center rounded-full bg-background/70 text-foreground backdrop-blur hover:bg-accent"
+        data-testid="feed-leave"
+      >
+        <ChevronLeft className="size-6" aria-hidden />
+      </Link>
       {rankingsFailed ? (
         <p role="status" className="mx-auto mt-3 w-full max-w-2xl px-4 text-sm text-muted-foreground" data-testid="feed-rankings-failed">
           {RANKINGS_FAILED}
@@ -227,7 +236,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
         onPointerDown={takeOver}
         onWheel={takeOver}
         onKeyDown={onKeyDown}
-        className="h-[calc(100dvh-9rem)] snap-y snap-mandatory overflow-y-auto overscroll-contain scroll-smooth outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:scroll-auto sm:h-[calc(100dvh-6rem)]"
+        className="min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain scroll-smooth outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:scroll-auto"
         data-testid="feed-scroller"
       >
         <ol className="m-0 list-none p-0">
@@ -237,7 +246,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
               aria-label={`${item.kind === "quiz" ? "Question" : "Idea"} ${i + 1} of ${items.length}`}
               // "relative": the screen-reader-only message inside a card is positioned absolutely; without it the page itself grows as tall as the whole feed
               // "pb-[4.5rem]": the room of the floating previous/next buttons. A card that fills the screen ends above them, so its last button can be pressed
-              className={cn("relative flex min-h-[calc(100dvh-9rem)] snap-start items-center justify-center px-4 pt-2 sm:min-h-[calc(100dvh-6rem)]", auto.words ? "pb-36" : "pb-[4.5rem]")}
+              className={cn("relative flex min-h-[calc(100dvh-env(safe-area-inset-top))] snap-start items-center justify-center px-4 pt-14", auto.words ? "pb-36" : "pb-[4.5rem]")}
               data-testid="feed-item"
             >
               {item.kind === "lesson" ? (
@@ -251,7 +260,7 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
       </div>
       {/* a solid strip as high as the room each card leaves for it: a card taller than the screen scrolls out of sight behind it, never through the buttons,
           and nothing hidden under it can be pressed */}
-      <div className="absolute bottom-0 left-1/2 flex w-full max-w-2xl -translate-x-1/2 flex-col items-center gap-2 bg-background px-4 pt-1.5 pb-3" data-testid="feed-bar">
+      <div className="absolute bottom-0 left-1/2 flex w-full max-w-2xl -translate-x-1/2 flex-col items-center gap-2 bg-background px-4 pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))]" data-testid="feed-bar">
         {/* always there once the switch is offered, so a screen reader hears the words change */}
         {auto.supported ? (
           <p role="status" className={cn("max-w-md rounded-lg border border-border bg-background/95 px-3 py-1.5 text-center text-xs text-muted-foreground shadow-sm", auto.words ? "" : "sr-only")} data-testid="feed-auto-words">
@@ -281,10 +290,10 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
 
 function LessonCard({ lesson }: { lesson: FeedLesson }) {
   return (
-    <article className="flex w-full min-w-0 max-w-[40rem] flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-lesson">
-      <p className="line-clamp-2 shrink-0 text-xs uppercase tracking-wide text-muted-foreground">{lesson.bookTitle}</p>
-      <div className="flex flex-col gap-1">
-        <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
+    <article className="flex w-full min-w-0 max-w-[40rem] flex-col gap-5 px-1 [overflow-wrap:anywhere] sm:rounded-3xl sm:bg-card sm:p-8" data-testid="feed-lesson">
+      <p className="line-clamp-2 shrink-0 text-sm text-accent-foreground">{lesson.bookTitle}</p>
+      <div className="flex flex-col gap-2">
+        <h2 className="text-3xl font-extrabold leading-tight tracking-tight">{lesson.title}</h2>
         {/* the words of this card, which shows less of a lesson than the book page does */}
         <p className="text-xs text-muted-foreground" data-testid="feed-lesson-time">
           {readingTime(countWords([lesson.title, lesson.idea, lesson.why, lesson.action, lesson.quote, lesson.example]))}
@@ -292,8 +301,8 @@ function LessonCard({ lesson }: { lesson: FeedLesson }) {
       </div>
       {lesson.idea ? (
         <section data-testid="feed-lesson-idea">
-          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">The idea</h3>
-          <p className="text-base leading-relaxed">{lesson.idea}</p>
+          <h3 className="mb-2 inline-block rounded-md bg-primary px-2 py-1 text-xs font-bold uppercase tracking-wider text-primary-foreground">The idea</h3>
+          <p className="text-lg leading-relaxed">{lesson.idea}</p>
         </section>
       ) : null}
       {lesson.why ? (

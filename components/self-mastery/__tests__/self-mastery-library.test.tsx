@@ -30,7 +30,7 @@ vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing:
 const loadMasteredMarks = vi.fn(async (_ids: string[]) => ({ mastered: new Map<string, string>(), timeZone: "UTC" }));
 vi.mock("@/lib/self-mastery/book-test/for-book", () => ({ loadMasteredMarks: (ids: string[]) => loadMasteredMarks(ids) }));
 
-const { SelfMasteryLibrary } = await import("../self-mastery-library");
+const { SelfMasteryLibrary, continueReading } = await import("../self-mastery-library");
 
 const book = (over: Partial<LibraryBook>): LibraryBook =>
   ({
@@ -308,5 +308,16 @@ describe("SelfMasteryLibrary", () => {
     expect(screen.getByTestId("weekly-recap-card")).toHaveTextContent("isn't available right now");
     expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
     expect(screen.getByTestId("weekly-recap-card").textContent).not.toMatch(/\d/);
+  });
+});
+
+describe("continueReading (December 2026 redesign)", () => {
+  const at = (id: string, pct: number | null, updatedAt: string, canRead = true) => book({ id, canRead, readProgress: { wordIndex: 10, pct, updatedAt } as LibraryBook["readProgress"] });
+  it("picks the started, unfinished, readable book read most recently", () => {
+    const books = [at("a", 40, "2026-12-01T00:00:00Z"), at("b", 20, "2026-12-10T00:00:00Z"), at("c", 100, "2026-12-12T00:00:00Z"), at("d", 50, "2026-12-13T00:00:00Z", false)];
+    expect(continueReading(books)?.id).toBe("b");
+  });
+  it("is null when nothing is started", () => {
+    expect(continueReading([book({ canRead: true, readProgress: null })])).toBeNull();
   });
 });

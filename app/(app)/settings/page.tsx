@@ -2,6 +2,7 @@ import { requirePageUser } from "@/lib/supabase/auth";
 import { OfflineSettings } from "@/components/offline/offline-settings";
 import { PageContainer } from "@/components/shell/page-container";
 import { PageHeader } from "@/components/shell/page-header";
+import { SignOutForm } from "@/components/shell/sign-out-form";
 import { ApiKeySettings } from "@/components/settings/api-key-settings";
 import { ReviewSettings } from "@/components/settings/review-settings";
 import { AboutYouSettings } from "@/components/settings/about-you";
@@ -76,7 +77,10 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
     <PageContainer className="max-w-2xl">
       <PageHeader title="Settings" description="Your account and how ULM works for you." />
       <Section id="account-heading" title="Account">
-        <p className="text-sm text-muted-foreground">{user.email ?? "Signed in"}</p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">{user.email ?? "Signed in"}</p>
+          <SignOutForm email={null} userId={user.id} />
+        </div>
       </Section>
       <Section id="review-heading" title="Review">
         <ReviewSettings initial={reviewSettings} />

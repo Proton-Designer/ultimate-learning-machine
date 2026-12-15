@@ -46,6 +46,24 @@ describe("readerKeyAction", () => {
   });
 });
 
+describe("readerKeyAction in Book mode", () => {
+  it("arrows, Space and PageUp/PageDown turn pages; sentence, speed, listen and highlight keys are off", () => {
+    expect(readerKeyAction(ev("ArrowRight"), "book")).toBe("pageForward");
+    expect(readerKeyAction(ev(" "), "book")).toBe("pageForward");
+    expect(readerKeyAction(ev("PageDown"), "book")).toBe("pageForward");
+    expect(readerKeyAction(ev("ArrowLeft"), "book")).toBe("pageBack");
+    expect(readerKeyAction(ev("PageUp"), "book")).toBe("pageBack");
+    expect(readerKeyAction(ev(" ", { shiftKey: true }), "book")).toBe("pageBack");
+    for (const k of ["ArrowUp", "ArrowDown", "l", "h"]) expect(readerKeyAction(ev(k), "book")).toBeNull();
+    expect(readerKeyAction(ev(" ", { target: document.createElement("button") }), "book")).toBeNull();
+    expect(readerKeyAction(ev("ArrowRight", { target: document.createElement("input") }), "book")).toBeNull();
+  });
+  it("the other modes keep their keys", () => {
+    expect(readerKeyAction(ev("ArrowRight"), "page")).toBe("forward");
+    expect(readerKeyAction(ev("PageDown"), "rsvp")).toBeNull();
+  });
+});
+
 describe("readerKeyAction listen", () => {
   it("l toggles listen mode, but not with a modifier or inside a field", () => {
     expect(readerKeyAction(ev("l"), "rsvp")).toBe("listen");

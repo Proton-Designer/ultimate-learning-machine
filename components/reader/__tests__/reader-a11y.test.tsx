@@ -7,6 +7,10 @@ import { ReaderApp } from "../reader-app";
 import { ReaderControls } from "../reader-controls";
 import { HighlightsDialog } from "../highlights-dialog";
 import { readerKeyAction } from "../reader-keys";
+// Book mode's font comes from next/font, which only exists in a Next build.
+vi.mock("next/font/google", () => ({ Literata: () => ({ className: "", style: { fontFamily: "Literata" } }) }));
+// These tests drive the Fast (RSVP) view; a book never opened now starts in Book view, so each test starts in Fast.
+const startInFast = (bookId = "b1") => localStorage.setItem(`ulm.reader.mode.${bookId}`, JSON.stringify("rsvp"));
 
 const dw = buildDocWords(SAMPLE_DOC);
 
@@ -76,6 +80,7 @@ describe("RSVP word is not a live region", () => {
     vi.useFakeTimers();
     resetBodyPinForTests();
     localStorage.clear();
+    startInFast();
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   });
   afterEach(() => {
@@ -107,6 +112,7 @@ describe("seeks the person makes are announced while paused (ReaderApp)", () => 
     vi.useFakeTimers();
     resetBodyPinForTests();
     localStorage.clear();
+    startInFast();
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   });
   afterEach(() => {

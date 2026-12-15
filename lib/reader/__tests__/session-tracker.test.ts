@@ -166,4 +166,20 @@ describe("session tracker", () => {
       expect(s.tr.take()[0].wordsRead).toBe(5); // only 21..25 are new
     });
   });
+
+  it("book mode: a page turn after reading the page is reading (stored as page mode); flicking through pages is not", () => {
+    const s = setup();
+    s.tr.advance(1000, "book");
+    s.tick(60_000);
+    s.tr.advance(1300, "book"); // 300 words in a minute: one page read
+    s.tick(500);
+    s.tr.advance(1600, "book"); // the next page half a second later: skimming
+    const [x] = s.tr.take();
+    expect(x).toMatchObject({ mode: "page", wordsRead: 300 });
+    const r = setup();
+    r.tr.advance(0, "rsvp");
+    r.tick(60_000);
+    r.tr.advance(300, "rsvp"); // the same jump outside Book mode is navigation
+    expect(r.tr.take()).toEqual([]);
+  });
 });
