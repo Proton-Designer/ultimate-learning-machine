@@ -7,7 +7,7 @@ import { HouseRoute, type HouseRouteInfo } from "./house-route";
 import { VideoRoute, type VideoRouteInfo } from "./video-route";
 
 /** The page around the route editor: a new route, or one of the person's own. A house route is shown read only (`house`); a recorded walk (`video`) with its stops. */
-export function RoutePage({ route, house, video }: { route?: EditableRoute; house?: HouseRouteInfo & { name: string }; video?: VideoRouteInfo }) {
+export function RoutePage({ route, house, video, userId }: { route?: EditableRoute; house?: HouseRouteInfo & { name: string }; video?: VideoRouteInfo; userId?: string }) {
   return (
     <PageContainer className="max-w-2xl">
       <Link href="/library/palaces" className="-mb-2 inline-flex min-h-8 w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11">
@@ -24,7 +24,7 @@ export function RoutePage({ route, house, video }: { route?: EditableRoute; hous
             : "A route is a set of places you know well, in the order you would walk them. Each place will hold one idea."
         }
       />
-      {video ? <VideoRoute route={video} /> : house ? <HouseRoute route={house} /> : <RouteEditor route={route} />}
+      {video ? <VideoRoute route={video} /> : house ? <HouseRoute route={house} /> : <RouteEditor route={route} userId={userId} />}
     </PageContainer>
   );
 }

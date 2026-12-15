@@ -6,6 +6,8 @@ import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNarration } from "@/components/reader/use-narration";
 import { useLockScreen } from "@/components/shared/use-lock-screen";
+import { useNaturalVoice } from "@/components/shared/use-natural-voice";
+import { fallbackNote } from "@/lib/reader/natural-voice-backend";
 import { WatchCaptions } from "./watch-captions";
 import { playlist, storyAt } from "@/lib/self-mastery/stories/playlist";
 import type { ListedStory } from "@/lib/self-mastery/stories/store";
@@ -29,10 +31,13 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
   /** The word to go on from. */
   const at = useRef(0);
 
+  // the natural (OpenAI) voice when the person has a key; the device's voice otherwise or if it fails
+  const natural = useNaturalVoice();
   const narration = useNarration({
     words,
     rate,
     voiceUri: null,
+    natural: natural === true,
     onWord: (word) => {
       at.current = word;
       setWord(word);
@@ -45,7 +50,8 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
       setEnded(true);
     },
   });
-  const { restart, pause, start, speaking, known, supported, error } = narration;
+  const { restart, pause, start, speaking, known, supported, error, fallback } = narration;
+  const voiceNote = fallbackNote(fallback ?? (natural === false ? "no_key" : null));
 
   /** The story named in the address, until it has been brought onto the screen. */
   const toShow = useRef<string | null>(null);
@@ -143,6 +149,11 @@ export function StoryPlayer({ stories }: { stories: ListedStory[] }) {
             </label>
           </div>
           {watch ? <WatchCaptions doc={words} word={word} title={stories[here]?.title ?? ""} moving={speaking} /> : null}
+          {voiceNote ? (
+            <p className="text-xs text-muted-foreground" data-testid="voice-note">
+              {voiceNote}
+            </p>
+          ) : null}
           <p className="text-xs text-muted-foreground">One story follows another. Keep this page open; some phones stop reading when the screen locks. The lock screen and headphone buttons may also work, depending on your phone.</p>
           <p aria-live="polite" className="text-sm empty:hidden" data-testid="story-status">
             {error ? "The browser's voice stopped. Press Play to try again, or read the story below." : ended ? "That was the last story." : null}

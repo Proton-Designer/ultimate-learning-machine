@@ -49,6 +49,11 @@ let cutOther: (() => void) | null = null;
 
 const never = () => () => {};
 
+/** Whether this browser can listen at all (false on the server and in the first paint). */
+export function useDictationSupported(): boolean {
+  return useSyncExternalStore(never, () => constructorOf() !== undefined, () => false);
+}
+
 /**
  * `onPhrase` gets each finished phrase; returning false (it could not be taken) ends the listening at once. `stop`: while true nothing listens.
  */

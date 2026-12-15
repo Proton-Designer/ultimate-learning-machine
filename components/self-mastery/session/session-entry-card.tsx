@@ -106,7 +106,7 @@ export function SessionEntryCard({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-3 rounded-2xl border border-border/40 bg-card p-4 text-left transition-colors hover:bg-accent/50"
+        className="flex w-full items-center gap-3 rounded-3xl bg-accent p-5 text-left text-accent-foreground transition-colors hover:bg-accent/80"
       >
         {body}
         {/* A styled span, not a nested <button> -- the whole card above is
@@ -115,7 +115,7 @@ export function SessionEntryCard({
             invalid HTML and the two clicks fight over the same target). */}
         <span
           aria-hidden
-          className="rounded-lg border border-border bg-background px-2.5 py-1 text-sm font-medium"
+          className="rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground"
         >
           Start
         </span>

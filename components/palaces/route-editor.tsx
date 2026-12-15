@@ -11,6 +11,8 @@ import { removeRoute, saveRoute } from "@/app/(app)/library/palaces/palace-actio
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
 import { useOnline } from "@/lib/client/use-online";
 import { ROUTE_TIPS } from "@/lib/self-mastery/palaces/starters";
+import { anchorBefore } from "@/lib/self-mastery/palaces/photo-stops";
+import { AddStopHere, PhotoBar, usePhotoStops, type NewPhotoStop } from "./photo-stop-adder";
 
 export const MAX_PLACES = 200;
 const MAX_NAME = 80;
@@ -19,11 +21,15 @@ interface Row {
   key: string;
   id?: string;
   name: string;
+  /** a photo stop: its photo (signed link, or the scaled photo just added) */
+  photo?: string;
+  /** added from a photo just now: shown highlighted until renamed */
+  fresh?: boolean;
 }
 export interface EditableRoute {
   id: string;
   name: string;
-  places: { id: string; name: string }[];
+  places: { id: string; name: string; photo?: string }[];
 }
 
 /** Lines of pasted or typed text as place names: one per line, blanks left out. */
@@ -36,15 +42,16 @@ export const splitPlaces = (text: string): string[] =>
 /**
  * A route's editor: its name and its places in walking order. Places are added one at a time or pasted as a list (one per line), moved up or
  * down and removed. Nothing is saved until Save. An existing route can also be removed, after a second press.
+ * On an existing route (with `userId`), stops can also be added from photos, anywhere in the list: those are saved at once, then renamed like any place.
  */
-export function RouteEditor({ route }: { route?: EditableRoute }) {
+export function RouteEditor({ route, userId }: { route?: EditableRoute; userId?: string }) {
   const router = useRouter();
   const online = useOnline();
   const ids = useId();
   const counter = useRef(0);
   const nextKey = () => `new-${(counter.current += 1)}`;
   const [name, setName] = useState(route?.name ?? "");
-  const [rows, setRows] = useState<Row[]>(() => (route?.places ?? []).map((p) => ({ key: p.id, id: p.id, name: p.name })));
+  const [rows, setRows] = useState<Row[]>(() => (route?.places ?? []).map((p) => ({ key: p.id, id: p.id, name: p.name, photo: p.photo })));
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<"saving" | "removing" | null>(null);
   const [words, setWords] = useState<string | null>(null);
@@ -52,6 +59,14 @@ export function RouteEditor({ route }: { route?: EditableRoute }) {
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   const room = MAX_PLACES - rows.length;
+  const photos = usePhotoStops({ routeId: route?.id ?? "", userId: userId ?? "", room });
+  const canPhoto = Boolean(route && userId);
+  const addPhotos = async (files: File[], index: number) => {
+    const added = await photos.add(files, anchorBefore(rows, index));
+    if (!added) return;
+    const made = (p: NewPhotoStop): Row => ({ key: p.id, id: p.id, name: p.name, photo: p.photo, fresh: true });
+    setRows((r) => [...r.slice(0, index).map((x) => ({ ...x, fresh: false })), ...added.map(made), ...r.slice(index).map((x) => ({ ...x, fresh: false }))]);
+  };
   const add = (text: string) => {
     const names = splitPlaces(text).map((n) => n.slice(0, MAX_NAME));
     if (names.length === 0) return;
@@ -66,7 +81,7 @@ export function RouteEditor({ route }: { route?: EditableRoute }) {
       [copy[i], copy[j]] = [copy[j]!, copy[i]!];
       return copy;
     });
-  const rename = (i: number, value: string) => setRows((r) => r.map((row, k) => (k === i ? { ...row, name: value.slice(0, MAX_NAME) } : row)));
+  const rename = (i: number, value: string) => setRows((r) => r.map((row, k) => (k === i ? { ...row, name: value.slice(0, MAX_NAME), fresh: false } : row)));
   const drop = (i: number) => setRows((r) => r.filter((_, k) => k !== i));
 
   const filled = rows.filter((r) => r.name.trim());
@@ -112,11 +127,20 @@ export function RouteEditor({ route }: { route?: EditableRoute }) {
         {rows.length === 0 ? <p className="text-sm text-muted-foreground">No places yet. Add the first one below.</p> : null}
         <ol className="flex flex-col gap-2" data-testid="route-places">
           {rows.map((row, i) => (
-            <li key={row.key} className="flex items-center gap-2">
+            <li key={row.key} className="flex flex-col gap-2">
+              {canPhoto && i > 0 ? <AddStopHere label={`Add a stop between place ${i} and place ${i + 1}`} disabled={!online || busy !== null || photos.busy !== null || room <= 0} onFiles={(f) => void addPhotos(f, i)} /> : null}
+              <div className={`flex items-center gap-2 ${row.fresh ? "rounded-2xl bg-accent p-2 ring-2 ring-primary" : ""}`} data-testid={row.photo ? "photo-stop" : undefined}>
               <span className="w-7 shrink-0 text-right text-sm tabular-nums text-muted-foreground" aria-hidden>
                 {i + 1}
               </span>
-              <Input aria-label={`Place ${i + 1}`} value={row.name} maxLength={MAX_NAME} onChange={(e) => rename(i, e.target.value)} />
+              {row.photo ? (
+                // eslint-disable-next-line @next/next/no-img-element -- the person's own photo (object or signed URL)
+                <img src={row.photo} alt="" className="size-14 shrink-0 rounded-xl bg-muted object-cover" />
+              ) : null}
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <Input aria-label={`Place ${i + 1}`} value={row.name} maxLength={MAX_NAME} onChange={(e) => rename(i, e.target.value)} />
+                {row.fresh ? <span className="px-1 text-xs text-primary">New photo stop · tap to rename</span> : null}
+              </div>
               <Button type="button" size="icon-sm" variant="ghost" aria-label={`Move place ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>
                 <ArrowUp />
               </Button>
@@ -126,9 +150,13 @@ export function RouteEditor({ route }: { route?: EditableRoute }) {
               <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove place ${i + 1}`} onClick={() => drop(i)}>
                 <Trash2 />
               </Button>
+              </div>
             </li>
           ))}
         </ol>
+        {canPhoto && rows.length > 0 ? (
+          <AddStopHere label="Add a stop after the last place" disabled={!online || busy !== null || photos.busy !== null || room <= 0} onFiles={(f) => void addPhotos(f, rows.length)} />
+        ) : null}
         <form
           className="flex items-start gap-2"
           onSubmit={(e) => {
@@ -157,6 +185,10 @@ export function RouteEditor({ route }: { route?: EditableRoute }) {
           </Button>
         </form>
       </section>
+
+      {canPhoto ? (
+        <PhotoBar onFiles={(f) => void addPhotos(f, rows.length)} disabled={!online || busy !== null || room <= 0} busy={photos.busy} words={photos.words} note={photos.note} />
+      ) : null}
 
       <aside className="rounded-2xl border border-border/40 bg-card p-4 text-sm" aria-label="Tips for a good route">
         <p className="font-medium">A good route</p>

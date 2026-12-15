@@ -42,14 +42,15 @@ export type FeedItem = FeedLesson | FeedQuiz;
 
 /** At most this many lessons and quiz cards are loaded: the feed is for a few minutes of dead time, not the whole library. */
 export const FEED_MAX_LESSONS = 24;
-export const FEED_MAX_QUIZZES = 8;
+/** 12: with a question every 3rd card, 24 lessons leave room for 12 questions (tester feedback, December 2026: more quick quizzes). */
+export const FEED_MAX_QUIZZES = 12;
 /** At most this many core ideas are asked for by name (they travel in the address of the request). */
 export const CORE_ASKED = 100;
-/** Every Nth card is a quiz (the 4th, 8th, ...) while both kinds are left. */
-export const QUIZ_EVERY = 4;
+/** Every Nth card is a quiz (the 3rd, 6th, ...) while both kinds are left. Was every 4th; testers asked for more quick quizzes (December 2026). */
+export const QUIZ_EVERY = 3;
 
 /**
- * Puts the quiz cards among the lessons: lessons, lessons, lessons, quiz, ... When the lessons run out the rest of the quiz cards follow; when the quiz
+ * Puts the quiz cards among the lessons: lesson, lesson, quiz, ... When the lessons run out the rest of the quiz cards follow; when the quiz
  * cards run out the rest of the lessons follow. Pure (no database), so the order is easy to test.
  */
 export function interleaveFeed(lessons: FeedLesson[], quizzes: FeedQuiz[], every = QUIZ_EVERY): FeedItem[] {
@@ -76,13 +77,14 @@ interface LessonRow {
   books: { title: string } | { title: string }[] | null;
 }
 
-/** The person's own lessons that are selected (rank is set) and active, in books that are ready and not hidden. */
+/** The person's own lessons that are selected (rank is set), active and not hidden by the person ("Not useful"), in books that are ready and not hidden. */
 const ownIdeas = (client: TypedClient, userId: string, columns: string) =>
   client
     .from("lessons")
     .select(columns)
     .eq("user_id", userId)
     .eq("status", "active")
+    .is("hidden_at", null)
     .not("rank", "is", null)
     .is("books.deleted_at", null)
     .eq("books.status", "ready");

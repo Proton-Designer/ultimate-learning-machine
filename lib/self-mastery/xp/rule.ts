@@ -30,7 +30,7 @@ export interface Xp {
 }
 
 /** One earning per key, at its earliest time. */
-function firstOf<T extends { at: string }>(rows: readonly T[], key: (row: T) => string): { at: string }[] {
+export function firstOf<T extends { at: string }>(rows: readonly T[], key: (row: T) => string): { at: string }[] {
   const first = new Map<string, T>();
   for (const row of rows) {
     const k = key(row);

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, ChevronUp, WifiOff } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronDown, ChevronLeft, ChevronUp, RotateCcw, Trash2, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { runSave } from "@/lib/client/run-save";
@@ -16,8 +16,10 @@ import { SpeakAnswer } from "@/components/shared/speak-answer";
 import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
 import { revealCardAnswer, gradeCard } from "@/app/(app)/personal/self-mastery-session-actions";
 import { feedChoices, startFeedSession } from "@/app/(app)/feed/actions";
+import { hideLesson, unhideLesson } from "@/app/(app)/library/hide-lesson-actions";
 import { sameAnswer } from "@/lib/self-mastery/feed/choices";
 import type { FeedItem, FeedLesson, FeedQuiz } from "@/lib/self-mastery/feed/build-feed";
+import { holds, lessonSlide, sentencesOf, type SlideSentence } from "@/lib/self-mastery/feed/slide";
 import { ConfidenceStep, SAY_FIRST, type Confidence } from "@/components/self-mastery/confidence-step";
 
 function subscribeOnline(callback: () => void) {
@@ -57,6 +59,15 @@ export const RANKINGS_FAILED = "Your AI rankings couldn't be loaded just now: id
 
 export const FOUNDATIONS_FAILED = "What builds on what couldn't be loaded just now: ideas may come before their foundations.";
 
+/** "Not useful": the words of the toast after a lesson is hidden, and after Undo. */
+export const HIDDEN_WORDS = "Lesson hidden, with its cards.";
+export const SHOWN_AGAIN_WORDS = "Lesson back, with its cards.";
+export const HIDE_FAILED = "Couldn't hide that lesson. Try again.";
+export const UNHIDE_FAILED = "Couldn't bring that lesson back. Try again.";
+export const HIDE_GONE = "That lesson is no longer in your library.";
+/** How long the toast stays. */
+export const TOAST_MS = 8_000;
+
 /** A card is one screen tall, or taller when its words need it: the feed is then the only thing that scrolls (no scroll bar inside a card).
  * A slide the browser has not laid out counts as one screen. */
 function slideAt(el: HTMLElement, index: number): { top: number; height: number } {
@@ -85,6 +96,25 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
   const scroller = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   const sessionPromise = useRef<Promise<string> | null>(null);
+
+  // "Not useful": hidden lessons stay in the list (faded, with their questions), so no card moves under the person's eyes
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const [toast, setToast] = useState<{ lessonId: string; message: string; undo: boolean } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+  const say = useCallback((next: { lessonId: string; message: string; undo: boolean }) => {
+    clearTimeout(toastTimer.current);
+    setToast(next);
+    toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
+  }, []);
+  const mark = useCallback((lessonId: string, on: boolean) => {
+    setHidden((before) => {
+      const after = new Set(before);
+      if (on) after.add(lessonId);
+      else after.delete(lessonId);
+      return after;
+    });
+  }, []);
 
   // the idea that was on screen is noted once the person moves on from it (not the one still on screen when they leave)
   const shown = useRef(0);
@@ -130,6 +160,28 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
     },
     [items.length],
   );
+
+  const hide = async (lessonId: string, at: number) => {
+    mark(lessonId, true);
+    const out = await runSave(() => hideLesson(lessonId), { failedMessage: HIDE_FAILED, messages: { signedOut: "You were signed out, so the lesson wasn't hidden." } });
+    if (out.ok && out.value.status === "hidden") {
+      say({ lessonId, message: HIDDEN_WORDS, undo: true });
+      // on to the next card: the hidden one stays where it was, faded
+      if (at === index && at < items.length - 1) goTo(at + 1);
+      return;
+    }
+    if (out.ok && out.value.status === "gone") return say({ lessonId, message: HIDE_GONE, undo: false });
+    mark(lessonId, false);
+    say({ lessonId, message: out.ok ? HIDE_FAILED : out.message, undo: false });
+  };
+
+  const unhide = async (lessonId: string) => {
+    mark(lessonId, false);
+    const out = await runSave(() => unhideLesson(lessonId), { failedMessage: UNHIDE_FAILED, messages: { signedOut: "You were signed out, so the lesson is still hidden." } });
+    if (out.ok && (out.value.status === "shown" || out.value.status === "gone")) return say({ lessonId, message: out.value.status === "shown" ? SHOWN_AGAIN_WORDS : HIDE_GONE, undo: false });
+    mark(lessonId, true);
+    say({ lessonId, message: out.ok ? UNHIDE_FAILED : out.message, undo: true });
+  };
 
   const auto = useAutoAdvance(items, index, goTo);
   /** Any touch, key or swipe on the feed pauses auto-advance; the switch itself is left to its own press. */
@@ -199,8 +251,17 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
 
   return (
     // the scroll area is as wide as the screen, so its scroll bar sits at the edge; the cards, notes and buttons keep a reading column in the middle
-    <div className="relative" onPointerDownCapture={pauseAuto} onTouchStartCapture={pauseAuto} onWheelCapture={pauseAuto} onKeyDownCapture={pauseAuto}>
+    // full screen, like a short-video app: the feed covers the app's header and nav (as the reader does); the back button leaves it
+    <div className="fixed inset-0 z-50 flex flex-col bg-background pt-[env(safe-area-inset-top)]" onPointerDownCapture={pauseAuto} onTouchStartCapture={pauseAuto} onWheelCapture={pauseAuto} onKeyDownCapture={pauseAuto}>
       <h1 className="sr-only">Feed</h1>
+      <Link
+        href="/library"
+        aria-label="Leave the feed"
+        className="absolute left-2 top-[calc(0.5rem+env(safe-area-inset-top))] z-10 flex size-11 items-center justify-center rounded-full bg-background/70 text-foreground backdrop-blur hover:bg-accent"
+        data-testid="feed-leave"
+      >
+        <ChevronLeft className="size-6" aria-hidden />
+      </Link>
       {rankingsFailed ? (
         <p role="status" className="mx-auto mt-3 w-full max-w-2xl px-4 text-sm text-muted-foreground" data-testid="feed-rankings-failed">
           {RANKINGS_FAILED}
@@ -227,31 +288,47 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
         onPointerDown={takeOver}
         onWheel={takeOver}
         onKeyDown={onKeyDown}
-        className="h-[calc(100dvh-9rem)] snap-y snap-mandatory overflow-y-auto overscroll-contain scroll-smooth outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:scroll-auto sm:h-[calc(100dvh-6rem)]"
+        className="min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain scroll-smooth outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:scroll-auto"
         data-testid="feed-scroller"
       >
         <ol className="m-0 list-none p-0">
-          {items.map((item, i) => (
-            <li
-              key={item.kind === "lesson" ? `l-${item.id}` : `q-${item.cardId}`}
-              aria-label={`${item.kind === "quiz" ? "Question" : "Idea"} ${i + 1} of ${items.length}`}
-              // "relative": the screen-reader-only message inside a card is positioned absolutely; without it the page itself grows as tall as the whole feed
-              // "pb-[4.5rem]": the room of the floating previous/next buttons. A card that fills the screen ends above them, so its last button can be pressed
-              className={cn("relative flex min-h-[calc(100dvh-9rem)] snap-start items-center justify-center px-4 pt-2 sm:min-h-[calc(100dvh-6rem)]", auto.words ? "pb-36" : "pb-[4.5rem]")}
-              data-testid="feed-item"
-            >
-              {item.kind === "lesson" ? (
-                <LessonCard lesson={item} />
-              ) : (
-                <QuizCard quiz={item} otherCards={items.flatMap((o) => (o.kind === "quiz" && o.cardId !== item.cardId ? [o.cardId] : []))} active={i === index} online={online} getSessionId={getSessionId} onNext={() => goTo(i + 1)} isLast={i === items.length - 1} />
-              )}
-            </li>
-          ))}
+          {items.map((item, i) => {
+            const gone = hidden.has(item.kind === "lesson" ? item.id : item.lessonId);
+            return (
+              <li
+                key={item.kind === "lesson" ? `l-${item.id}` : `q-${item.cardId}`}
+                aria-label={`${item.kind === "quiz" ? "Question" : "Idea"} ${i + 1} of ${items.length}${gone ? ", hidden" : ""}`}
+                // "relative": the screen-reader-only message inside a card is positioned absolutely; without it the page itself grows as tall as the whole feed
+                // "pb-[4.5rem]": the room of the floating previous/next buttons. A card that fills the screen ends above them, so its last button can be pressed
+                // an idea is a full-screen dark-green slide (the approved mockup)
+                className={cn("relative flex min-h-[calc(100dvh-env(safe-area-inset-top))] snap-start items-center justify-center px-4 pt-14", auto.words ? "pb-36" : "pb-[4.5rem]", item.kind === "lesson" && "bg-accent")}
+                data-testid="feed-item"
+                data-hidden={gone || undefined}
+              >
+                {item.kind === "lesson" ? (
+                  <LessonCard lesson={item} active={i === index} word={auto.wordOn(i)} hidden={gone} onHide={() => void hide(item.id, i)} onUnhide={() => void unhide(item.id)} />
+                ) : (
+                  <div className={cn("flex w-full justify-center transition-opacity duration-300", gone && "opacity-30")} inert={gone || undefined} data-testid={gone ? "feed-quiz-hidden" : undefined}>
+                    <QuizCard quiz={item} otherCards={items.flatMap((o) => (o.kind === "quiz" && o.cardId !== item.cardId ? [o.cardId] : []))} active={i === index} online={online} getSessionId={getSessionId} onNext={() => goTo(i + 1)} isLast={i === items.length - 1} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ol>
       </div>
       {/* a solid strip as high as the room each card leaves for it: a card taller than the screen scrolls out of sight behind it, never through the buttons,
           and nothing hidden under it can be pressed */}
-      <div className="absolute bottom-0 left-1/2 flex w-full max-w-2xl -translate-x-1/2 flex-col items-center gap-2 bg-background px-4 pt-1.5 pb-3" data-testid="feed-bar">
+      <div className="absolute bottom-0 left-1/2 flex w-full max-w-2xl -translate-x-1/2 flex-col items-center gap-2 bg-background px-4 pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))]" data-testid="feed-bar">
+        {/* the toast of "Not useful", with its Undo: a live region that is always there, so a screen reader hears it */}
+        <div role="status" aria-live="polite" className={cn("flex max-w-md items-center gap-3 rounded-full border border-border bg-card px-4 py-1.5 text-sm shadow-sm", toast ? "" : "sr-only")} data-testid="feed-toast">
+          <span>{toast?.message ?? ""}</span>
+          {toast?.undo ? (
+            <Button type="button" size="sm" variant="ghost" className="min-h-11 rounded-full font-semibold text-primary" onClick={() => void unhide(toast.lessonId)}>
+              Undo
+            </Button>
+          ) : null}
+        </div>
         {/* always there once the switch is offered, so a screen reader hears the words change */}
         {auto.supported ? (
           <p role="status" className={cn("max-w-md rounded-lg border border-border bg-background/95 px-3 py-1.5 text-center text-xs text-muted-foreground shadow-sm", auto.words ? "" : "sr-only")} data-testid="feed-auto-words">
@@ -279,57 +356,115 @@ export function FeedScreen({ items: loaded, rankingsFailed = false, foundationsF
   );
 }
 
-function LessonCard({ lesson }: { lesson: FeedLesson }) {
+/** The slide's entrance: when a card becomes the one on screen its title, then its sentences one by one, fade and slide up. CSS only; none with reduced motion. */
+const ENTER_STEP_MS = 90;
+const ENTER_MAX_MS = 1_200;
+function enter(active: boolean, step: number): { className: string; style: React.CSSProperties } {
+  return {
+    className: cn(
+      "transition-[opacity,translate] duration-500 ease-out motion-reduce:transition-none",
+      active ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0 motion-reduce:translate-y-0 motion-reduce:opacity-100",
+    ),
+    style: { transitionDelay: active ? `${Math.min(step * ENTER_STEP_MS, ENTER_MAX_MS)}ms` : "0ms" },
+  };
+}
+
+/** A round button of the slide's right rail. */
+const RAIL_BUTTON = "flex size-12 items-center justify-center rounded-full bg-background/50 text-foreground backdrop-blur transition-colors hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-ring";
+
+function LessonCard({ lesson, active = true, word = null, hidden = false, onHide, onUnhide }: { lesson: FeedLesson; active?: boolean; word?: number | null; hidden?: boolean; onHide?: () => void; onUnhide?: () => void }) {
+  const slide = lessonSlide(lesson);
+  // the order in which the parts come in: the title first, then every sentence of the card in reading order
+  let step = 1;
+  const lines = (sentences: SlideSentence[]) =>
+    sentences.map((s, at) => {
+      const e = enter(active, step++);
+      const lit = holds(s, word);
+      return (
+        <Fragment key={s.start}>
+          {at > 0 ? " " : null}
+          <span className={cn("inline-block rounded-md transition-colors duration-200", e.className, lit && "bg-primary/25 text-foreground")} style={e.style} data-reading={lit || undefined}>
+            {s.text}
+          </span>
+        </Fragment>
+      );
+    });
+  const titleIn = enter(active, 0);
+  const titleLit = sentencesOf(slide, "title").some((s) => holds(s, word));
+  const quoteLit = [...sentencesOf(slide, "quoteCue"), ...sentencesOf(slide, "quote")].some((s) => holds(s, word));
+  const ideaLines = lines(sentencesOf(slide, "idea"));
+  const whyLines = lines(sentencesOf(slide, "why"));
+  const actionLines = lines(sentencesOf(slide, "action"));
+  const quoteIn = enter(active, step++);
+  const exampleLines = lines(sentencesOf(slide, "example"));
   return (
-    <article className="flex w-full min-w-0 max-w-[40rem] flex-col gap-4 rounded-2xl border border-border/40 bg-card p-5 [overflow-wrap:anywhere] sm:p-8" data-testid="feed-lesson">
-      <p className="line-clamp-2 shrink-0 text-xs uppercase tracking-wide text-muted-foreground">{lesson.bookTitle}</p>
-      <div className="flex flex-col gap-1">
-        <h2 className="text-2xl font-semibold leading-snug">{lesson.title}</h2>
-        {/* the words of this card, which shows less of a lesson than the book page does */}
-        <p className="text-xs text-muted-foreground" data-testid="feed-lesson-time">
-          {readingTime(countWords([lesson.title, lesson.idea, lesson.why, lesson.action, lesson.quote, lesson.example]))}
-        </p>
-      </div>
-      {lesson.idea ? (
-        <section data-testid="feed-lesson-idea">
-          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">The idea</h3>
-          <p className="text-base leading-relaxed">{lesson.idea}</p>
-        </section>
+    <>
+      <article className={cn("flex w-full min-w-0 max-w-[40rem] flex-col gap-5 pl-1 pr-14 [overflow-wrap:anywhere] transition-opacity duration-300 sm:p-8 sm:pr-16", hidden && "opacity-30")} inert={hidden || undefined} data-testid="feed-lesson">
+        <p className="line-clamp-2 shrink-0 text-sm text-accent-foreground">{lesson.bookTitle}</p>
+        <div className="flex flex-col gap-2">
+          <h2 className={cn("rounded-md text-3xl font-extrabold leading-tight tracking-tight transition-colors", titleIn.className, titleLit && "bg-primary/25")} style={titleIn.style} data-reading={titleLit || undefined}>
+            {lesson.title}
+          </h2>
+          {/* the words of this card, which shows less of a lesson than the book page does */}
+          <p className="text-xs text-muted-foreground" data-testid="feed-lesson-time">
+            {readingTime(countWords([lesson.title, lesson.idea, lesson.why, lesson.action, lesson.quote, lesson.example]))}
+          </p>
+        </div>
+        {lesson.idea ? (
+          <section data-testid="feed-lesson-idea">
+            <h3 className="mb-2 inline-block rounded-full bg-primary px-3 py-1 text-xs font-bold uppercase tracking-wider text-primary-foreground">The idea</h3>
+            <p className="text-lg leading-relaxed">{ideaLines}</p>
+          </section>
+        ) : null}
+        {lesson.why ? (
+          <section>
+            <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Why it works</h3>
+            <p className="text-base leading-relaxed">{whyLines}</p>
+          </section>
+        ) : null}
+        {lesson.action ? (
+          <section>
+            <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">What to do</h3>
+            <p className="text-base leading-relaxed">{actionLines}</p>
+          </section>
+        ) : null}
+        {lesson.quote ? (
+          <section data-testid="feed-lesson-quote" className={cn("rounded-md transition-colors", quoteIn.className, quoteLit && "bg-primary/25")} style={quoteIn.style} data-reading={quoteLit || undefined}>
+            <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">From the book</h3>
+            <ProvenanceQuote quote={lesson.quote} />
+          </section>
+        ) : null}
+        {lesson.example ? (
+          <section data-testid="feed-lesson-example">
+            <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Example</h3>
+            <p className="text-base leading-relaxed">{exampleLines}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{AI_EXAMPLE_NOTE}</p>
+          </section>
+        ) : null}
+        {lesson.shortened && lesson.bookId ? (
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground" data-testid="feed-lesson-short">
+            Shortened for the feed.
+            <Link href={`/library/${lesson.bookId}#lesson-${lesson.id}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
+              Read the whole idea
+            </Link>
+          </p>
+        ) : null}
+      </article>
+      {/* the right rail of the slide */}
+      {onHide && onUnhide ? (
+        <div className="absolute right-3 bottom-28 flex flex-col items-center gap-3 sm:right-6" data-testid="feed-rail">
+          {hidden ? (
+            <button type="button" className={RAIL_BUTTON} aria-label="Undo: show this lesson again" onClick={onUnhide}>
+              <RotateCcw className="size-5" aria-hidden />
+            </button>
+          ) : (
+            <button type="button" className={RAIL_BUTTON} aria-label="Not useful: hide this lesson" onClick={onHide}>
+              <Trash2 className="size-5" aria-hidden />
+            </button>
+          )}
+        </div>
       ) : null}
-      {lesson.why ? (
-        <section>
-          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Why it works</h3>
-          <p className="text-base leading-relaxed">{lesson.why}</p>
-        </section>
-      ) : null}
-      {lesson.action ? (
-        <section>
-          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">What to do</h3>
-          <p className="text-base leading-relaxed">{lesson.action}</p>
-        </section>
-      ) : null}
-      {lesson.quote ? (
-        <section data-testid="feed-lesson-quote">
-          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">From the book</h3>
-          <ProvenanceQuote quote={lesson.quote} />
-        </section>
-      ) : null}
-      {lesson.example ? (
-        <section data-testid="feed-lesson-example">
-          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Example</h3>
-          <p className="text-base leading-relaxed">{lesson.example}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{AI_EXAMPLE_NOTE}</p>
-        </section>
-      ) : null}
-      {lesson.shortened && lesson.bookId ? (
-        <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground" data-testid="feed-lesson-short">
-          Shortened for the feed.
-          <Link href={`/library/${lesson.bookId}#lesson-${lesson.id}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
-            Read the whole idea
-          </Link>
-        </p>
-      ) : null}
-    </article>
+    </>
   );
 }
 

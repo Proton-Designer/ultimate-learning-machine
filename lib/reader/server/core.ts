@@ -641,6 +641,8 @@ export async function loadReaderSettings(db: Db, userId: string): Promise<Reader
     speechRate: data.reader_speech_rate == null ? d.speechRate : Number(data.reader_speech_rate),
     focalLines: data.reader_focal_lines ?? d.focalLines,
     dailyWordGoal: data.reader_daily_word_goal ?? null,
+    // No column: the layout stays in the browser, and the reader keeps its local choice over this default.
+    bookLayout: d.bookLayout,
   };
 }
 

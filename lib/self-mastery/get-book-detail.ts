@@ -38,6 +38,7 @@ interface LessonRow {
   source_chunk_id: string | null;
   section_id: string | null;
   rank: number | null;
+  hidden_at?: string | null;
 }
 
 interface BookSectionRow {
@@ -123,14 +124,17 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
   // and archived/rejected rows exist but aren't shown, matching ULM's own
   // fetchBookDetail exactly.
   const { data: lessonRows, error: lessonsError } = await untypedFrom(supabase, "lessons")
-    .select("id, title, core_claim, mechanism, action_template, evidence_strength, provenance_quote, page_ref, source_chunk_id, section_id, rank")
+    .select("id, title, core_claim, mechanism, action_template, evidence_strength, provenance_quote, page_ref, source_chunk_id, section_id, rank, hidden_at")
     .eq("book_id", bookId)
     .eq("user_id", userId)
     .eq("status", "active")
     .order("rank", { ascending: true, nullsFirst: false })
     .returns<LessonRow[]>();
   if (lessonsError) throw lessonsError;
-  const lessons = lessonRows ?? [];
+  // a lesson the person hid ("Not useful") is left out of the page, and so are its cards (memory strength, counts); it is listed apart, with Restore
+  const lessons = (lessonRows ?? []).filter((l) => !l.hidden_at);
+  const hiddenLessons = (lessonRows ?? []).filter((l) => l.hidden_at).map((l) => ({ id: l.id, title: l.title }));
+  const shownIds = new Set(lessons.map((l) => l.id));
 
   // Batched, not per-lesson: a handful of section ids shared across dozens
   // of lessons, same "one query for the whole book" posture as cards/
@@ -159,7 +163,7 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
     .eq("user_id", userId)
     .returns<CardRow[]>();
   if (cardsError) throw cardsError;
-  const cards = cardRows ?? [];
+  const cards = (cardRows ?? []).filter((c) => shownIds.has(c.lesson_id));
 
   const cardIds = cards.map((c) => c.id);
   const { data: stateRows, error: statesError } = await readInGroups(cardIds, (group) =>
@@ -267,6 +271,7 @@ export const getBookDetail = cache(async (bookId: string): Promise<BookDetail | 
     canRead: canOpenInReader({ readerStatus: book.reader_status, status: book.status, hasFile: book.file_path != null }),
     readProgress: toReadProgress(position ?? undefined, book.reader_word_count),
     lessons: detailLessons,
+    hiddenLessons,
     looksStalled: looksStalled(book.stage, jobUpdatedAt, now),
     agentWork: book.status === "processing" ? await getAgentBookProgress(supabase, userId, bookId) : null,
   };

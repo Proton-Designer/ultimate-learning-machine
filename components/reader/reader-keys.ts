@@ -9,7 +9,9 @@ export type ReaderKeyAction =
   | "wpmUp"
   | "wpmDown"
   | "listen"
-  | "highlight";
+  | "highlight"
+  | "pageBack"
+  | "pageForward";
 
 /** Same notion as week-close-button's: keys belong to the field, dialog or menu the user is in. */
 function isTypingTarget(el: EventTarget | null): boolean {
@@ -21,7 +23,8 @@ function isTypingTarget(el: EventTarget | null): boolean {
 
 /**
  * Maps a keydown to a reader action, or null when the key is not ours. Space leaves a focused button/link alone (it
- * already means "activate"); up/down only change speed in RSVP mode, where there is nothing to scroll.
+ * already means "activate"); up/down only change speed in RSVP mode, where there is nothing to scroll. Book mode has no
+ * sentence position to move, so its keys turn pages (or scroll a screen) and Listen/Highlight are off.
  */
 export function readerKeyAction(
   e: Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey" | "defaultPrevented" | "target">,
@@ -29,6 +32,7 @@ export function readerKeyAction(
 ): ReaderKeyAction | null {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return null;
   if (isTypingTarget(e.target)) return null;
+  if (mode === "book") return bookKeyAction(e);
   switch (e.key) {
     case " ": {
       const tag = e.target instanceof HTMLElement ? e.target.tagName : "";
@@ -48,6 +52,24 @@ export function readerKeyAction(
     case "h":
     case "H":
       return "highlight";
+    default:
+      return null;
+  }
+}
+
+function bookKeyAction(e: Pick<KeyboardEvent, "key" | "shiftKey" | "target">): ReaderKeyAction | null {
+  switch (e.key) {
+    case " ": {
+      const tag = e.target instanceof HTMLElement ? e.target.tagName : "";
+      if (tag === "BUTTON" || tag === "A") return null;
+      return e.shiftKey ? "pageBack" : "pageForward";
+    }
+    case "ArrowRight":
+    case "PageDown":
+      return "pageForward";
+    case "ArrowLeft":
+    case "PageUp":
+      return "pageBack";
     default:
       return null;
   }

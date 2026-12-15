@@ -52,7 +52,7 @@ export async function loadMissed(client: TypedClient, userId: string, testId: st
   if (questions.error) throw questions.error;
   const ids = (questions.data ?? []).map((q) => q.lesson_id);
   if (ids.length === 0) return [];
-  const lessons = await client.from("lessons").select("id, title").eq("user_id", userId).eq("status", "active").in("id", ids);
+  const lessons = await client.from("lessons").select("id, title").eq("user_id", userId).eq("status", "active").is("hidden_at", null).in("id", ids);
   if (lessons.error) throw lessons.error;
   const titles = new Map((lessons.data ?? []).map((l) => [l.id, l.title]));
   return ids.flatMap((id) => (titles.has(id) ? [{ lessonId: id, title: titles.get(id)! }] : []));

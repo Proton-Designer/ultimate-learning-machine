@@ -157,6 +157,8 @@ export interface BookDetail {
   canRead: boolean;
   readProgress: ReadProgress | null;
   lessons: BookDetailLesson[];
+  /** Lessons the person hid ("Not useful"): not in `lessons`, and their cards count nowhere on the page. Shown folded, with Restore. Missing = none. */
+  hiddenLessons?: { id: string; title: string }[];
   /** True when the pipeline has been claimed (not `looksUnclaimed`) but
    * hasn't advanced in over STALLED_THRESHOLD_MS -- "claimed but stopped
    * moving," distinct from "genuinely slow" or "never picked up." Derived

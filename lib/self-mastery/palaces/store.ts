@@ -7,7 +7,8 @@ import { loadBookRanking } from "@/lib/self-mastery/ranking/store";
 import { isDue, nextRung, type Rung } from "./ladder";
 import { coreFirst, type Tier } from "@/lib/self-mastery/ranking/rules";
 import { CURRENT_HOUSE, placeNames } from "./house";
-import { WALKS_BUCKET, checkStops, framePath, isWalkKey, keyOfVideoPath, videoPath, type VideoType } from "./video-stops";
+import { VIDEO_LIMITS, WALKS_BUCKET, checkStops, framePath, isWalkKey, keyOfVideoPath, videoPath, type VideoType } from "./video-stops";
+import { PHOTO_LIMITS, insertIndex, isPhotoKey, isPhotoStop, maxPlacesFor, newStopNames, photoKeyOf, photoPath, takesPhotos, videoRouteOrder } from "./photo-stops";
 
 type TypedClient = SupabaseClient<Database>;
 
@@ -25,7 +26,7 @@ export interface Place {
   position: number;
   name: string;
   note: string;
-  /** Video routes: where the place is in the video, and the path of its frame in the walks bucket. Null on every other route. */
+  /** Video routes: where the place is in the video, and the path of its frame in the walks bucket. A photo stop (any route but a house) has stillPath and no atMs. */
   atMs?: number | null;
   stillPath?: string | null;
 }
@@ -206,13 +207,15 @@ export async function saveRoutePlaces(client: TypedClient, userId: string, route
     .map((p, i) => ({ ...p, position: i + 1 }));
   if (rows.length > LIMITS.places) throw new Error(`a route holds at most ${LIMITS.places} places`);
   await refuseHouse(client, userId, routeId, "refuse");
-  const current = await client.from("route_places").select("id").eq("user_id", userId).eq("route_id", routeId);
+  const current = await client.from("route_places").select("id, still_path").eq("user_id", userId).eq("route_id", routeId);
   if (current.error) throw current.error;
   const keep = new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
-  const gone = (current.data ?? []).map((r) => r.id).filter((id) => !keep.has(id));
+  const goneRows = (current.data ?? []).filter((r) => !keep.has(r.id));
+  const gone = goneRows.map((r) => r.id);
   if (gone.length > 0) {
     const { error } = await client.from("route_places").delete().eq("user_id", userId).eq("route_id", routeId).in("id", gone);
     if (error) throw error;
+    await removePhotoFiles(client, userId, goneRows.map((r) => r.still_path ?? null));
   }
   const kept = rows.filter((r) => r.id).map((r) => ({ id: r.id!, user_id: userId, route_id: routeId, position: r.position, name: r.name, note: r.note }));
   if (kept.length > 0) {
@@ -245,6 +248,7 @@ export async function deleteRoute(client: TypedClient, userId: string, routeId: 
   const { error } = await client.from("routes").delete().eq("user_id", userId).eq("id", routeId);
   if (error) throw error;
   if (route?.video) await removeWalkFiles(client, userId, route.video.path);
+  if (route) await removePhotoFiles(client, userId, route.places.map((p) => p.stillPath ?? null));
 }
 
 // ---------- video routes
@@ -321,29 +325,51 @@ export async function createVideoRoute(
 }
 
 /**
- * Saves a video route's stops as given: kept stops (with id) are renamed and moved, new ones added, the rest removed, all in time order. Every frame must
- * already be uploaded. A removed stop's item stays in its palace, waiting for a new place, as on any route. Frames nobody uses any more are removed.
+ * Saves a video route's stops as given: kept stops (with id) are renamed and moved, new ones added, the rest removed. The video's own stops are in time
+ * order; photo stops (atMs null, already on this route) keep their slot in the list. Every frame must already be uploaded. A removed stop's item stays
+ * in its palace, waiting for a new place, as on any route. Frames and photos nobody uses any more are removed.
  */
-export async function saveVideoStops(client: TypedClient, userId: string, routeId: string, input: readonly (NewStop & { id?: string })[]): Promise<void> {
+export async function saveVideoStops(
+  client: TypedClient,
+  userId: string,
+  routeId: string,
+  input: readonly { id?: string; name: string; atMs: number | null }[],
+): Promise<void> {
   const route = await loadRoute(client, userId, routeId);
   if (!route) throw new VideoRouteError("not_found", "This route isn't there any more.");
   if (!route.video) throw new VideoRouteError("not_video", "This route has no video.");
   const key = keyOfVideoPath(userId, route.video.path);
   if (!key) throw new VideoRouteError("files", "This route's video can't be found.");
-  const stops = input.map((s) => ({ id: s.id, name: fitText(s.name, LIMITS.placeName), atMs: Math.round(s.atMs) })).sort((a, b) => a.atMs - b.atMs);
-  const problem = checkStops(stops.map((s) => s.atMs), route.video.ms);
-  if (problem) throw new VideoRouteError("stops", problem);
+  const photos = new Map(route.places.filter(isPhotoStop).map((p) => [p.id, p.stillPath!] as const));
+  const items = input.map((s) => ({ id: s.id, name: fitText(s.name, LIMITS.placeName), atMs: s.atMs == null ? null : Math.round(s.atMs) }));
+  if (items.some((s) => s.atMs === null && !(s.id && photos.has(s.id)))) throw new VideoRouteError("stops", "A photo stop isn't on this route any more. Reload the page.");
+  if (items.length > VIDEO_LIMITS.maxStops) throw new VideoRouteError("stops", "too_many");
+  const stops = videoRouteOrder(items);
+  const timed = stops.flatMap((s) => (s.atMs === null ? [] : [s.atMs]));
+  if (timed.length > 0 || stops.length === 0) {
+    const problem = checkStops(timed, route.video.ms);
+    if (problem) throw new VideoRouteError("stops", problem);
+  }
   if (stops.some((s) => !s.name)) throw new VideoRouteError("stops", "Give every stop a name.");
-  const frames = stops.map((s) => framePath(userId, key, s.atMs));
+  const frames = timed.map((t) => framePath(userId, key, t));
   if (!(await filesThere(client, userId, key, route.video.path, frames))) throw new VideoRouteError("files", "A stop's frame didn't finish uploading.");
   const known = new Set(route.places.map((p) => p.id));
   const keep = new Set(stops.flatMap((s) => (s.id && known.has(s.id) ? [s.id] : [])));
-  const gone = route.places.map((p) => p.id).filter((id) => !keep.has(id));
+  const goneRows = route.places.filter((p) => !keep.has(p.id));
+  const gone = goneRows.map((p) => p.id);
   if (gone.length > 0) {
     const { error } = await client.from("route_places").delete().eq("user_id", userId).eq("route_id", routeId).in("id", gone);
     if (error) throw error;
   }
-  const rows = stops.map((s, i) => ({ id: s.id && keep.has(s.id) ? s.id : undefined, user_id: userId, route_id: routeId, position: i + 1, name: s.name, at_ms: s.atMs, still_path: frames[i]! }));
+  const rows = stops.map((s, i) => ({
+    id: s.id && keep.has(s.id) ? s.id : undefined,
+    user_id: userId,
+    route_id: routeId,
+    position: i + 1,
+    name: s.name,
+    at_ms: s.atMs,
+    still_path: s.atMs === null ? photos.get(s.id!)! : framePath(userId, key, s.atMs),
+  }));
   const kept = rows.filter((r) => r.id).map((r) => ({ ...r, id: r.id! }));
   if (kept.length > 0) {
     const { error } = await client.from("route_places").upsert(kept, { onConflict: "id" });
@@ -354,7 +380,95 @@ export async function saveVideoStops(client: TypedClient, userId: string, routeI
     const { error } = await client.from("route_places").insert(added);
     if (error) throw error;
   }
-  await removeWalkFiles(client, userId, route.video.path, frames);
+  // with no video stop left, keep every frame (removeWalkFiles with nothing to keep would take the video too)
+  if (frames.length > 0) await removeWalkFiles(client, userId, route.video.path, frames);
+  await removePhotoFiles(client, userId, goneRows.map((p) => p.stillPath ?? null));
+}
+
+// ---------- photo stops
+
+/** Removes photo-stop files (only paths in the person's own photos folder). Best effort: a failure leaves files, never breaks the caller. */
+export async function removePhotoFiles(client: TypedClient, userId: string, paths: readonly (string | null)[]): Promise<void> {
+  const own = [...new Set(paths.filter((p): p is string => photoKeyOf(userId, p) !== null))];
+  if (own.length === 0) return;
+  try {
+    await client.storage.from(WALKS_BUCKET).remove(own);
+  } catch {
+    // files nobody points at any more; harmless
+  }
+}
+
+/** Thrown by addPhotoStops with a reason the screen can put in words. */
+export class PhotoStopError extends Error {
+  constructor(readonly reason: "invalid" | "duplicate" | "not_found" | "locked" | "too_many" | "files", message: string) {
+    super(message);
+  }
+}
+
+/** True when every key's photo is a file in the person's photos folder. */
+async function photosThere(client: TypedClient, userId: string, keys: readonly string[]): Promise<boolean> {
+  const bucket = client.storage.from(WALKS_BUCKET);
+  const found = await Promise.all(
+    keys.map(async (key) => {
+      const { data, error } = await bucket.list(`${userId}/photos`, { search: key, limit: 10 });
+      if (error) throw error;
+      return (data ?? []).some((f) => f.name === `${key}.jpg`);
+    }),
+  );
+  return found.every(Boolean);
+}
+
+export interface AddedPhotoStop {
+  id: string;
+  name: string;
+  position: number;
+  stillPath: string;
+}
+
+/**
+ * New stops from photos the browser has already uploaded to `<user>/photos/<key>.jpg`, one per key in the order given, right after the place
+ * `afterPlaceId` (null: at the start; an id not on the route: at the end). Places after them move down. Named "Stop N" (the next free numbers).
+ * Refused on a house route, past the route's limit (60 on a video route, 200 on others), or when a photo didn't arrive. One write: the moved places and
+ * the new ones in a single upsert, so positions never clash half way.
+ */
+export async function addPhotoStops(client: TypedClient, userId: string, routeId: string, afterPlaceId: string | null, keys: readonly string[]): Promise<AddedPhotoStop[]> {
+  if (keys.length === 0 || keys.length > PHOTO_LIMITS.perAdd || !keys.every(isPhotoKey) || new Set(keys).size !== keys.length) {
+    throw new PhotoStopError("invalid", "Those photos couldn't be read. Nothing was saved.");
+  }
+  const route = await loadRoute(client, userId, routeId);
+  if (!route) throw new PhotoStopError("not_found", "This route isn't there any more.");
+  if (!takesPhotos(route.kind)) throw new PhotoStopError("locked", "This route's places are fixed. Photo stops go on your own routes.");
+  const max = maxPlacesFor(route.kind);
+  if (route.places.length + keys.length > max) {
+    const room = Math.max(0, max - route.places.length);
+    throw new PhotoStopError("too_many", room === 0 ? `This route already has ${max} places, the most it holds.` : `This route has room for ${room} more ${room === 1 ? "place" : "places"}.`);
+  }
+  const paths = keys.map((k) => photoPath(userId, k));
+  const used = new Set(route.places.map((p) => p.stillPath));
+  if (paths.some((p) => used.has(p))) throw new PhotoStopError("duplicate", "That photo is already a stop on this route.");
+  if (!(await photosThere(client, userId, keys))) throw new PhotoStopError("files", "A photo didn't finish uploading. Try again.");
+  const at = insertIndex(
+    route.places.map((p) => p.id),
+    afterPlaceId,
+  );
+  const names = newStopNames(
+    route.places.map((p) => p.name),
+    keys.length,
+  );
+  const added = paths.map((path, i) => ({ id: crypto.randomUUID(), user_id: userId, route_id: routeId, position: at + i + 1, name: names[i]!, note: "", at_ms: null, still_path: path }));
+  const moved = route.places.slice(at).map((p, i) => ({
+    id: p.id,
+    user_id: userId,
+    route_id: routeId,
+    position: at + keys.length + i + 1,
+    name: p.name,
+    note: p.note,
+    at_ms: p.atMs ?? null,
+    still_path: p.stillPath ?? null,
+  }));
+  const { error } = await client.from("route_places").upsert([...moved, ...added], { onConflict: "id" });
+  if (error) throw error;
+  return added.map((r) => ({ id: r.id, name: r.name, position: r.position, stillPath: r.still_path }));
 }
 
 /** Signed links (1 hour) for files in the person's walks folder, by path. A path that can't be signed is left out. */

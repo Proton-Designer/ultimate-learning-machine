@@ -69,6 +69,30 @@ export function ReaderSettingsDialog({
           </div>
 
           <div className="flex flex-col gap-1.5">
+            <Label id="reader-book-layout">Book layout</Label>
+            <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby="reader-book-layout">
+              {(["pages", "scroll"] as const).map((l) => {
+                const active = settings.bookLayout === l;
+                return (
+                  <button
+                    key={l}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChange({ bookLayout: l })}
+                    className={cn(
+                      "min-h-11 rounded-lg border-2 px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      active ? "border-primary font-semibold" : "border-border"
+                    )}
+                  >
+                    {l === "pages" ? "Pages" : "Scroll"}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-xs text-muted-foreground">How Book view shows the text: turn pages, or scroll it.</span>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
             <Label>Theme</Label>
             <div className="grid grid-cols-2 gap-2" role="group" aria-label="Theme">
               {READER_THEMES.map((t) => {

@@ -29,8 +29,12 @@ import {
   saveVideoStops,
   VideoRouteError,
   VIDEO_ROUTE,
+  addPhotoStops,
+  PhotoStopError,
+  removePhotoFiles,
   type NewItem,
 } from "@/lib/self-mastery/palaces/store";
+import { PHOTO_LIMITS, photoPath } from "@/lib/self-mastery/palaces/photo-stops";
 import { VIDEO_LIMITS, stopMessage, type VideoType } from "@/lib/self-mastery/palaces/video-stops";
 import { draftImages, type DraftResult } from "@/lib/self-mastery/palaces/draft-images";
 import { STARTERS, type StarterKind } from "@/lib/self-mastery/palaces/starters";
@@ -127,6 +131,8 @@ export async function removeRoute(routeId: string): Promise<RemoveResult> {
 // ---------- video routes
 
 const StopIn = z.object({ id: Id.optional(), name: z.string().max(1000), atMs: z.number().int().min(0).max(600_000) });
+/** A stop on the route's page: a video stop (atMs) or a photo stop already on the route (atMs null, with its id). */
+const EditStopIn = z.object({ id: Id.optional(), name: z.string().max(1000), atMs: z.number().int().min(0).max(600_000).nullable() });
 const WalkIn = z.object({
   name: z.string().max(1000),
   key: Id,
@@ -160,11 +166,11 @@ export async function saveVideoRoute(input: { name: string; key: string; type: V
   }
 }
 
-/** Saves a video route's name and stops (names, times and frames, already uploaded), in time order. */
-export async function saveVideoStopsAction(routeId: string, name: string, stops: { id?: string; name: string; atMs: number }[]): Promise<RouteResult> {
+/** Saves a video route's name and stops (names, times and frames, already uploaded): video stops in time order, photo stops (atMs null) where they are. */
+export async function saveVideoStopsAction(routeId: string, name: string, stops: { id?: string; name: string; atMs: number | null }[]): Promise<RouteResult> {
   const { supabase, userId } = await requireUser();
   const id = Id.safeParse(routeId);
-  const parsed = z.array(StopIn).min(1).max(VIDEO_LIMITS.maxStops).safeParse(stops);
+  const parsed = z.array(EditStopIn).min(1).max(VIDEO_LIMITS.maxStops).safeParse(stops);
   if (!id.success || !parsed.success || typeof name !== "string" || name.length > 1000) return { ok: false, reason: "invalid", message: "Those stops couldn't be read. Nothing was saved." };
   if (!fitText(name, LIMITS.routeName)) return { ok: false, reason: "invalid", message: "Give the route a name." };
   try {
@@ -174,6 +180,42 @@ export async function saveVideoStopsAction(routeId: string, name: string, stops:
     return { ok: true, routeId: id.data };
   } catch (error) {
     return videoFailure(error);
+  }
+}
+
+// ---------- photo stops
+
+export type PhotoStopsResult =
+  | { ok: true; places: { id: string; name: string }[] }
+  | { ok: false; reason: "not_set_up" | "invalid" | "not_found" | "too_many" | "failed"; message: string };
+const PhotoStopsIn = z.tuple([Id, Id.nullable(), z.array(Id).min(1).max(PHOTO_LIMITS.perAdd)]);
+
+/**
+ * Adds stops made from photos the browser has just uploaded to the person's own photos folder (`keys`: the file names), right after the place
+ * `afterPlaceId` (null: at the start). The paths are built here from the session's own id, so only the person's own files can be named. If they
+ * can't be added, the uploaded photos are removed again.
+ */
+export async function addPhotoStopsAction(routeId: string, afterPlaceId: string | null, keys: string[]): Promise<PhotoStopsResult> {
+  const { supabase, userId } = await requireUser();
+  const parsed = PhotoStopsIn.safeParse([routeId, afterPlaceId, keys]);
+  if (!parsed.success) return { ok: false, reason: "invalid", message: "Those photos couldn't be read. Nothing was saved." };
+  const [route, after, files] = parsed.data;
+  try {
+    const added = await addPhotoStops(supabase, userId, route, after, files);
+    refresh();
+    return { ok: true, places: added.map((p) => ({ id: p.id, name: p.name })) };
+  } catch (error) {
+    // a photo already on the route stays; every other upload of this try is removed
+    if (!(error instanceof PhotoStopError && error.reason === "duplicate")) await removePhotoFiles(supabase, userId, files.map((k) => photoPath(userId, k))).catch(() => {});
+    if (error instanceof PhotoStopError) {
+      const reason = error.reason === "not_found" || error.reason === "too_many" ? error.reason : "invalid";
+      return { ok: false, reason, message: error.message };
+    }
+    const code = typeof error === "object" && error !== null ? (error as { code?: string }).code : undefined;
+    // 23514: the database doesn't take photo stops yet (docs/sql-drafts/e-photo-stops.sql not applied)
+    if (code === "23514") return { ok: false, reason: "not_set_up", message: "Photo stops aren't set up on this server yet. Nothing was saved." };
+    const out = failure(error);
+    return out.reason === "not_set_up" ? out : { ok: false, reason: "failed", message: "Couldn't add the photo stops. Try again." };
   }
 }
 

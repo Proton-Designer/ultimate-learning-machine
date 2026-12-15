@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { Sparkles, Target, X } from "lucide-react";
+import { Car, Mic, Sparkles, Target, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { SpeakAnswer } from "@/components/shared/speak-answer";
-import { ANSWER_BOX_MAX, boxFullWords } from "@/lib/client/speech";
+import { useDictationSupported } from "@/components/shared/use-dictation";
+import { useNaturalVoice } from "@/components/shared/use-natural-voice";
+import { ANSWER_BOX_MAX, boxFullWords, type SpeechProblem } from "@/lib/client/speech";
 import { formatClock } from "@/lib/business/format-elapsed";
 import { startTimer, pauseTimer, resumeTimer, elapsedMs, type TimerState } from "@/lib/self-mastery/session/timer";
 import { getScheduler, toFsrsCard, computeNextState, toRpcNextState } from "@/lib/self-mastery/fsrs-scheduler";
@@ -38,6 +40,7 @@ import type { LessonContext } from "@/lib/self-mastery/session/build-session";
 import type { BuiltSession, SessionCard } from "@/lib/self-mastery/session/types";
 import { studyMethodLabel } from "@/lib/self-mastery/study-methods";
 import { ConfidenceStep, type Confidence } from "../confidence-step";
+import { DrivingMode } from "./driving-mode";
 
 type Rating = 1 | 2 | 3 | 4;
 
@@ -99,6 +102,34 @@ function lostRatingsMessage(lost: ReplayFailure[], sequence: SessionCard[]): str
   return `${lost.length} ratings couldn't be saved and were dropped${first ? `, for example the one for ${first}` : ""}. If those cards are still due, they will come back in a later session.`;
 }
 
+/** Where this browser keeps the "Voice answers" switch, one per person. */
+export const voiceAnswersKey = (userId: string) => `ulm.voice-answers.v1:${userId}`;
+export const VOICE_ANSWERS_DENIED = "Voice answers are off: your browser didn't allow the microphone. You can allow it in your browser's settings for this site, then turn voice answers on again.";
+export const VOICE_ANSWERS_NO_MIC = "Voice answers are off: no working microphone was found.";
+export const VOICE_ANSWERS_HINT = "Voice answers: listening starts on every card. Say \u201cshow answer\u201d to see the answer.";
+
+function readVoiceAnswers(userId: string): boolean {
+  try {
+    return window.localStorage.getItem(voiceAnswersKey(userId)) === "on";
+  } catch {
+    return false;
+  }
+}
+function writeVoiceAnswers(userId: string, on: boolean): void {
+  try {
+    if (on) window.localStorage.setItem(voiceAnswersKey(userId), "on");
+    else window.localStorage.removeItem(voiceAnswersKey(userId));
+  } catch {
+    // this browser won't keep it: the switch still works for this session
+  }
+}
+
+/** The prompt of the "in your own words" step: names the lesson when its title is known. */
+export function ownWordsPrompt(title: string | null | undefined): string {
+  const t = title?.trim();
+  return t ? `Explain \u201c${t}\u201d in one sentence. Not graded.` : "Put this lesson in your own words. Not graded.";
+}
+
 function thinkingMs(timer: TimerState): number {
   return elapsedMs(timer, Date.now());
 }
@@ -131,6 +162,15 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
   const [agentFeedback, setAgentFeedback] = useState<FeedbackState | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [explanationText, setExplanationText] = useState("");
+  /** The title of the lesson the "in your own words" step is about (the card just graded), when it is known. */
+  const [explainTitle, setExplainTitle] = useState<string | null>(null);
+  /** Voice answers: one switch for the whole session, remembered on this device for this person. */
+  const canListen = useDictationSupported();
+  const [voiceAnswers, setVoiceAnswers] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [driving, setDriving] = useState(false);
+  // asked early, so driving mode starts with the natural voice when the person has an OpenAI key
+  useNaturalVoice();
   const [completion, setCompletion] = useState<FinishSessionResult | null>(null);
   /** Ratings lost for good (this pass or earlier ones), shown until the person dismisses the message. One entry per queued answer. */
   const [lostRatings, setLostRatings] = useState<ReplayFailure[]>([]);
@@ -173,6 +213,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
         }
         const result = loaded.value;
         setBuilt(result);
+        setVoiceAnswers(readVoiceAnswers(result.session.userId));
         const seq = buildCardSequence(result.plan);
         setSequence(seq);
         setPhase(seq.length === 0 ? "empty" : "card");
@@ -240,7 +281,19 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
     setAgentFeedback(null);
   }
 
-  async function handleReveal() {
+  function setVoice(on: boolean, note: string | null = null) {
+    setVoiceAnswers(on);
+    setVoiceNote(note);
+    if (built) writeVoiceAnswers(built.session.userId, on);
+  }
+  function handleListenProblem(problem: SpeechProblem) {
+    if (!voiceAnswers) return;
+    if (problem === "denied") setVoice(false, VOICE_ANSWERS_DENIED);
+    else if (problem === "no_microphone") setVoice(false, VOICE_ANSWERS_NO_MIC);
+  }
+
+  /** `spokenText`: the box as it stands after a spoken "show answer" (the state may not have caught up yet). */
+  async function handleReveal(spokenText?: string) {
     if (!currentCard) return;
     setError(null);
     setIsSubmitting(true);
@@ -271,7 +324,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
     // Fired AFTER reveal only: it sends the correct answer to a third party, so any earlier call would leak the answer
     // before the person commits. Never awaited: the grade buttons are live whether or not this ever resolves.
     const requestedCardId = currentCard.id;
-    const requestedAnswer = answeredText;
+    const requestedAnswer = spokenText ?? answeredText;
     getAnswerFeedback(requestedCardId, requestedAnswer)
       .then((feedback) => {
         if (activeCardIdRef.current !== requestedCardId) return; // abandoned: the person already moved on
@@ -296,6 +349,8 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
   function advanceToNextCardOrInterstitial(counted = true) {
     cardsSinceInterstitialRef.current += 1;
     if (counted) setGradedThisOpen((n) => n + 1);
+    // the card just graded is the one the "in your own words" step asks about
+    const gradedLessonTitle = lessonContext?.title ?? null;
     resetCardInputs();
     const isLastCard = cardIndex + 1 >= sequence.length;
     // A self-explanation interstitial falls every 4-6 cards, right after grading one
@@ -304,6 +359,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
       cardsSinceInterstitialRef.current = 0;
       nextInterstitialAtRef.current = rollNextInterstitialGap();
       setExplanationText("");
+      setExplainTitle(gradedLessonTitle);
       setPhase("self_explain");
       return;
     }
@@ -435,7 +491,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
         logSelfExplanation({
           lessonId: currentCard.lessonId,
           sessionId: built.session.id,
-          prompt: "Put this lesson in your own words.",
+          prompt: ownWordsPrompt(explainTitle),
           response: skip ? null : explanationText.trim() || null,
         }),
       );
@@ -502,8 +558,28 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
 
           <div className="flex w-full items-center justify-between">
             <span className="font-mono text-sm tabular-nums text-muted-foreground" title="Thinking time on this card" data-testid="card-clock">
-              {phase === "card" || phase === "revealed" ? elapsedLabel : null}
+              {!driving && (phase === "card" || phase === "revealed") ? elapsedLabel : null}
             </span>
+            {(phase === "card" || phase === "revealed") && !driving ? (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {canListen ? (
+                  <Button
+                    type="button"
+                    variant={voiceAnswers ? "default" : "outline"}
+                    size="sm"
+                    className="min-h-11"
+                    aria-pressed={voiceAnswers}
+                    data-testid="voice-answers-toggle"
+                    onClick={() => setVoice(!voiceAnswers)}
+                  >
+                    <Mic aria-hidden className="size-4" /> Voice answers: {voiceAnswers ? "on" : "off"}
+                  </Button>
+                ) : null}
+                <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => setDriving(true)}>
+                  <Car aria-hidden className="size-4" /> Driving mode
+                </Button>
+              </div>
+            ) : null}
             <Button type="button" variant="ghost" size="icon" aria-label="Close session" onClick={onClose}>
               <X />
             </Button>
@@ -515,6 +591,14 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
               couldn't be saved (session-screen-spec.md: a permanent
               submit_review failure) -- real, but must not strand the rest
               of the session over one card. */}
+          {voiceNote && !driving && phase !== "error" && (
+            <div role="status" data-testid="voice-answers-note" className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+              <span>{voiceNote}</span>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setVoiceNote(null)}>
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          )}
           {notice && phase !== "error" && (
             <div role="status" data-testid="grade-queued-notice" className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
               <span>
@@ -577,7 +661,11 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
               </div>
             )}
 
-            {(phase === "card" || phase === "revealed") && currentCard && (
+            {driving && (phase === "card" || phase === "revealed") && (
+              <DrivingMode cards={sequence.slice(cardIndex)} onExit={() => setDriving(false)} />
+            )}
+
+            {!driving && (phase === "card" || phase === "revealed") && currentCard && (
               <div className="flex w-full max-w-xl flex-col gap-4 [overflow-wrap:anywhere]">
                 <p className="text-center text-xs uppercase tracking-[0.2em] text-muted-foreground">
                   {drill ? "Weak spot" : currentCard.reason === "warm_up" ? "Warm-up" : currentCard.reason === "new" ? "New" : "Due"}
@@ -596,13 +684,25 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
                   />
                   {phase === "card" && answeredText.length >= ANSWER_BOX_MAX ? <p className="text-xs text-muted-foreground">{boxFullWords(ANSWER_BOX_MAX)}</p> : null}
                   {/* gone with the card, and cut the moment its answer is asked for: nothing is heard into an answer already given */}
-                  {phase === "card" && <SpeakAnswer key={`${cardIndex}:${currentCard.id}`} value={answeredText} onChange={setAnsweredText} max={ANSWER_BOX_MAX} stop={isSubmitting} />}
+                  {phase === "card" && (
+                    <SpeakAnswer
+                      key={`${cardIndex}:${currentCard.id}:${voiceAnswers ? "voice" : "tap"}`}
+                      value={answeredText}
+                      onChange={setAnsweredText}
+                      max={ANSWER_BOX_MAX}
+                      stop={isSubmitting}
+                      autoStart={voiceAnswers}
+                      onReveal={voiceAnswers ? (text) => void handleReveal(text) : undefined}
+                      onProblem={handleListenProblem}
+                    />
+                  )}
+                  {phase === "card" && voiceAnswers ? <p className="text-xs text-muted-foreground">{VOICE_ANSWERS_HINT}</p> : null}
                 </div>
 
                 {phase === "card" && (
                   <>
                     <ConfidenceStep value={confidence} onChange={setConfidence} />
-                    <Button type="button" size="lg" disabled={isSubmitting} onClick={handleReveal}>
+                    <Button type="button" size="lg" disabled={isSubmitting} onClick={() => void handleReveal()}>
                       Reveal answer
                     </Button>
                   </>
@@ -683,7 +783,9 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
                 <p className="text-center text-xs uppercase tracking-[0.2em] text-muted-foreground">
                   In your own words
                 </p>
-                <p className="text-center text-lg">Put this lesson in your own words.</p>
+                <p className="text-center text-lg [overflow-wrap:anywhere]" data-testid="own-words-prompt">
+                  {ownWordsPrompt(explainTitle)}
+                </p>
                 <textarea
                   value={explanationText}
                   onChange={(e) => setExplanationText(e.target.value)}

@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/button";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
 import { useNarration } from "@/components/reader/use-narration";
 import { useLockScreen } from "@/components/shared/use-lock-screen";
+import { useNaturalVoice } from "@/components/shared/use-natural-voice";
+import { fallbackNote } from "@/lib/reader/natural-voice-backend";
+import { DEFAULT_TTS_VOICE, SECOND_TTS_VOICE } from "@/lib/tts/voices";
 import { WatchCaptions } from "./watch-captions";
 import { removePodcastPart } from "@/app/(app)/library/[bookId]/podcast/actions";
 import { runSave, type SaveProblem } from "@/lib/client/run-save";
@@ -31,6 +34,7 @@ export const TWO_VOICES = `${HOSTS.a} and ${HOSTS.b} are read by two different v
 export const TWO_VOICES_NAMED = `${TWO_VOICES} Each line starts with the speaker's name.`;
 export const ONE_VOICE = `Your browser has no two suitable voices here, so one voice reads both hosts: ${HOSTS.b} speaks lower than ${HOSTS.a} and each line starts with the speaker's name.`;
 export const NO_VOICES = `Your browser hasn't listed any voices. Until it does, it reads with its own: ${HOSTS.b} speaks lower than ${HOSTS.a} and each line starts with the speaker's name.`;
+export const NATURAL_VOICES = `${HOSTS.a} and ${HOSTS.b} are read by two natural voices, on your own OpenAI key.`;
 export const REMOVE_WORDS = "Removing a part deletes its text. Making it again is another request with your own AI key.";
 
 /**
@@ -48,7 +52,9 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
   const [fixedNames, setFixedNames] = useState<boolean | null>(null);
   useEffect(() => watchVoices(setVoices), []);
   const choice = fixed ?? pickVoices(voices);
-  const sayNames = fixedNames ?? choice.mode === "one";
+  // the natural (OpenAI) voices when the person has a key: two clearly different voices, so no names are needed
+  const natural = useNaturalVoice();
+  const sayNames = fixedNames ?? (natural === true ? false : choice.mode === "one");
   const [text] = useState(parts);
   const { words, starts, speakerAt } = useMemo(() => playlist(text, sayNames), [text, sayNames]);
 
@@ -65,7 +71,11 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
     words,
     rate,
     voiceUri: null,
-    voiceFor: (word) => voiceFor(choice, speakerAt(word)),
+    natural: natural === true,
+    voiceFor: (word) => {
+      const speaker = speakerAt(word);
+      return { ...voiceFor(choice, speaker), ttsVoice: speaker === "a" ? DEFAULT_TTS_VOICE : SECOND_TTS_VOICE };
+    },
     onWord: (word) => {
       resume.current = word;
       setWord(word);
@@ -78,7 +88,8 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
       setEnded(true);
     },
   });
-  const { restart, pause, start, speaking, known, supported, error } = narration;
+  const { restart, pause, start, speaking, known, supported, error, fallback } = narration;
+  const deviceNote = fallbackNote(fallback ?? (natural === false ? "no_key" : null));
 
   // a new speed applies at once to what is being read
   useEffect(() => {
@@ -156,7 +167,10 @@ export function PodcastPlayer({ parts }: { parts: PlayerPart[] }) {
           </div>
           {watch ? <WatchCaptions doc={words} word={shown} title={parts[here]?.title ?? ""} speaker={HOSTS[speakerAt(shown)]} moving={speaking} /> : null}
           <p className="text-xs text-muted-foreground" data-testid="voice-note">
-            {choice.mode === "two" ? (sayNames ? TWO_VOICES_NAMED : TWO_VOICES) : voices.length > 0 ? ONE_VOICE : NO_VOICES}
+            {natural === true && !fallback ? NATURAL_VOICES : choice.mode === "two" ? (sayNames ? TWO_VOICES_NAMED : TWO_VOICES) : voices.length > 0 ? ONE_VOICE : NO_VOICES}
+          </p>
+          <p className="text-xs text-muted-foreground empty:hidden" data-testid="device-voice-note">
+            {deviceNote}
           </p>
           <p className="text-xs text-muted-foreground">One part follows another. Keep this page open: locking the phone can stop the reading. The lock screen and headphone buttons may also work, depending on your phone.</p>
           <p aria-live="polite" className="text-sm empty:hidden" data-testid="podcast-status">

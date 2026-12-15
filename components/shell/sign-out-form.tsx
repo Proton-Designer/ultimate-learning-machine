@@ -52,7 +52,7 @@ export function SignOutForm({ email, userId = null }: { email: string | null; us
   return (
     <form action={action} className="relative flex items-center gap-3 text-sm">
       {email ? <span className="hidden max-w-[16rem] truncate text-muted-foreground sm:inline">{email}</span> : null}
-      <button type="submit" className="rounded-md px-2 py-1 underline underline-offset-4">
+      <button type="submit" className="min-h-11 rounded-full border border-border px-4 font-medium hover:bg-accent hover:text-accent-foreground">
         Sign out
       </button>
       {asking !== null ? (

@@ -81,6 +81,16 @@ describe("settings storage", () => {
     expect(loadMode(s, "a")).toBeNull();
     saveMode(s, "a", "page");
     expect(loadMode(s, "a")).toBe("page");
+    saveMode(s, "a", "book");
+    expect(loadMode(s, "a")).toBe("book");
+    expect(loadMode(memoryStorage({ "ulm.reader.mode.a": JSON.stringify("scroll") }), "a")).toBeNull();
+  });
+  it("book layout: settings saved before it existed load as Pages; Scroll is kept; junk falls back", () => {
+    const old = memoryStorage({ "ulm.reader.settings": JSON.stringify({ wpm: 450, fontScale: 1.2, theme: "sepia", voiceUri: null, speechRate: 1, focalLines: true, dailyWordGoal: null }) });
+    expect(loadSettings(old)).toEqual({ ...DEFAULT_READER_SETTINGS, wpm: 450, fontScale: 1.2, theme: "sepia", bookLayout: "pages" });
+    expect(sanitizeSettings({ bookLayout: "scroll" }).bookLayout).toBe("scroll");
+    expect(sanitizeSettings({ bookLayout: "spread" }).bookLayout).toBe("pages");
+    expect(DEFAULT_READER_SETTINGS.bookLayout).toBe("pages");
   });
 });
 

@@ -5,6 +5,10 @@ import type { HighlightItem } from "@/lib/reader/highlights";
 import type { ReadingStats } from "@/lib/reader/server/stats";
 import { resetBodyPinForTests } from "@/lib/client/use-body-pin";
 import { ReaderApp } from "../reader-app";
+// Book mode's font comes from next/font, which only exists in a Next build.
+vi.mock("next/font/google", () => ({ Literata: () => ({ className: "", style: { fontFamily: "Literata" } }) }));
+// These tests drive the Fast (RSVP) view; a book never opened now starts in Book view, so each test starts in Fast.
+const startInFast = (bookId = "b1") => localStorage.setItem(`ulm.reader.mode.${bookId}`, JSON.stringify("rsvp"));
 
 const saved = (over: Partial<HighlightItem> = {}): HighlightItem => ({ id: "h1", startWord: 0, endWord: 3, text: "saved passage", note: null, createdAt: "2026-10-19T12:00:00Z", ...over });
 const STATS: ReadingStats = { today: "2026-10-19", todayWords: 320, dailyWordGoal: 1000, goalMet: false, streak: 3, avgWpm: 300, last7: [] };
@@ -14,6 +18,7 @@ describe("ReaderApp highlights + sessions", () => {
     vi.useFakeTimers();
     resetBodyPinForTests();
     localStorage.clear();
+    startInFast();
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   });
   afterEach(() => {

@@ -79,6 +79,7 @@ export async function fetchConceptLibrary(client: TypedClient, userId: string): 
       .select(columns)
       .eq("user_id", userId)
       .eq("status", "active")
+      .is("hidden_at", null) // a lesson the person hid ("Not useful") is not on the map
       .not("rank", "is", null)
       .in("book_id", [...titles.keys()])
       .order("rank", { ascending: true })

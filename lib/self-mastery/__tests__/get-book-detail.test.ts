@@ -242,3 +242,38 @@ describe("getBookDetail — a long book is read in groups of 100", () => {
     await expect(getBookDetail("book-1")).rejects.toMatchObject({ message: "states down" });
   });
 });
+
+describe("getBookDetail — hidden lessons (Not useful)", () => {
+  const lesson = (id: string, hidden: boolean) => ({ id, title: `Lesson ${id}`, core_claim: null, mechanism: null, action_template: null, evidence_strength: null, provenance_quote: "q", page_ref: 1, source_chunk_id: null, section_id: null, rank: 0, hidden_at: hidden ? "2026-12-14T10:00:00Z" : null });
+  beforeEach(() => {
+    vi.resetModules();
+    fromMock.mockClear();
+    responses = {
+      books: { data: { ...BASE_BOOK, status: "ready", stage: "done", progress_pct: 100 }, error: null },
+      lessons: { data: [lesson("l1", false), lesson("l2", true)], error: null },
+      cards: {
+        data: [
+          { id: "c1", lesson_id: "l1", prompt_type: "free_recall", suspended_at: null },
+          { id: "c2", lesson_id: "l2", prompt_type: "free_recall", suspended_at: null },
+        ],
+        error: null,
+      },
+      card_states: { data: [], error: null },
+    };
+  });
+
+  it("leaves a hidden lesson and its cards out of the page and lists it apart", async () => {
+    const { getBookDetail } = await import("../get-book-detail");
+    const detail = await getBookDetail("book-1");
+    expect(detail?.lessons.map((l) => l.id)).toEqual(["l1"]);
+    expect(detail?.lessons[0]?.cards.map((c) => c.cardId)).toEqual(["c1"]);
+    expect(detail?.hiddenLessons).toEqual([{ id: "l2", title: "Lesson l2" }]);
+  });
+  it("asks for hidden_at with the lessons", async () => {
+    const { getBookDetail } = await import("../get-book-detail");
+    await getBookDetail("book-1");
+    const lessonsChain = fromMock.mock.results[fromMock.mock.calls.findIndex((c) => c[0] === "lessons")]!.value as { select: { mock: { calls: string[][] } } };
+    expect(lessonsChain.select.mock.calls[0]![0]).toContain("hidden_at");
+  });
+});
+

@@ -25,12 +25,13 @@ vi.mock("@/app/(app)/library/search-actions", () => ({ searchMyLibrary: vi.fn() 
 vi.mock("@/app/(app)/personal/teach-back-actions", () => ({ getTeachableLessons: vi.fn(), submitTeachBack: vi.fn(), getLessonFeedbackState: vi.fn(), markLessonFeedbackSeen: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), usePathname: () => "/library" }));
 vi.mock("../session/retrieval-session-overlay", () => ({ RetrievalSessionOverlay: () => null }));
+vi.mock("@/app/(app)/library/life-lesson-actions", () => ({ makeLifeLessonDraft: vi.fn(), addLifeLesson: vi.fn() }));
 vi.mock("../auto-refresh-while-processing", () => ({ AutoRefreshWhileProcessing: ({ active }: { active: boolean }) => <span data-testid="auto-refresh" data-active={String(active)} /> }));
 
 const loadMasteredMarks = vi.fn(async (_ids: string[]) => ({ mastered: new Map<string, string>(), timeZone: "UTC" }));
 vi.mock("@/lib/self-mastery/book-test/for-book", () => ({ loadMasteredMarks: (ids: string[]) => loadMasteredMarks(ids) }));
 
-const { SelfMasteryLibrary } = await import("../self-mastery-library");
+const { SelfMasteryLibrary, continueReading } = await import("../self-mastery-library");
 
 const book = (over: Partial<LibraryBook>): LibraryBook =>
   ({
@@ -53,6 +54,23 @@ beforeEach(() => {
 });
 
 describe("SelfMasteryLibrary", () => {
+  it("'My lesson' sits in the tools, with or without books: a dialog, not a page", async () => {
+    getDueSummary.mockResolvedValue(summary);
+    getLibrary.mockResolvedValue([]);
+    render(await SelfMasteryLibrary());
+    const tools = screen.getByRole("navigation", { name: "Library tools" });
+    const trigger = within(tools).getByTestId("life-lesson-trigger");
+    expect(trigger.tagName).toBe("BUTTON");
+    expect(trigger).toHaveTextContent("My lesson");
+  });
+  it("the 'My life lessons' book reads 'From your life' with its lesson count, never 'PDF'", async () => {
+    getDueSummary.mockResolvedValue(summary);
+    getLibrary.mockResolvedValue([book({ title: "My life lessons", author: null, readerSource: null, readerSourceUrl: "ulm:life-lessons", readerStatus: "failed", lessonCount: 2 } as Partial<LibraryBook>)]);
+    render(await SelfMasteryLibrary());
+    const meta = screen.getByTestId("book-meta");
+    expect(meta).toHaveTextContent("From your life · 2 lessons");
+    expect(meta).not.toHaveTextContent("PDF");
+  });
   it("a ready book gives the way to the concept map and to the stories; no ready book, neither", async () => {
     getDueSummary.mockResolvedValue(summary);
     getLibrary.mockResolvedValue([book({})]);
@@ -308,5 +326,16 @@ describe("SelfMasteryLibrary", () => {
     expect(screen.getByTestId("weekly-recap-card")).toHaveTextContent("isn't available right now");
     expect(screen.getByRole("list", { name: "Books" })).toBeInTheDocument();
     expect(screen.getByTestId("weekly-recap-card").textContent).not.toMatch(/\d/);
+  });
+});
+
+describe("continueReading (December 2026 redesign)", () => {
+  const at = (id: string, pct: number | null, updatedAt: string, canRead = true) => book({ id, canRead, readProgress: { wordIndex: 10, pct, updatedAt } as LibraryBook["readProgress"] });
+  it("picks the started, unfinished, readable book read most recently", () => {
+    const books = [at("a", 40, "2026-12-01T00:00:00Z"), at("b", 20, "2026-12-10T00:00:00Z"), at("c", 100, "2026-12-12T00:00:00Z"), at("d", 50, "2026-12-13T00:00:00Z", false)];
+    expect(continueReading(books)?.id).toBe("b");
+  });
+  it("is null when nothing is started", () => {
+    expect(continueReading([book({ canRead: true, readProgress: null })])).toBeNull();
   });
 });

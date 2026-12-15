@@ -76,10 +76,17 @@ afterAll(() => {
   if (CONTAINER) for (const u of PEOPLE) psql(`select public.purge_user_data('${u}'::uuid)`);
 });
 
+/** What the screen's push does before docs/sql-drafts/d-groups.sql is applied: points only, where they are shown. */
+const pushing = (c: Db, total: number, week: number) => async () => {
+  const { error } = await c.rpc("refresh_group_points", { p_points: total, p_points_week: week });
+  if (error) throw error;
+  return "pushed" as const;
+};
+
 describe("groups", () => {
   it("off by default: nobody has a group and nothing is shared", async () => {
     expect(await listGroups(a, A)).toEqual({ available: true, groups: [], cut: false });
-    expect(await loadShared(a, A, async () => ({ total: 9, week: 9 }))).toEqual({ groups: [], codes: {}, books: [], pointsFailed: false, cut: false });
+    expect(await loadShared(a, A, pushing(a, 9, 9), "UTC")).toEqual({ groups: [], codes: {}, books: [], pointsFailed: false, cut: false });
   });
 
   it("members see the same group, its copies and only the points that are shown", async () => {
@@ -292,14 +299,14 @@ describe("groups", () => {
     await a.rpc("set_group_points", { p_group: g.id, p_show: true, p_points: 1, p_points_week: 1 });
     const bk = book(A, "Mine");
     book(B, "Not mine");
-    const got = await loadShared(a, A, async () => ({ total: 40, week: 4 }));
+    const got = await loadShared(a, A, pushing(a, 40, 4), "UTC");
     expect(got?.groups.find((x) => x.id === g.id)?.members.find((m) => m.userId === A)).toMatchObject({ points: 40, week: 4 });
     expect(got?.books).toEqual([{ id: bk, title: "Mine" }]);
     expect(Object.keys(got!.codes).sort()).toEqual([g.id, h.id].sort());
     expect(psql(`select string_agg(coalesce(points::text, '-'), ',' order by group_id = '${g.id}' desc, user_id) from public.group_members`)).toBe("40,5,-");
-    const failed = await loadShared(a, A, () => Promise.reject(new Error("down")));
+    const failed = await loadShared(a, A, () => Promise.reject(new Error("down")), "UTC");
     expect(failed).toMatchObject({ pointsFailed: true });
-    expect((await loadShared(b, B, async () => ({ total: 5, week: 5 })))?.codes).toEqual({});
+    expect((await loadShared(b, B, pushing(b, 5, 5), "UTC"))?.codes).toEqual({});
   });
 
   it("deleting an account removes the person's groups, copies, points and tries, and nothing of the others", async () => {

@@ -71,12 +71,13 @@ export async function countDueCards(client: TypedClient, userId: string, now: Da
   // paused (suspended_at is null). Counting the rest would show "3 due" and open an empty session.
   const { count, error } = await client
     .from("card_states")
-    .select("card_id, books!inner(deleted_at), cards!inner(suspended_at)", { count: "exact", head: true })
+    .select("card_id, books!inner(deleted_at), cards!inner(suspended_at, lessons!inner(hidden_at))", { count: "exact", head: true })
     .eq("user_id", userId)
     .neq("state", "new")
     .lte("due_at", now.toISOString())
     .is("books.deleted_at", null)
-    .is("cards.suspended_at", null);
+    .is("cards.suspended_at", null)
+    .is("cards.lessons.hidden_at", null); // nor the cards of a lesson the person hid ("Not useful"), as get_session_queue
   if (error) throw error;
   return count ?? 0;
 }
@@ -96,11 +97,12 @@ export async function countNewCards(client: TypedClient, userId: string): Promis
   // Same rule as countDueCards: cards of a hidden book and paused cards are not counted.
   const { count, error } = await client
     .from("card_states")
-    .select("card_id, books!inner(deleted_at), cards!inner(suspended_at)", { count: "exact", head: true })
+    .select("card_id, books!inner(deleted_at), cards!inner(suspended_at, lessons!inner(hidden_at))", { count: "exact", head: true })
     .eq("user_id", userId)
     .eq("state", "new")
     .is("books.deleted_at", null)
-    .is("cards.suspended_at", null);
+    .is("cards.suspended_at", null)
+    .is("cards.lessons.hidden_at", null); // nor the cards of a lesson the person hid ("Not useful"), as get_session_queue
   if (error) throw error;
   return count ?? 0;
 }
@@ -272,6 +274,8 @@ export async function fetchCardAnswer(client: TypedClient, cardId: string): Prom
 export interface LessonContext {
   mechanism: string | null;
   actionTemplate: string | null;
+  /** The lesson's title: the "in your own words" step after the card names it. Optional so older callers and fakes still fit. */
+  title?: string | null;
 }
 
 /**
@@ -288,9 +292,9 @@ export interface LessonContext {
  * discipline (only from handleReveal, after commit) is identical.
  */
 export async function fetchLessonContext(client: TypedClient, lessonId: string): Promise<LessonContext> {
-  const { data, error } = await client.from("lessons").select("mechanism, action_template").eq("id", lessonId).single();
+  const { data, error } = await client.from("lessons").select("title, mechanism, action_template").eq("id", lessonId).single();
   if (error) throw error;
-  return { mechanism: data.mechanism, actionTemplate: data.action_template };
+  return { mechanism: data.mechanism, actionTemplate: data.action_template, title: data.title ?? null };
 }
 
 export interface DueCardDetail {
@@ -311,12 +315,13 @@ export interface DueCardDetail {
 export async function fetchDueCardDetail(client: TypedClient, userId: string, now: Date): Promise<DueCardDetail> {
   const { data, error } = await client
     .from("card_states")
-    .select("stability, difficulty, due_at, reps, lapses, state, last_review_at, learning_steps, books!inner(deleted_at), cards!inner(suspended_at)")
+    .select("stability, difficulty, due_at, reps, lapses, state, last_review_at, learning_steps, books!inner(deleted_at), cards!inner(suspended_at, lessons!inner(hidden_at))")
     .eq("user_id", userId)
     .neq("state", "new")
     .lte("due_at", now.toISOString())
     .is("books.deleted_at", null)
-    .is("cards.suspended_at", null);
+    .is("cards.suspended_at", null)
+    .is("cards.lessons.hidden_at", null); // nor the cards of a lesson the person hid ("Not useful"), as get_session_queue
   if (error) throw error;
   const rows = data ?? [];
   if (rows.length === 0) return { earliestDueAt: null, lowestRetrievability: null };

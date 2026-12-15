@@ -31,6 +31,10 @@ const loadDoc = vi.fn();
 vi.mock("@/lib/reader/doc-cache", async (orig) => ({ ...(await orig<typeof import("@/lib/reader/doc-cache")>()), loadReaderDoc: (a: unknown) => loadDoc(a), indexedDbDocCache: () => null }));
 
 import { ReaderLoader, type ReaderLoaderProps } from "../reader-loader";
+// Book mode's font comes from next/font, which only exists in a Next build.
+vi.mock("next/font/google", () => ({ Literata: () => ({ className: "", style: { fontFamily: "Literata" } }) }));
+// These tests drive the Fast (RSVP) view; a book never opened now starts in Book view, so each test starts in Fast.
+const startInFast = (bookId = "b1") => localStorage.setItem(`ulm.reader.mode.${bookId}`, JSON.stringify("rsvp"));
 
 const base: ReaderLoaderProps = {
   bookId: "11111111-1111-4111-8111-111111111111",
@@ -51,6 +55,7 @@ describe("ReaderLoader", () => {
     sessionSubmit.mockReset();
     resetBodyPinForTests();
     localStorage.clear();
+    startInFast(base.bookId);
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   });
 
@@ -185,6 +190,7 @@ describe("ReaderLoader: late answers never show under another book", () => {
     loadDoc.mockReset();
     resetBodyPinForTests();
     localStorage.clear();
+    startInFast(base.bookId);
     window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
   });
 

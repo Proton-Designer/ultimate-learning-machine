@@ -5,6 +5,7 @@ import { PageContainer } from "@/components/shell/page-container";
 import { BookCoverChip } from "./book-cover-chip";
 import { MemoryStrengthBar } from "./memory-strength-bar";
 import { LessonCard } from "./lesson-card";
+import { HiddenLessons, HideLessonButton } from "./lesson-hide";
 import { loadOwnExamples } from "@/lib/self-mastery/own-context/for-book";
 import { loadLessonStories } from "@/lib/self-mastery/stories/for-book";
 import { loadLessonAngles } from "@/lib/self-mastery/angles/for-book";
@@ -203,18 +204,23 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
             {lessons.map((lesson, place) => (
               <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">
                 <LessonCard lesson={lesson} foldable startOpen={place === 0} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} angles={angles?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} buildsOn={needs?.get(lesson.id)?.map((id) => ({ id, title: titleOf.get(id) ?? "" })) ?? null} />
+                <div className="mt-1 flex justify-end">
+                  <HideLessonButton lessonId={lesson.id} title={lesson.title} />
+                </div>
               </div>
             ))}
           </div>
+          <HiddenLessons lessons={book.hiddenLessons ?? []} />
           {more ? <MoreIdeasPanel more={more} /> : null}
         </>
       ) : null}
 
       {book.status === "ready" && book.lessons.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {book.ingestionMode === "reader" ? "This book is for reading: it has no lesson cards." : "No lessons found for this book yet."}
+          {(book.hiddenLessons ?? []).length > 0 ? "Every lesson of this book is hidden." : book.ingestionMode === "reader" ? "This book is for reading: it has no lesson cards." : "No lessons found for this book yet."}
         </p>
       ) : null}
+      {book.status === "ready" && book.lessons.length === 0 && (book.hiddenLessons ?? []).length > 0 ? <HiddenLessons lessons={book.hiddenLessons ?? []} /> : null}
     </PageContainer>
   );
 }

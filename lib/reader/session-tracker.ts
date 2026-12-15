@@ -9,6 +9,7 @@ export interface ReadingStretch {
   startedAt: number;
   endedAt: number;
   wordsRead: number;
+  /** Book-mode reading is stored as "page" (the server's modes predate it, and both are reading the text yourself). */
   mode: "rsvp" | "page" | "listen";
   avgWpm: number | null;
 }
@@ -17,6 +18,8 @@ export type TrackedMode = ReaderMode | "listen";
 
 /** Forward moves larger than this are navigation. A long sentence skip is well under it. */
 export const MAX_READING_JUMP = 120;
+/** Book mode moves a page at a time; a turn is reading, not navigation, up to a page of small type on a big screen. */
+export const MAX_BOOK_PAGE_JUMP = 1000;
 /** No progress for this long ends the stretch, and the gap itself is not counted as reading time. */
 export const IDLE_GAP_MS = 2 * 60 * 1000;
 /** A stretch this old is handed over so a hard close loses at most about a minute. */
@@ -61,7 +64,7 @@ export function createSessionTracker(now: () => number = Date.now): SessionTrack
     if (open.words > 0) {
       const ms = open.endedAt - open.startedAt;
       const wpm = ms >= MIN_STRETCH_MS_FOR_WPM ? Math.min(5000, Math.round(open.words / (ms / 60000))) : null;
-      done.push({ startedAt: open.startedAt, endedAt: open.endedAt, wordsRead: open.words, mode: open.mode as ReadingStretch["mode"], avgWpm: wpm });
+      done.push({ startedAt: open.startedAt, endedAt: open.endedAt, wordsRead: open.words, mode: open.mode === "book" ? "page" : open.mode, avgWpm: wpm });
     }
     open = null;
   };
@@ -76,7 +79,7 @@ export function createSessionTracker(now: () => number = Date.now): SessionTrack
       if (before === null) return;
       if (open && (open.mode !== mode || gap > IDLE_GAP_MS)) finish();
       const delta = index - before;
-      if (delta < 1 || delta > MAX_READING_JUMP) return;
+      if (delta < 1 || delta > (mode === "book" ? MAX_BOOK_PAGE_JUMP : MAX_READING_JUMP)) return;
       const fresh = delta - coveredIn(before + 1, index);
       if (fresh < 1) return;
       const stepGap = Math.min(gap, IDLE_GAP_MS);
