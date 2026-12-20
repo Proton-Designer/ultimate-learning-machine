@@ -176,6 +176,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/settings/review-settings-actions.ts": () => import("@/app/(app)/settings/review-settings-actions"),
       "app/(app)/settings/ai-settings-actions.ts": () => import("@/app/(app)/settings/ai-settings-actions"),
       "app/(app)/library/hide-lesson-actions.ts": () => import("@/app/(app)/library/hide-lesson-actions"),
+      "app/(app)/library/delete-lesson-actions.ts": () => import("@/app/(app)/library/delete-lesson-actions"),
       "app/(app)/library/life-lesson-actions.ts": () => import("@/app/(app)/library/life-lesson-actions"),
       "app/(app)/settings/account-actions.ts": () => import("@/app/(app)/settings/account-actions"),
       "app/(app)/settings/notification-actions.ts": () => import("@/app/(app)/settings/notification-actions"),

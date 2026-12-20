@@ -19,10 +19,11 @@ export function lessonDeleteWords(cardCount: number | null): string {
 }
 export const CARD_DELETE_WORDS = "This removes the card and its review history for good. It can't be undone.";
 
-type Status = { status: "deleted" } | { status: "gone" } | { status: "failed" };
+/** What the confirmation deletes: a lesson (with its cards) or one card. */
+type Target = { kind: "lesson" | "card"; id: string };
 
-/** A trash button that opens a confirmation; "Delete" runs `action`. A "gone" answer (already deleted elsewhere) closes it like a delete. */
-function ConfirmDelete({ trigger, title, words, action, testId }: { trigger: ReactNode; title: string; words: string; action: () => Promise<Status>; testId: string }) {
+/** A trash button that opens a confirmation; "Delete" deletes `target`. A "gone" answer (already deleted elsewhere) closes it like a delete. */
+function ConfirmDelete({ trigger, title, words, target, testId }: { trigger: ReactNode; title: string; words: string; target: Target; testId: string }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +43,7 @@ function ConfirmDelete({ trigger, title, words, action, testId }: { trigger: Rea
     setError(null);
     setSignedOut(false);
     try {
-      const out = await runSave(action, { failedMessage: DELETE_FAILED, messages: { timeout: DELETE_TIMEOUT, signedOut: "You were signed out, so nothing was deleted." } });
+      const out = await runSave(() => (target.kind === "card" ? deleteCard(target.id) : deleteLesson(target.id)), { failedMessage: DELETE_FAILED, messages: { timeout: DELETE_TIMEOUT, signedOut: "You were signed out, so nothing was deleted." } });
       if (!out.ok) {
         setError(out.message);
         setSignedOut(out.failure === "signed_out");
@@ -98,7 +99,7 @@ export function DeleteLessonButton({ lessonId, title, cardCount }: { lessonId: s
       testId="delete-lesson"
       title={`Delete “${title}”?`}
       words={lessonDeleteWords(cardCount)}
-      action={() => deleteLesson(lessonId)}
+      target={{ kind: "lesson", id: lessonId }}
       trigger={
         <Button type="button" variant="ghost" size="sm" className="min-h-11 text-muted-foreground hover:text-destructive" aria-label={`Delete lesson: ${title}`} data-testid="delete-lesson">
           <Trash2 className="size-4" aria-hidden />
@@ -116,7 +117,7 @@ export function DeleteHiddenLessonButton({ lessonId, title }: { lessonId: string
       testId="delete-hidden-lesson"
       title={`Delete “${title}” for good?`}
       words={lessonDeleteWords(null)}
-      action={() => deleteLesson(lessonId)}
+      target={{ kind: "lesson", id: lessonId }}
       trigger={
         <Button type="button" variant="ghost" size="sm" className="min-h-11 shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Delete for good: ${title}`} data-testid="delete-hidden-lesson">
           <Trash2 className="size-4" aria-hidden />
@@ -153,7 +154,7 @@ export function ManageCards({ cards }: { cards: LessonCardState[] }) {
                 testId="delete-card"
                 title="Delete this card?"
                 words={`“${label}”. ${CARD_DELETE_WORDS}`}
-                action={() => deleteCard(c.cardId)}
+                target={{ kind: "card", id: c.cardId }}
                 trigger={
                   <Button type="button" variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Delete card: ${label}`} data-testid="delete-card">
                     <Trash2 className="size-4" aria-hidden />
