@@ -6,6 +6,7 @@ import { BookCoverChip } from "./book-cover-chip";
 import { MemoryStrengthBar } from "./memory-strength-bar";
 import { LessonCard } from "./lesson-card";
 import { HiddenLessons, HideLessonButton } from "./lesson-hide";
+import { DeleteLessonButton } from "./lesson-delete";
 import { loadOwnExamples } from "@/lib/self-mastery/own-context/for-book";
 import { loadLessonStories } from "@/lib/self-mastery/stories/for-book";
 import { loadLessonAngles } from "@/lib/self-mastery/angles/for-book";
@@ -203,9 +204,10 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
           <div className="flex flex-col gap-4">
             {lessons.map((lesson, place) => (
               <div key={lesson.id} id={`lesson-${lesson.id}`} className="scroll-mt-20">
-                <LessonCard lesson={lesson} foldable startOpen={place === 0} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} angles={angles?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} buildsOn={needs?.get(lesson.id)?.map((id) => ({ id, title: titleOf.get(id) ?? "" })) ?? null} />
-                <div className="mt-1 flex justify-end">
+                <LessonCard lesson={lesson} foldable startOpen={place === 0} readerHref={book.canRead ? `/read/${bookId}` : null} promotion={promotions === null ? "unknown" : (promotions[lesson.id] ?? null)} tries={tries?.[lesson.id] ?? []} own={own?.(lesson.id) ?? null} story={stories?.(lesson.id) ?? null} angles={angles?.(lesson.id) ?? null} ranking={byRank ? (byRank.get(lesson.id) ?? "unranked") : null} buildsOn={needs?.get(lesson.id)?.map((id) => ({ id, title: titleOf.get(id) ?? "" })) ?? null} manageCards />
+                <div className="mt-1 flex justify-end gap-1">
                   <HideLessonButton lessonId={lesson.id} title={lesson.title} />
+                  <DeleteLessonButton lessonId={lesson.id} title={lesson.title} cardCount={lesson.cards.length} />
                 </div>
               </div>
             ))}

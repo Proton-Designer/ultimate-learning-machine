@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { runSave } from "@/lib/client/run-save";
 import { hideLesson, unhideLesson } from "@/app/(app)/library/hide-lesson-actions";
+import { DeleteHiddenLessonButton } from "./lesson-delete";
 
 /** "Hide lesson" on the book page: the lesson and its cards leave the feed, reviews, weak spots, the concept map and the final test. History is kept. */
 export const HIDDEN_WORDS = "Lesson hidden, with its cards.";
@@ -74,9 +75,12 @@ export function HiddenLessons({ lessons }: { lessons: { id: string; title: strin
             {lessons.map((l) => (
               <li key={l.id} className="flex items-center justify-between gap-3 py-1">
                 <span className="min-w-0 text-sm [overflow-wrap:anywhere]">{l.title}</span>
-                <Button type="button" variant="outline" size="sm" className="min-h-11 shrink-0" disabled={busy} onClick={() => void run(l.id, false)} aria-label={`Restore: ${l.title}`}>
-                  Restore
-                </Button>
+                <span className="flex shrink-0 items-center gap-1">
+                  <Button type="button" variant="outline" size="sm" className="min-h-11 shrink-0" disabled={busy} onClick={() => void run(l.id, false)} aria-label={`Restore: ${l.title}`}>
+                    Restore
+                  </Button>
+                  <DeleteHiddenLessonButton lessonId={l.id} title={l.title} />
+                </span>
               </li>
             ))}
           </ul>
