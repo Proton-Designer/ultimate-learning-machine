@@ -13,6 +13,7 @@ import { LessonStory } from "./lesson-story";
 import { LessonAngles, type LessonAnglesState } from "./lesson-angles";
 import { LessonPractice } from "./lesson-practice";
 import { ScenarioMine } from "./scenario-mine";
+import { ManageCards } from "./lesson-delete";
 import { countWords, readingTime } from "@/lib/self-mastery/reading-time";
 import type { Story } from "@/lib/self-mastery/stories/store";
 import { TIER_WORDS } from "@/lib/self-mastery/ranking/rules";
@@ -47,7 +48,7 @@ export type LessonStoryState = { story: Story | null } | "failed" | null;
 export { AI_EXAMPLE_NOTE };
 
 /** `promotion` "unknown": what is being tried could not be read, so nothing is offered (the page says why). */
-export function LessonCard({ lesson, foldable = false, startOpen = true, readerHref = null, promotion = null, tries = [], own = null, story = null, angles = null, ranking = null, buildsOn = null }: { lesson: BookDetailLesson; /** On the book page: shown short (title, idea, review strength) until opened. */ foldable?: boolean; startOpen?: boolean; readerHref?: string | null; promotion?: PromotionOfLesson | "unknown" | null; tries?: LessonTry[]; own?: OwnExampleState; story?: LessonStoryState; angles?: LessonAnglesState; ranking?: IdeaRank | "unranked" | null; buildsOn?: { id: string; title: string }[] | null }) {
+export function LessonCard({ lesson, foldable = false, startOpen = true, readerHref = null, promotion = null, tries = [], own = null, story = null, angles = null, ranking = null, buildsOn = null, manageCards = false }: { lesson: BookDetailLesson; /** On the book page: shown short (title, idea, review strength) until opened. */ foldable?: boolean; startOpen?: boolean; readerHref?: string | null; promotion?: PromotionOfLesson | "unknown" | null; tries?: LessonTry[]; own?: OwnExampleState; story?: LessonStoryState; angles?: LessonAnglesState; ranking?: IdeaRank | "unranked" | null; buildsOn?: { id: string; title: string }[] | null; /** On the book page: "Manage cards", each card with Delete. */ manageCards?: boolean }) {
   const [drillDownOpen, setDrillDownOpen] = useState(false);
   const [mine, setMine] = useState(own && own !== "failed" ? own.example : null);
   // the lesson's own words as shown: not the labels, not the story (closed until opened)
@@ -216,6 +217,7 @@ export function LessonCard({ lesson, foldable = false, startOpen = true, readerH
               </li>
             ))}
           </ul>
+          {manageCards ? <ManageCards cards={lesson.cards} /> : null}
         </div>
       ) : null}
 

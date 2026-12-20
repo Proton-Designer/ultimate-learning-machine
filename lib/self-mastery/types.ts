@@ -99,6 +99,8 @@ export interface LibraryBook {
 export interface LessonCardState {
   cardId: string;
   promptType: "free_recall" | "application" | "cloze" | "why";
+  /** The card's question, shown in "Manage cards" so the person knows which card they delete. */
+  prompt?: string;
   /** Paused cards (an adopted idea's, say) are never asked in review. */
   paused?: boolean;
   state: FsrsCardState;
