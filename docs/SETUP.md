@@ -154,6 +154,10 @@ A content security policy is sent, but **only the three safe parts of it** (no f
 4. **Upload a small PDF.** Within a minute or two its status must move on from "waiting" to ready. If it does not move, the timer is the first thing to check (section 5).
 5. **Timer check in the SQL editor:** `select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;` should show recent runs that succeeded.
 
+## 9b. How production deploys happen
+
+Every push to `main` runs `.github/workflows/vercel-deploy.yml`, which deploys to Vercel production with the owner's token (repo secret `VERCEL_TOKEN`). Vercel's Hobby plan only lets its Git integration build commits the owner wrote, so this is what makes other people's merges go live. You can also run it by hand: Actions, "Deploy to Vercel (production)", Run workflow.
+
 ## 10. How to undo
 
 - **Stop book processing:** `select cron.unschedule('ulm-ingestion-driver-every-1min');` (stops the timer), or delete the two vault secrets on the Vault page (the timer then does nothing). Turn it back on by creating the secrets again / running the timer part of the first file.
