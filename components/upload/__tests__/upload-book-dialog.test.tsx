@@ -115,6 +115,15 @@ describe("UploadBookDialog -- direct-to-storage upload", () => {
     expect(uploadOrder).toBeLessThan(finalizeOrder);
   });
 
+  it("what the person wants to learn goes along when they say it, and is optional", async () => {
+    const user = userEvent.setup();
+    await openAndPickFile(user);
+    await user.type(screen.getByLabelText("What do you want to learn? (optional)"), "Start small");
+    await user.click(screen.getByRole("button", { name: "Add to library" }));
+    await waitFor(() => expect(finalizeBookUploadMock).toHaveBeenCalledTimes(1));
+    expect(prepareBookUploadMock.mock.calls[0]!.slice(6)).toEqual([undefined, "Start small"]);
+  });
+
   it("once the book is added the window stays and says it is opening the book's page", async () => {
     const user = userEvent.setup();
     await openAndPickFile(user);

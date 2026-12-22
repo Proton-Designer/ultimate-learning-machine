@@ -99,6 +99,7 @@ vi.mock("@/lib/agent-jobs/route", () => ({ routeAiRequest: async () => "inline" 
 vi.mock("@/lib/self-mastery/stored-object", () => ({ readStoredObjectInfo: async () => stored }));
 
 const supabase = {
+  from: (table: string) => tableFake(table),
   storage: {
     from: () => ({
       createSignedUploadUrl: (...a: unknown[]) => createSignedUploadUrlMock(...a),
@@ -633,4 +634,20 @@ describe("15g: removed: true only when the removal really worked", () => {
     await expect(cancelBookUpload(BOOK)).resolves.toBeUndefined();
   });
 });
+});
+
+describe("what the person wants to learn", () => {
+  it("is kept with the new book before anything is uploaded; without it nothing is written", async () => {
+    const { prepareBookUpload } = await actions();
+    await prepareBookUpload("t", "", "standard", 10, "x.txt", undefined, undefined, "  Start small\n");
+    expect(calls["book_notes"]).toMatchObject([{ op: "insert", values: { user_id: USER, book_id: BOOK, body: "Start small", waiting: "Start small" } }]);
+    calls = {};
+    await prepareBookUpload("t", "", "standard", 10, "x.txt", undefined, undefined, " - ");
+    expect(calls["book_notes"]).toBeUndefined();
+  });
+  it("too much is refused before a book is made", async () => {
+    const { prepareBookUpload } = await actions();
+    expect(await prepareBookUpload("t", "", "standard", 10, "x.txt", undefined, undefined, "x".repeat(20_001))).toMatchObject({ ok: false, message: expect.stringContaining("20,000") });
+    expect(calls["books"]).toBeUndefined();
+  });
 });

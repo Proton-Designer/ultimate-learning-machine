@@ -1,65 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { Mic, Sprout } from "lucide-react";
+import { useState } from "react";
+import { Sprout } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { SaveProblemNotice } from "@/components/ui/save-problem";
-import { useDictation } from "@/components/shared/use-dictation";
+import { SayIt } from "@/components/shared/say-it";
 import { addLifeLesson, makeLifeLessonDraft } from "@/app/(app)/library/life-lesson-actions";
-import { appendSpoken, FINISHING_WORDS, fullWords, LISTENING_WORDS, PROBLEM_WORDS, SPEECH_PRIVACY } from "@/lib/client/speech";
 import { SLOW_SAVE_TIMEOUT_MS, runSave, type SaveProblem } from "@/lib/client/run-save";
 import { CARD_LABEL, NO_KEY_WORDS, STORY_MAX_CHARS, STORY_MIN_CHARS, type LifeLessonDraft } from "@/lib/self-mastery/life-lessons/shape";
-import { cn } from "@/lib/utils";
 
 export const MAKE_NO_ANSWER = "ULM didn't answer in time. Nothing was added. Try again.";
 export const SAVE_NO_ANSWER = "ULM didn't answer in time, so we can't tell whether your lesson was added. Close this and check your library before adding it again.";
-
-/** "Say it instead": the browser's own speech recognition puts the words after what is in the box. Nothing at all where the browser can't. */
-function SayItInstead({ value, onChange, stop }: { value: string; onChange: (next: string) => void; stop: boolean }) {
-  const held = useRef(value);
-  useEffect(() => {
-    held.current = value;
-  }, [value]);
-  const [left, setLeft] = useState<string | null>(null);
-  const { supported, state, problem, toggle } = useDictation((phrase) => {
-    const next = appendSpoken(held.current, phrase, STORY_MAX_CHARS);
-    if (next === null) {
-      setLeft(phrase);
-      return false;
-    }
-    held.current = next;
-    onChange(next);
-    return true;
-  }, stop);
-  if (!supported) return null;
-  const words = state === "listening" ? LISTENING_WORDS : state === "finishing" ? FINISHING_WORDS : left !== null ? fullWords(STORY_MAX_CHARS, left) : problem ? PROBLEM_WORDS[problem] : "";
-  return (
-    <div className="flex flex-col items-start gap-1" data-testid="life-say-it">
-      <button
-        type="button"
-        aria-pressed={state !== "off"}
-        disabled={stop || state === "finishing"}
-        onClick={() => {
-          setLeft(null);
-          toggle();
-        }}
-        className={cn(
-          "inline-flex min-h-11 items-center gap-2 rounded-xl border border-input px-4 text-sm disabled:opacity-50",
-          state === "off" ? "text-muted-foreground hover:text-foreground" : "bg-destructive/10 text-destructive",
-        )}
-      >
-        <Mic className="size-4" aria-hidden />
-        {state === "off" ? "Say it instead" : state === "listening" ? "Stop listening" : "Finishing…"}
-      </button>
-      <p className="text-xs text-muted-foreground">{SPEECH_PRIVACY}</p>
-      <p role="status" className="text-sm empty:hidden">
-        {words}
-      </p>
-    </div>
-  );
-}
 
 function Preview({ draft }: { draft: LifeLessonDraft }) {
   return (
@@ -197,7 +150,7 @@ export function LifeLessonDialog({ triggerClassName }: { triggerClassName?: stri
               className="min-h-36 w-full rounded-2xl border border-input bg-transparent p-3 text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               data-testid="life-story"
             />
-            <SayItInstead value={story} onChange={setStory} stop={busy !== null} />
+            <SayIt value={story} onChange={setStory} stop={busy !== null} max={STORY_MAX_CHARS} testId="life-say-it" />
           </div>
         ) : null}
 

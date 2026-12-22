@@ -26,6 +26,8 @@ import { loadBookTest } from "@/lib/self-mastery/book-test/for-book";
 import { BookTestCard } from "./book-test-card";
 import { loadMoreIdeas } from "@/lib/self-mastery/more-ideas/list";
 import { MoreIdeasPanel } from "./more-ideas";
+import { loadWaitingNotes } from "@/lib/self-mastery/learning-notes/for-book";
+import { LearningNotes } from "./learning-notes";
 import { BookTools } from "./book-tools";
 import { RankingPanel } from "./ranking-panel";
 import { loadRankingForBook } from "@/lib/self-mastery/ranking/for-book";
@@ -67,6 +69,8 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
   const bookGoal = book.status === "ready" && book.lessons.length > 0 ? await getBookGoal(bookId).catch(() => "failed" as const) : null;
   // ideas found in the book that it did not start with
   const more = book.status === "ready" && book.lessons.length > 0 ? await loadMoreIdeas(bookId).catch(() => "failed" as const) : null;
+  // what the person said they want to learn when they added the book, and isn't in a lesson yet; when this can't be read the box is simply empty
+  const waitingNotes = book.status === "ready" ? await loadWaitingNotes(bookId).catch(() => "") : "";
   // lessons that have no scenario question yet; when this cannot be read the offer is simply not shown
   const withoutScenario = book.status === "ready" && book.lessons.length > 0 ? await countLessonsWithoutScenario(bookId).catch(() => 0) : 0;
 
@@ -154,6 +158,8 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
           );
         })()
       ) : null}
+
+      {book.status === "ready" ? <LearningNotes key={bookId} bookId={bookId} waiting={waitingNotes} /> : null}
 
       {book.status === "ready" && book.lessons.length > 0 ? (
         <>

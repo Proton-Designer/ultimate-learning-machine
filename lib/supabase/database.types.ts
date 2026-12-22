@@ -199,6 +199,26 @@ isOneToOne: true
       referencedColumns: ["user_id","id"]
     }
                   ]
+                },"book_notes": {
+                  Row: {
+                    "body": string,"book_id": string,"user_id": string,"waiting": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": string,"book_id": string,"user_id": string,"waiting"?: string
+                  }
+                  Update: {
+                    "body"?: string,"book_id"?: string,"user_id"?: string,"waiting"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "book_notes_book_fkey"
+      columns: ["user_id","book_id"]
+isOneToOne: true
+      referencedRelation: "books"
+      referencedColumns: ["user_id","id"]
+    }
+                  ]
                 },"book_recall_ideas": {
                   Row: {
                     "lesson_id": string,"mark": string | null,"recall_id": string,"user_id": string

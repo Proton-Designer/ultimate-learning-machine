@@ -17,8 +17,11 @@ import { estimateAgentSteps, agentEstimateMessage } from "@/lib/self-mastery/age
 import { lessonSourceKind } from "@/lib/self-mastery/ingestion/documents";
 import { EMPTY_FILE_MESSAGE, UNSUPPORTED_BOOK_TYPE_MESSAGE, UPLOAD_CUT_OFF_MESSAGE, UPLOAD_NOT_FOUND_MESSAGE } from "@/lib/self-mastery/upload-sources";
 import { friendlyUploadError } from "@/lib/self-mastery/upload-errors";
+import type { TextOrigin } from "@/lib/self-mastery/sources/origin";
 import { textFileName } from "@/lib/self-mastery/sources/rules";
 import { LinkSource, PasteSource, PodcastSource, TextSummary, type TextSource } from "./text-sources";
+import { SayIt } from "@/components/shared/say-it";
+import { NOTES_MAX_CHARS } from "@/lib/self-mastery/learning-notes/lines";
 import { asNamedType } from "@/lib/self-mastery/bucket-types";
 
 // The bucket name, written out here: the actions file is a "use server" module and can only export async functions.
@@ -46,6 +49,8 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
   const [textSource, setTextSource] = useState<TextSource | null>(null);
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
+  /** "What do you want to learn?" (optional): every point ends up in a lesson of the book. */
+  const [learn, setLearn] = useState("");
   /** "standard" (one AI call per section) or "batch" (several sections per call: lower cost, slower first cards). */
   const [ingestionMode, setIngestionMode] = useState<"standard" | "batch">("standard");
   const [error, setError] = useState<string | null>(null);
@@ -92,6 +97,7 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
     setTextSource(null);
     setTitle("");
     setAuthor("");
+    setLearn("");
     setIngestionMode("standard");
     setError(null);
     setRoute(null);
@@ -156,7 +162,7 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
       // The title, author and file stay in the form after any failure, so trying again is one tap. But a retry is only a retry of the SAME book:
       // if the file, title, author or mode changed since the attempt that got no answer, that attempt is taken out (best effort, only while it is
       // still an unfinished upload) and this one starts from nothing. Otherwise the old file would be finished under the old words.
-      const key = JSON.stringify([file.name, file.size, file.lastModified, title.trim(), author.trim(), ingestionMode]);
+      const key = JSON.stringify([file.name, file.size, file.lastModified, title.trim(), author.trim(), ingestionMode, learn.trim()]);
       if (attemptId.current && attemptKey.current !== key) {
         const old = attemptId.current;
         attemptId.current = null;
@@ -171,7 +177,8 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
       } else {
         attemptId.current ??= crypto.randomUUID();
         // a text made here says where it came from; a picked file has nothing to add
-        const origin = textSource ? ([{ from: textSource.from, link: textSource.link }] as const) : ([] as const);
+        const from = textSource ? { from: textSource.from, link: textSource.link } : undefined;
+        const origin: [origin?: TextOrigin, learn?: string] = learn.trim() ? [from, learn.trim()] : from ? [from] : [];
         const prepared = await runSave(() => prepareBookUpload(title.trim(), author.trim(), ingestionMode, file.size, file.name, attemptId.current ?? undefined, ...origin), {
           failedMessage: UPLOAD_CUT_OFF_MESSAGE,
         });
@@ -282,6 +289,24 @@ export function UploadBookDialog({ trigger }: { trigger?: React.ReactNode }) {
                 <div className="flex flex-col gap-1">
                   <Label htmlFor="book-author">Author (optional)</Label>
                   <Input id="book-author" value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={300} />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="book-learn">What do you want to learn? (optional)</Label>
+                  <textarea
+                    id="book-learn"
+                    value={learn}
+                    onChange={(e) => setLearn(e.target.value)}
+                    maxLength={NOTES_MAX_CHARS}
+                    rows={4}
+                    disabled={isPending}
+                    placeholder="Your notes or takeaways, one per line"
+                    aria-describedby="book-learn-about"
+                    className="max-h-64 w-full rounded-md border border-input bg-transparent p-3 text-base md:text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  />
+                  <p id="book-learn-about" className="text-xs text-muted-foreground">
+                    Each point becomes a lesson, or joins one that covers it. The book still gets its other lessons too.
+                  </p>
+                  <SayIt value={learn} onChange={setLearn} stop={isPending} max={NOTES_MAX_CHARS} testId="learn-say-it" />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label>Processing mode</Label>

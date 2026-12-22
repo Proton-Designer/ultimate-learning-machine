@@ -24,6 +24,8 @@ import {
   sourceKindForExtension,
 } from "@/lib/self-mastery/upload-sources";
 import { cutWhole, storable } from "@/lib/self-mastery/storable-text";
+import { linesOf, NOTES_MAX_CHARS } from "@/lib/self-mastery/learning-notes/lines";
+import { keepNotes } from "@/lib/self-mastery/learning-notes/store";
 
 /**
  * The provenance drill-down's second block ("In context, from the book"): fetched when it is opened, never preloaded with the
@@ -118,6 +120,8 @@ export async function prepareBookUpload(
   attemptId?: string,
   /** For a .txt made here from a paste, a link or a podcast transcript: where it came from, so the library can say it. */
   origin?: TextOrigin,
+  /** "What do you want to learn?": the person's notes, folded into the lessons once the book has them. */
+  learn?: string,
 ): Promise<PrepareBookUploadResult | UploadBookError> {
   const { supabase, userId } = await requireUser();
 
@@ -132,6 +136,9 @@ export async function prepareBookUpload(
   const trimmedTitle = typeof title === "string" ? storable(title).trim() : "";
   if (!trimmedTitle) return { ok: false, message: "Give this book a title." };
   if (trimmedTitle.length > 300) return { ok: false, message: "That title is too long." };
+
+  const notes = typeof learn === "string" ? storable(learn).trim() : "";
+  if (notes.length > NOTES_MAX_CHARS) return { ok: false, message: `Your notes are longer than ${NOTES_MAX_CHARS.toLocaleString("en-US")} characters. Shorten them, or add the rest on the book's page later.` };
 
   // The size the browser reports is only used to refuse early; finalizeBookUpload checks what Storage really holds.
   if (!(fileSizeBytes > 0)) return { ok: false, message: EMPTY_FILE_MESSAGE };
@@ -174,6 +181,10 @@ export async function prepareBookUpload(
     reused = true;
   } else {
     bookId = inserted.id;
+  }
+  // Before the upload, so a book never goes on without the notes the person gave with it. The unfinished book stays: the same retry finds it, closing takes it out.
+  if (linesOf(notes).length > 0 && !(await keepNotes(supabase, userId, bookId, notes))) {
+    return { ok: false, message: "Your notes on what you want to learn couldn't be saved. Try again, or empty that box and add them on the book's page once it's ready." };
   }
   const path = `${userId}/${bookId}.${sourceExt}`;
 

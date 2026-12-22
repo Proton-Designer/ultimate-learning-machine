@@ -62,6 +62,7 @@ import { applyExtractedLessons, applyGeneratedCards, applyEntailmentVerdict } fr
 import { notifyBookReady } from "@/lib/notifications/book-ready-notification";
 import { gcBookPdfAfterIngestion } from "./book-pdf-gc";
 import { buildReaderDocBeforeGc } from "@/lib/reader/server/best-effort";
+import { foldUploadNotes } from "@/lib/self-mastery/learning-notes/ingest";
 
 type IngestStage = Database["public"]["Enums"]["ingest_stage"];
 type IngestionJobRow = Database["public"]["Tables"]["ingestion_jobs"]["Row"];
@@ -1015,6 +1016,11 @@ async function generatingCardsStage(ctx: StageContext): Promise<StageWorkResult>
  * gets a chance to relitigate it.
  */
 async function finalizingStage(ctx: StageContext): Promise<StageWorkResult> {
+  // What the person said they want to learn, one part per step, now that the book's own lessons are there to match it with. First, so the lessons it
+  // adds are in the count below. It never fails the book (learning-notes/ingest.ts): what couldn't be added waits on the book's page.
+  const nextNotesPart = await foldUploadNotes(ctx.supabase, ctx.job.user_id, ctx.job.book_id, ctx.job.cursor_chunk_index);
+  if (nextNotesPart !== null) return { nextStage: "finalizing", nextChunkIndex: nextNotesPart };
+
   const { count, error: countError } = await ctx.supabase
     .from("lessons")
     .select("id", { count: "exact", head: true })
