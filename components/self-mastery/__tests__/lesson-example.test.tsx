@@ -21,6 +21,13 @@ it("an example is shown with the words that the AI wrote it", () => {
   expect(screen.getByTestId("lesson-example")).toHaveTextContent(AI_EXAMPLE_NOTE);
   expect(AI_EXAMPLE_NOTE).toContain("written by your AI");
 });
+it("a lesson made from the person's notes shows them as theirs, never as the book's words", () => {
+  render(<LessonCard lesson={lesson({ provenanceQuote: "From my notes: start small" })} />);
+  expect(screen.getByText("From your notes")).toBeInTheDocument();
+  expect(screen.getByText("“start small”")).toBeInTheDocument();
+  expect(screen.queryByText("In the book's words")).toBeNull();
+  expect(screen.queryByRole("button", { name: "See in context" })).toBeNull();
+});
 it("without one nothing is said about examples", () => {
   render(<LessonCard lesson={lesson()} />);
   expect(screen.queryByTestId("lesson-example")).toBeNull();

@@ -20,6 +20,7 @@ import { TIER_WORDS } from "@/lib/self-mastery/ranking/rules";
 import type { IdeaRank } from "@/lib/self-mastery/ranking/store";
 import type { LessonTry, PromotionOfLesson } from "@/lib/promotions/types";
 import type { BookDetailLesson, EvidenceStrength } from "@/lib/self-mastery/types";
+import { quoteFromNotes } from "@/lib/self-mastery/learning-notes/lines";
 import { AI_EXAMPLE_NOTE } from "@/lib/self-mastery/example-note";
 
 // DB enum values, not packages/design's stale "strong_research_base"
@@ -76,6 +77,8 @@ export function LessonCard({ lesson, foldable = false, startOpen = true, readerH
       document.removeEventListener("click", pressed, true);
     };
   }, [foldable, lesson.id]);
+  // made from the person's own notes: their words are never shown as the book's, and there is no passage to open
+  const myNote = quoteFromNotes(lesson.provenanceQuote);
   const strength =
     lesson.cards.length > 0 ? <MemoryStrengthBar value={lesson.memoryStrength} label="This lesson" size="sm" reviewedCount={reviewedCount} totalCount={lesson.cards.length} /> : null;
   const toggle = foldable ? (
@@ -147,10 +150,14 @@ export function LessonCard({ lesson, foldable = false, startOpen = true, readerH
       ) : null}
 
       <div className="flex flex-col gap-1.5">
-        <p className="text-xs font-medium text-muted-foreground">In the book&apos;s words</p>
-        <button type="button" onClick={() => setDrillDownOpen(true)} className="text-left transition-opacity hover:opacity-90">
-          <ProvenanceQuote quote={lesson.provenanceQuote} pageRef={lesson.pageRef} sectionTitle={lesson.sectionTitle} timePlace={lesson.timePlace} />
-        </button>
+        <p className="text-xs font-medium text-muted-foreground">{myNote === null ? <>In the book&apos;s words</> : "From your notes"}</p>
+        {myNote === null ? (
+          <button type="button" onClick={() => setDrillDownOpen(true)} className="text-left transition-opacity hover:opacity-90">
+            <ProvenanceQuote quote={lesson.provenanceQuote} pageRef={lesson.pageRef} sectionTitle={lesson.sectionTitle} timePlace={lesson.timePlace} />
+          </button>
+        ) : (
+          <ProvenanceQuote quote={myNote} />
+        )}
       </div>
 
       {lesson.aiExample ? (
@@ -196,9 +203,11 @@ export function LessonCard({ lesson, foldable = false, startOpen = true, readerH
         ) : (
           <span />
         )}
-        <Button type="button" variant="ghost" size="sm" onClick={() => setDrillDownOpen(true)}>
-          See in context
-        </Button>
+        {myNote === null ? (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setDrillDownOpen(true)}>
+            See in context
+          </Button>
+        ) : null}
       </div>
 
       {lesson.cards.length > 0 ? (

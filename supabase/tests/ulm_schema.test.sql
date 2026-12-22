@@ -372,6 +372,7 @@ insert into public.book_recall_ideas (user_id, recall_id, lesson_id, mark) value
 insert into public.book_rankings (user_id, book_id, ranked_at, ideas) values (:A, 'a1000000-0000-0000-0000-000000000001', now(), 1);
 insert into public.lesson_importance (user_id, book_id, lesson_id, tier, reason) values (:A, 'a1000000-0000-0000-0000-000000000001', 'a4000000-0000-0000-0000-000000000001', 'core', 'the rest hangs on it');
 insert into public.book_goals (user_id, book_id, goal) values (:A, 'a1000000-0000-0000-0000-000000000001', 'Charisma');
+insert into public.book_notes (user_id, book_id, body, waiting) values (:A, 'a1000000-0000-0000-0000-000000000001', 'Small steps', '');
 insert into public.study_groups (id, owner_id, name, code) values ('ad000000-0000-0000-0000-000000000001', :A, 'Readers', 'AAAAAAAAAAAAAAAAAAAA');
 insert into public.group_members (group_id, user_id, shown_name) values ('ad000000-0000-0000-0000-000000000001', :A, 'A');
 insert into public.group_books (group_id, user_id, book_id, title, ideas) values ('ad000000-0000-0000-0000-000000000001', :A, 'a1000000-0000-0000-0000-000000000001', 'Book A', '[]');
@@ -1067,6 +1068,15 @@ begin
   perform ulm_test.expect_err($q$update public.book_goals set book_id = 'a1000000-0000-0000-0000-000000000001'$q$, '42501'); -- a goal could be moved
   perform ulm_test.expect_err($q$update public.book_goals set goal = '  '$q$, '23514'); -- an empty goal
   perform ulm_test.expect_err($q$update public.book_goals set goal = repeat('x', 41)$q$, '23514'); -- an endless goal
+  -- learning notes (file 20261222000100): the same rules
+  insert into public.book_notes (user_id, book_id, body, waiting) values (auth.uid(), 'f1000000-0000-0000-0000-0000000000f1', 'Small steps', 'Small steps');
+  update public.book_notes set body = 'Smaller steps', waiting = '';
+  if (select count(*) from public.book_notes) <> 1 then raise exception 'notes: expected the own one only'; end if;
+  perform ulm_test.expect_err($q$insert into public.book_notes (user_id, book_id, body) values (auth.uid(), 'a1000000-0000-0000-0000-000000000001', 'x')$q$, '23503'); -- notes on another person's book
+  perform ulm_test.expect_err($q$insert into public.book_notes (user_id, book_id, body) values ('aaaaaaaa-0000-0000-0000-00000000000a', 'a1000000-0000-0000-0000-000000000001', 'x')$q$, '42501'); -- notes for another person
+  perform ulm_test.expect_err($q$update public.book_notes set book_id = 'a1000000-0000-0000-0000-000000000001'$q$, '42501'); -- notes could be moved
+  perform ulm_test.expect_err($q$update public.book_notes set body = ' '$q$, '23514'); -- empty notes
+  perform ulm_test.expect_err($q$update public.book_notes set waiting = repeat('x', 20001)$q$, '23514'); -- endless notes
 end $$;
 commit;
 begin;
@@ -1075,6 +1085,8 @@ select set_config('request.jwt.claims', '{"sub":"ffffffff-0000-0000-0000-0000000
 do $$
 begin
   if exists (select 1 from public.book_goals) then raise exception 'a connector session reads goals'; end if;
+  if exists (select 1 from public.book_notes) then raise exception 'a connector session reads notes'; end if;
+  perform ulm_test.expect_err($q$insert into public.book_notes (user_id, book_id, body) values (auth.uid(), 'f1000000-0000-0000-0000-0000000000f1', 'x')$q$, '42501'); -- a connector session wrote notes
   perform ulm_test.expect_err($q$insert into public.book_goals (user_id, book_id, goal) values (auth.uid(), 'f1000000-0000-0000-0000-0000000000f1', 'x')$q$, '42501'); -- a connector session set a goal
 end $$;
 commit;
