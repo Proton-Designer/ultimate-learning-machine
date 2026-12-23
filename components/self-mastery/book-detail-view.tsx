@@ -20,6 +20,7 @@ import { looksUnclaimed, processingLabel } from "@/lib/self-mastery/ingestion-st
 import { AutoRefreshWhileProcessing } from "./auto-refresh-while-processing";
 import { AgentWorkCard } from "./agent-work-card";
 import { ReadButton } from "./read-button";
+import { ReadWithClaudeButton } from "./read-with-claude-button";
 import { ScenarioWriter } from "./scenario-writer";
 import { countLessonsWithoutScenario } from "@/lib/self-mastery/count-missing-scenarios";
 import { loadBookTest } from "@/lib/self-mastery/book-test/for-book";
@@ -89,7 +90,7 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
         <ArrowLeft aria-hidden className="size-4" />
         Library
       </Link>
-      {/* On a phone the title takes the width beside the cover (a long one wraps, even one with no spaces) and the Read button gets the row under it: nothing is pushed past the screen edge (15e P11). */}
+      {/* On a phone the title takes the width beside the cover (a long one wraps, even one with no spaces) and the Read buttons get the row under it: nothing is pushed past the screen edge (15e P11). */}
       <div className="flex items-center gap-4 max-sm:flex-wrap max-sm:items-start">
         <BookCoverChip title={book.title} author={book.author} size="lg" />
         <div className="min-w-0 [overflow-wrap:anywhere] max-sm:flex-1 max-sm:basis-0">
@@ -97,11 +98,10 @@ export async function BookDetailView({ bookId, libraryHref, listOrder = false, f
           {book.author ? <p className="text-sm text-muted-foreground">{book.author}</p> : null}
           <OpenOriginalLink url={book.sourceUrl} />
         </div>
-        {book.canRead ? (
-          <div className="ml-auto max-sm:ml-0 max-sm:basis-full">
-            <ReadButton bookId={bookId} progressPct={book.readProgress?.pct ?? null} started={book.readProgress != null} size="default" />
-          </div>
-        ) : null}
+        <div className="ml-auto flex shrink-0 flex-wrap gap-2 max-sm:ml-0 max-sm:basis-full">
+          {book.canRead ? <ReadButton bookId={bookId} progressPct={book.readProgress?.pct ?? null} started={book.readProgress != null} size="default" /> : null}
+          <ReadWithClaudeButton title={book.title} author={book.author} />
+        </div>
       </div>
 
       {book.status === "failed" ? (
