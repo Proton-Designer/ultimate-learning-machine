@@ -32,6 +32,13 @@ describe("BookDetailView reading", () => {
     foundationsRead.mockReset().mockResolvedValue({ view: { status: "ok" }, needs: null });
   });
 
+  it.each([true, false])("Read with Claude is offered whether or not the book opens in the reader (canRead %s)", async (canRead) => {
+    detail = { ...base, canRead };
+    render(await BookDetailView({ bookId: "b1", libraryHref: "/library" }));
+    expect(screen.getByTestId("read-with-claude")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("read-book")).toHaveLength(canRead ? 1 : 0);
+  });
+
   const shownOrder = () => screen.getAllByTestId(/^lesson-l/).map((e) => e.getAttribute("data-testid"));
   const three = () => (detail = { ...base, lessons: ["l1", "l2", "l3"].map((id) => ({ id, cards: [] })) });
   const ranked = () => rankingRead.mockResolvedValue({ view: { status: "ok" }, byLesson: new Map([["l1", { tier: "nice", reason: "n" }], ["l3", { tier: "core", reason: "c" }]]) });
