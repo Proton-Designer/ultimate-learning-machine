@@ -6,6 +6,7 @@ import { FinalTest } from "@/components/library/final-test";
 import { Goal } from "@/components/library/goal";
 import { Lesson } from "@/components/library/lesson";
 import { Back, Cover, Failed, Fold, Row, SignedIn, StrengthBar, useLoad } from "@/components/library/parts";
+import { ReadWithClaude } from "@/components/library/read-with-claude";
 import { TryThis } from "@/components/try-this";
 import { Button, Card, Loading, Screen, T } from "@/components/ui";
 import { loadBookDetail, loadBookExtras, orderLessons, type LessonOrder } from "@/data/book";
@@ -96,6 +97,7 @@ function Book({ userId, bookId, lessonId }: { userId: string; bookId: string; le
           onPress={() => router.push(`/read/${book.id}`)}
         />
       ) : null}
+      <ReadWithClaude title={book.title} author={book.author} />
 
       {book.status === "failed" ? (
         <Card>
