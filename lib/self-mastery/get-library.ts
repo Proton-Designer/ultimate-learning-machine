@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { requireUser } from "@/lib/supabase/auth";
 import { averageRetrievability, type CardStateForStrength } from "./memory-strength";
+import { TRAINING_MARK } from "./training/shape";
 import { untypedFrom } from "./untyped-from";
 import { canOpenInReader, toReadProgress, type LibraryBook, type BookStatus, type IngestStage, type ReaderStatus } from "./types";
 
@@ -54,7 +55,8 @@ export const getSelfMasteryLibrary = cache(async (): Promise<LibraryBook[]> => {
 
   // A reader import that is still being prepared, or failed, isn't a book yet (the import flow owns it and
   // sweeps it): it must not show up as an empty card.
-  const books = (bookRows ?? []).filter((b) => !(b.ingestion_mode === "reader" && (b.reader_status === "preparing" || b.reader_status === "failed")));
+  // The training track has its own page (/review/training): it is not one of the person's books.
+  const books = (bookRows ?? []).filter((b) => b.reader_source_url !== TRAINING_MARK && !(b.ingestion_mode === "reader" && (b.reader_status === "preparing" || b.reader_status === "failed")));
   if (books.length === 0) return [];
 
   // One query for every card across every book, one for every card_state —

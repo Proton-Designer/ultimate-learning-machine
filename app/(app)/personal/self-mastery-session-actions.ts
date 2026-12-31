@@ -27,6 +27,8 @@ import {
 import { computeMedianElapsedMs, previewSession } from "@/lib/self-mastery/session/queue-limits";
 import { DEFAULT_SESSION_MINUTES } from "@/lib/self-mastery/session-settings";
 import { buildDrillSession } from "@/lib/self-mastery/weak-spots/drill";
+import { buildTrainingSession } from "@/lib/self-mastery/training/session";
+import { trainingBookIds } from "@/lib/self-mastery/training/store";
 import type { BuiltSession, SessionCompletionResult } from "@/lib/self-mastery/session/types";
 import type { StudyMethodId } from "@/lib/self-mastery/study-methods";
 
@@ -34,6 +36,7 @@ import type { StudyMethodId } from "@/lib/self-mastery/study-methods";
 function refreshStudyPages() {
   revalidatePath("/library");
   revalidatePath("/review");
+  revalidatePath("/review/training");
 }
 
 /**
@@ -66,7 +69,14 @@ async function resolveLocalDate(): Promise<{ localDate: string; timezone: string
 export async function loadTodaysSession(): Promise<BuiltSession> {
   const { supabase, userId } = await requireUser();
   const { localDate, timezone } = await resolveLocalDate();
-  return buildTodaysSession(supabase, { userId, localDate, timezone, now: new Date() });
+  return buildTodaysSession(supabase, { userId, localDate, timezone, now: new Date(), without: await trainingBookIds(supabase, userId) });
+}
+
+/** Today's training: the person's own training track and nothing else. Which cards is worked out here; the screen sends nothing. */
+export async function loadTrainingSession(): Promise<BuiltSession> {
+  const { supabase, userId } = await requireUser();
+  const { localDate, timezone } = await resolveLocalDate();
+  return buildTrainingSession(supabase, { userId, localDate, timezone, now: new Date() });
 }
 
 /** "Drill these": a review of the person's weak spots only. Who and which cards are worked out here from their own saved answers: the screen sends nothing. */
@@ -277,9 +287,10 @@ export async function getDueSummary(): Promise<DueSummary | null> {
   const user = await getAuthedUser();
   if (!user) return null;
   const supabase = await createClient();
+  const training = await trainingBookIds(supabase, user.id);
   const [dueCount, newCount] = await Promise.all([
-    countDueCards(supabase, user.id, new Date()),
-    countIntroducibleNewCards(supabase, user.id),
+    countDueCards(supabase, user.id, new Date(), training),
+    countIntroducibleNewCards(supabase, user.id, training),
   ]);
   if (dueCount === 0 && newCount === 0) {
     // Reader-only books (ingestion_mode 'reader') have no lessons or cards, so they don't make this a "caught up"
@@ -292,7 +303,7 @@ export async function getDueSummary(): Promise<DueSummary | null> {
   const [{ data }, recentElapsedMs, newIntroducedToday] = await Promise.all([
     supabase.from("user_settings").select("session_target_minutes, daily_new_limit").eq("user_id", user.id).maybeSingle(),
     loadRecentElapsedMs(supabase, user.id),
-    countNewCardsIntroduced(supabase, user.id, localDate, timezone),
+    countNewCardsIntroduced(supabase, user.id, localDate, timezone, training),
   ]);
   // No user_settings row yet (never started a session) -- the columns' own defaults (066), not re-derived here, so
   // this stays the one place those defaults live.

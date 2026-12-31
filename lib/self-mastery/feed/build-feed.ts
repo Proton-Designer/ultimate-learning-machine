@@ -4,6 +4,7 @@ import { coreFirst, type Tier } from "@/lib/self-mastery/ranking/rules";
 import { NO_RANKINGS, type AllRankings } from "@/lib/self-mastery/ranking/store";
 import { foundationsFirst } from "@/lib/self-mastery/foundations/rules";
 import type { Needs } from "@/lib/self-mastery/foundations/store";
+import { TRAINING_MARK } from "@/lib/self-mastery/training/shape";
 import { pickIdeas } from "./pick";
 import { loadSeen } from "./seen-store";
 import { loadExamplesOfIdeas } from "@/lib/self-mastery/ingestion/idea-example-store";
@@ -77,7 +78,7 @@ interface LessonRow {
   books: { title: string } | { title: string }[] | null;
 }
 
-/** The person's own lessons that are selected (rank is set), active and not hidden by the person ("Not useful"), in books that are ready and not hidden. */
+/** The person's own lessons that are selected (rank is set), active and not hidden by the person ("Not useful"), in books that are ready and not hidden. The training track, which has its own session, is not a book here. */
 const ownIdeas = (client: TypedClient, userId: string, columns: string) =>
   client
     .from("lessons")
@@ -87,7 +88,8 @@ const ownIdeas = (client: TypedClient, userId: string, columns: string) =>
     .is("hidden_at", null)
     .not("rank", "is", null)
     .is("books.deleted_at", null)
-    .eq("books.status", "ready");
+    .eq("books.status", "ready")
+    .or(`reader_source_url.is.null,reader_source_url.neq."${TRAINING_MARK}"`, { referencedTable: "books" });
 
 const LESSON_COLUMNS = "id, book_id, title, mechanism, action_template, books!inner(title, deleted_at, status)";
 /** The swipe feed also reads the idea and the quote; the offline download, which shares the columns above, stays as it was. */

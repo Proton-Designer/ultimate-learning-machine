@@ -25,6 +25,7 @@ import { buildCardSequence, rollNextInterstitialGap } from "./build-card-sequenc
 import {
   loadTodaysSession,
   loadDrillSession,
+  loadTrainingSession,
   revealCardAnswer,
   revealLessonContext,
   fetchCurrentCardState,
@@ -63,13 +64,19 @@ type Phase = "loading" | "error" | "empty" | "card" | "revealed" | "self_explain
  * that could show an answer before that tap, because there is no answer
  * to show until that fetch runs.
  */
-export function RetrievalSessionOverlay({ open, onClose, drill = false }: { open: boolean; onClose: () => void; /** A drill of the weak spots, not today's queue. */ drill?: boolean }) {
+export function RetrievalSessionOverlay({ open, onClose, drill = false, training = false }: { open: boolean; onClose: () => void; /** A drill of the weak spots, not today's queue. */ drill?: boolean; /** The training track, not today's queue. */ training?: boolean }) {
   // Mounted only while open, so every opening starts from a fresh state and loads its session once.
-  return open ? <SessionOverlayBody onClose={onClose} drill={drill} /> : null;
+  return open ? <SessionOverlayBody onClose={onClose} kind={training ? "training" : drill ? "drill" : "today"} /> : null;
 }
 
 const LOAD_FAILED = "Couldn't load today's session. Check your connection and try again.";
 const DRILL_LOAD_FAILED = "Couldn't load your weak spots. Check your connection and try again.";
+type SessionKind = "today" | "drill" | "training";
+const WORDS: Record<SessionKind, { failed: string; loading: string; none: string; noneMore: string }> = {
+  today: { failed: LOAD_FAILED, loading: "Loading today's session...", none: "No cards due today.", noneMore: "You're caught up on cards." },
+  drill: { failed: DRILL_LOAD_FAILED, loading: "Loading your weak spots...", none: "No weak spots to drill right now.", noneMore: "You're caught up." },
+  training: { failed: "Couldn't load your training. Check your connection and try again.", loading: "Loading your training...", none: "Training cards are done for today.", noneMore: "New practices start again tomorrow." },
+};
 /** A drill's card that has a newer answer than the drill knows of (another tab or device): nothing is saved for it. */
 export const ANSWERED_ELSEWHERE = "This card was answered somewhere else since this drill started, so this rating wasn't saved.";
 
@@ -134,7 +141,9 @@ function thinkingMs(timer: TimerState): number {
   return elapsedMs(timer, Date.now());
 }
 
-function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: boolean }) {
+function SessionOverlayBody({ onClose, kind }: { onClose: () => void; kind: SessionKind }) {
+  const drill = kind === "drill";
+  const words = WORDS[kind];
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
   // Not a failure: the last answer is kept on this device and goes to ULM as soon as it answers (see handleGrade).
@@ -204,10 +213,10 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
     void (async () => {
       try {
         // The long limit (it builds the whole queue), but the screen never waits for ever. Opening it again is safe (it resumes today's session).
-        const loaded = await runSave(() => (drill ? loadDrillSession() : loadTodaysSession()), { timeoutMs: SLOW_SAVE_TIMEOUT_MS });
+        const loaded = await runSave(() => (kind === "training" ? loadTrainingSession() : kind === "drill" ? loadDrillSession() : loadTodaysSession()), { timeoutMs: SLOW_SAVE_TIMEOUT_MS });
         if (cancelled) return;
         if (!loaded.ok) {
-          setError(loaded.failure === "failed" ? (drill ? DRILL_LOAD_FAILED : LOAD_FAILED) : loaded.message);
+          setError(loaded.failure === "failed" ? WORDS[kind].failed : loaded.message);
           setPhase("error");
           return;
         }
@@ -220,7 +229,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
         timerRef.current = startTimer(Date.now());
       } catch {
         if (!cancelled) {
-          setError(drill ? DRILL_LOAD_FAILED : LOAD_FAILED);
+          setError(WORDS[kind].failed);
           setPhase("error");
         }
       }
@@ -228,7 +237,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
     return () => {
       cancelled = true;
     };
-  }, [drill]);
+  }, [kind]);
 
   // Pause the recall timer while the tab is backgrounded — "thinking time,"
   // not wall-clock time (session-screen-spec.md §0's mechanism argument
@@ -640,7 +649,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
           )}
 
           <div className="flex flex-1 flex-col items-center justify-center gap-6 py-8">
-            {phase === "loading" && <p className="text-muted-foreground">{drill ? "Loading your weak spots..." : "Loading today's session..."}</p>}
+            {phase === "loading" && <p className="text-muted-foreground">{words.loading}</p>}
 
             {phase === "error" && (
               <div className="flex flex-col items-center gap-4 text-center">
@@ -653,8 +662,8 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
 
             {phase === "empty" && (
               <div className="flex flex-col items-center gap-2 text-center">
-                <p className="text-lg font-medium">{drill ? "No weak spots to drill right now." : "No cards due today."}</p>
-                <p className="text-sm text-muted-foreground">{drill ? "You're caught up." : "You're caught up on cards."}</p>
+                <p className="text-lg font-medium">{words.none}</p>
+                <p className="text-sm text-muted-foreground">{words.noneMore}</p>
                 <Button type="button" variant="outline" className="mt-4" onClick={onClose}>
                   Close
                 </Button>
@@ -712,7 +721,7 @@ function SessionOverlayBody({ onClose, drill }: { onClose: () => void; drill: bo
                   <>
                     <div className="rounded-lg border border-border/40 bg-card p-4">
                       <p className="text-xs text-muted-foreground">Answer</p>
-                      <p className="mt-1">{revealedAnswer}</p>
+                      <p className={cn("mt-1", kind === "training" && "whitespace-pre-line")}>{revealedAnswer}</p>
                     </div>
                     {/* Read-only -- the same mechanism/action_template
                         book-detail-view.tsx already shows, surfaced here on

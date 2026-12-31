@@ -51,6 +51,9 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({ auth: { getClaims: getClaimsMock }, from: fromMock, rpc: rpcMock })),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// the training track is a book apart; its own tests are in lib/self-mastery/training. Here nobody has one unless a test says so.
+const trainingIds = vi.hoisted(() => vi.fn(async (): Promise<string[]> => []));
+vi.mock("@/lib/self-mastery/training/store", () => ({ trainingBookIds: trainingIds, loadTrainingCards: vi.fn() }));
 
 describe("Session actions", () => {
   beforeEach(() => {
@@ -165,6 +168,20 @@ describe("Session actions", () => {
 
       // capacity 45 at the seed 20s/card: all 12 due + the 4 new that exist (limit 5) = 16 cards = 320s -> 6 min, not the 15-minute target
       expect(result).toEqual({ dueCount: 12, newCount: 4, sessionDueCount: 12, sessionNewCount: 4, newAllowanceSpent: false, estimatedMinutes: 6, hasBooks: true });
+    });
+
+    it("leaves the training track out of every count: it has a session of its own", async () => {
+      trainingIds.mockResolvedValueOnce(["track-1"]);
+      const chains = { card_states: makeChain({ data: [], error: null, count: 3 }), reviews: makeChain({ data: [], error: null, count: 0 }), user_settings: makeChain({ data: null, error: null }), profiles: makeChain({ data: { timezone: "UTC" }, error: null }) };
+      const without = { card_states: vi.fn(() => chains.card_states), reviews: vi.fn(() => chains.reviews) };
+      Object.assign(chains.card_states, { not: without.card_states });
+      Object.assign(chains.reviews, { not: without.reviews });
+      fromImpl = (table) => chains[table as keyof typeof chains];
+      const { getDueSummary } = await import("../self-mastery-session-actions");
+      await getDueSummary();
+      // due, new, and the scenario questions still waiting; then the new cards begun today
+      expect(without.card_states.mock.calls).toEqual(Array(3).fill(["book_id", "in", "(track-1)"]));
+      expect(without.reviews.mock.calls).toEqual([["book_id", "in", "(track-1)"]]);
     });
 
     it("falls back to the column defaults (12 min, 5 new) when no user_settings row exists yet", async () => {

@@ -1,4 +1,5 @@
 import { LIFE_LESSONS_MARK } from "@/lib/self-mastery/life-lessons/shape";
+import { TRAINING_MARK } from "@/lib/self-mastery/training/shape";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
@@ -51,7 +52,7 @@ export async function loadShared(client: TypedClient, userId: string, push: () =
   if (groups.length === 0) return { groups, codes, books: [], pointsFailed, cut };
   const books = await client.from("books").select("id, title, reader_source_url").eq("user_id", userId).eq("status", "ready").is("deleted_at", null).order("title").order("id").limit(500);
   if (books.error) throw books.error;
-  // "My life lessons" holds the person's own stories: never offered for sharing.
-  const shareable = (books.data ?? []).filter((b) => b.reader_source_url !== LIFE_LESSONS_MARK).map((b) => ({ id: b.id, title: b.title }));
+  // "My life lessons" holds the person's own stories, a training track what they train privately: never offered for sharing (the database refuses the second too).
+  const shareable = (books.data ?? []).filter((b) => b.reader_source_url !== LIFE_LESSONS_MARK && b.reader_source_url !== TRAINING_MARK).map((b) => ({ id: b.id, title: b.title }));
   return { groups, codes, books: shareable, pointsFailed, cut };
 }

@@ -66,10 +66,14 @@ export async function loadRecentElapsedMs(client: TypedClient, userId: string, l
   return (data ?? []).map((r) => r.elapsed_ms).filter((ms): ms is number => ms !== null);
 }
 
-export async function countDueCards(client: TypedClient, userId: string, now: Date): Promise<number> {
+/** PostgREST's list of ids for `not in`. The ids come from the database, never from the browser. */
+const idList = (ids: readonly string[]) => `(${ids.join(",")})`;
+
+/** `without`: books whose cards are not counted (the training track, which has its own session). */
+export async function countDueCards(client: TypedClient, userId: string, now: Date, without: readonly string[] = []): Promise<number> {
   // Only cards that get_session_queue can serve: a book that is not hidden (deleted_at is null) and a card that is not
   // paused (suspended_at is null). Counting the rest would show "3 due" and open an empty session.
-  const { count, error } = await client
+  let query = client
     .from("card_states")
     .select("card_id, books!inner(deleted_at), cards!inner(suspended_at, lessons!inner(hidden_at))", { count: "exact", head: true })
     .eq("user_id", userId)
@@ -78,6 +82,8 @@ export async function countDueCards(client: TypedClient, userId: string, now: Da
     .is("books.deleted_at", null)
     .is("cards.suspended_at", null)
     .is("cards.lessons.hidden_at", null); // nor the cards of a lesson the person hid ("Not useful"), as get_session_queue
+  if (without.length > 0) query = query.not("book_id", "in", idList(without));
+  const { count, error } = await query;
   if (error) throw error;
   return count ?? 0;
 }
@@ -93,9 +99,9 @@ export async function countDueCards(client: TypedClient, userId: string, now: Da
  * copy needs so day one doesn't read as "No cards due today" (which sounds
  * like caught-up-and-done) when the honest state is "ready to start."
  */
-export async function countNewCards(client: TypedClient, userId: string): Promise<number> {
+export async function countNewCards(client: TypedClient, userId: string, without: readonly string[] = []): Promise<number> {
   // Same rule as countDueCards: cards of a hidden book and paused cards are not counted.
-  const { count, error } = await client
+  let query = client
     .from("card_states")
     .select("card_id, books!inner(deleted_at), cards!inner(suspended_at, lessons!inner(hidden_at))", { count: "exact", head: true })
     .eq("user_id", userId)
@@ -103,15 +109,17 @@ export async function countNewCards(client: TypedClient, userId: string): Promis
     .is("books.deleted_at", null)
     .is("cards.suspended_at", null)
     .is("cards.lessons.hidden_at", null); // nor the cards of a lesson the person hid ("Not useful"), as get_session_queue
+  if (without.length > 0) query = query.not("book_id", "in", idList(without));
+  const { count, error } = await query;
   if (error) throw error;
   return count ?? 0;
 }
 
 /** The new cards a session may start now: the new cards above less the why and scenario questions that must still wait (level-up.ts). */
-export async function countIntroducibleNewCards(client: TypedClient, userId: string): Promise<number> {
-  const all = await countNewCards(client, userId);
+export async function countIntroducibleNewCards(client: TypedClient, userId: string, without: readonly string[] = []): Promise<number> {
+  const all = await countNewCards(client, userId, without);
   if (all === 0) return 0;
-  return Math.max(0, all - (await fetchHeldCardIds(client, userId)).size);
+  return Math.max(0, all - (await fetchHeldCardIds(client, userId, without)).size);
 }
 
 /**
@@ -120,16 +128,18 @@ export async function countIntroducibleNewCards(client: TypedClient, userId: str
  * ever writes it: NULL on all 36 learn sessions), is the record of an introduction, and it covers every path that
  * grades a card (session, MCP) -- so a resumed or second same-day session can't hand out the daily limit again.
  */
-export async function countNewCardsIntroduced(client: TypedClient, userId: string, localDate: string, timezone: string): Promise<number> {
+export async function countNewCardsIntroduced(client: TypedClient, userId: string, localDate: string, timezone: string, without: readonly string[] = []): Promise<number> {
   const startUTC = resolveLocalTime(localDate, "00:00", timezone).toISOString();
   const endUTC = resolveLocalTime(addDaysToDateString(localDate, 1), "00:00", timezone).toISOString();
-  const { count, error } = await client
+  let query = client
     .from("reviews")
     .select("id", { count: "exact", head: true })
     .eq("user_id", userId)
     .eq("state_before", "new")
     .gte("reviewed_at", startUTC)
     .lt("reviewed_at", endUTC);
+  if (without.length > 0) query = query.not("book_id", "in", idList(without));
+  const { count, error } = await query;
   if (error) throw error;
   return count ?? 0;
 }
@@ -418,7 +428,7 @@ export async function fetchSessionStudyMethods(client: TypedClient, sessionId: s
 
 export async function buildTodaysSession(
   client: TypedClient,
-  input: { userId: string; localDate: string; timezone: string; now: Date }
+  input: { userId: string; localDate: string; timezone: string; now: Date; /** Books with a session of their own (the training track). */ without?: readonly string[] }
 ): Promise<BuiltSession> {
   // start_session MUST complete before the settings read, and this ordering is
   // load-bearing rather than stylistic.
@@ -445,8 +455,8 @@ export async function buildTodaysSession(
     // a failed read fails the session, as it fails a grade on the server: scheduling without the person's weights would give other dates
     getUserFsrsWeights(client, input.userId),
     loadRecentElapsedMs(client, input.userId),
-    countDueCards(client, input.userId, input.now),
-    countNewCardsIntroduced(client, input.userId, input.localDate, input.timezone),
+    countDueCards(client, input.userId, input.now, input.without),
+    countNewCardsIntroduced(client, input.userId, input.localDate, input.timezone, input.without),
   ]);
 
   const medianMs = computeMedianElapsedMs(recentElapsedMs);
@@ -458,7 +468,7 @@ export async function buildTodaysSession(
 
   const allowance = remainingNewAllowance(settings.dailyNewLimit, newIntroducedToday);
   // how many new cards wait only matters when the due cards alone would take the places new ones are to keep: only then is it counted
-  const newWaiting = allowance > 0 && totalDueCount > capacity - Math.min(NEW_KEPT, allowance) ? await countIntroducibleNewCards(client, input.userId) : 0;
+  const newWaiting = allowance > 0 && totalDueCount > capacity - Math.min(NEW_KEPT, allowance) ? await countIntroducibleNewCards(client, input.userId, input.without) : 0;
   const limits = allocateQueueLimits(capacity, totalDueCount, allowance, newWaiting);
 
   const entries = await fetchSessionQueue(client, input.userId, limits);

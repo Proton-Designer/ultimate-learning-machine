@@ -203,6 +203,7 @@ describe("signed out: every private page and server action refuses and touches n
       "app/(app)/library/[bookId]/goal-actions.ts": () => import("@/app/(app)/library/[bookId]/goal-actions"),
       "app/(app)/settings/offline-actions.ts": () => import("@/app/(app)/settings/offline-actions"),
       "app/(app)/library/palaces/palace-actions.ts": () => import("@/app/(app)/library/palaces/palace-actions"),
+      "app/(app)/review/training/actions.ts": () => import("@/app/(app)/review/training/actions"),
     };
 
     // A new "use server" file must be added to this test, so it cannot ship without being checked here.
@@ -264,6 +265,7 @@ describe("signed out: every private page and server action refuses and touches n
       "/library/palaces/[palaceId]/walk": async () =>
         (await import("@/app/(app)/library/palaces/[palaceId]/walk/page")).default({ params: Promise.resolve({ palaceId: ID }), searchParams: Promise.resolve({ mode: "recall" }) }),
       "/review": async () => (await import("@/app/(app)/review/page")).default(),
+      "/review/training": async () => (await import("@/app/(app)/review/training/page")).default(),
       "/review/weak-spots": async () => (await import("@/app/(app)/review/weak-spots/page")).default(),
       "/settings": async () => (await import("@/app/(app)/settings/page")).default(),
       "/reset-password": async () => (await import("@/app/(app)/reset-password/page")).default(),
