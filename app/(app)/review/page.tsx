@@ -17,6 +17,7 @@ import { getDueCheckIns } from "@/lib/promotions/read";
 import { createClient } from "@/lib/supabase/server";
 import { listDuePalaces } from "@/lib/self-mastery/palaces/store";
 import { DuePalaces } from "@/components/palaces/due-palaces";
+import { trainingBookIds } from "@/lib/self-mastery/training/store";
 
 export const metadata = { title: "Review · ULM" };
 
@@ -31,12 +32,23 @@ export default async function ReviewPage() {
   const duePalaces = await createClient()
     .then((client) => listDuePalaces(client, user.id, new Date()))
     .catch(() => null);
+  // shown only to a person who has a training track; when that can't be read the link is left out and the rest works
+  const hasTraining = await createClient()
+    .then((client) => trainingBookIds(client, user.id))
+    .then((ids) => ids.length > 0)
+    .catch(() => false);
   const [xp, streak, goals] = dueSummary?.hasBooks ? await Promise.all([getXp().catch(() => null), getStreak().catch(() => null), getGoalPoints().catch(() => "failed" as const)]) : [null, null, null];
 
   return (
     <PageContainer className="max-w-2xl">
       <PageHeader title="Review" description="Answer from memory, then check yourself. Cards come back when you are about to forget them." />
       <DuePalaces due={duePalaces} />
+      {hasTraining ? (
+        <Link href="/review/training" className="flex min-h-11 flex-col justify-center rounded-2xl border border-border/40 bg-card p-4 transition-colors hover:border-border focus-visible:outline-2" data-testid="training-link">
+          <span className="text-sm font-medium">Training</span>
+          <span className="text-xs text-muted-foreground">Your own practices, about 30 minutes a day.</span>
+        </Link>
+      ) : null}
       {dueSummary && dueSummary.hasBooks ? (
         <>
           <SessionEntryCard dueSummary={dueSummary} />

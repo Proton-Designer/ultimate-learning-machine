@@ -8,6 +8,7 @@ export const FEATURES = {
   speed_test: "Reading speed test",
   review: "Review",
   weak_spots: "Weak spots",
+  training: "Training",
   feed: "Feed",
   ask: "Ask your library",
   concept_map: "Concept map",
@@ -56,6 +57,7 @@ const PAGES: [RegExp, Feature][] = [
   [/^\/read\/[0-9a-f-]{36}$/i, "reader"],
   [/^\/review$/, "review"],
   [/^\/review\/weak-spots$/, "weak_spots"],
+  [/^\/review\/training$/, "training"],
   [/^\/feed$/, "feed"],
   [/^\/settings$/, "settings"],
 ];

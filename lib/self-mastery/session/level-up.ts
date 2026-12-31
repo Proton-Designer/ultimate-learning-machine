@@ -33,19 +33,19 @@ async function allPages(page: (from: number, to: number) => PromiseLike<{ data: 
 }
 
 /** The ids of the person's never-reviewed why and scenario cards that must still wait. Cards of hidden books and paused cards are not listed (no session serves them anyway). */
-export async function fetchHeldCardIds(client: TypedClient, userId: string): Promise<Set<string>> {
-  const candidates = await allPages((from, to) =>
-    client
+export async function fetchHeldCardIds(client: TypedClient, userId: string, without: readonly string[] = []): Promise<Set<string>> {
+  const candidates = await allPages((from, to) => {
+    let query = client
       .from("card_states")
       .select("card_id, cards!inner(lesson_id, prompt_type, suspended_at), books!inner(deleted_at)")
       .eq("user_id", userId)
       .eq("state", "new")
       .in("cards.prompt_type", [WHY_TYPE, SCENARIO_TYPE])
       .is("cards.suspended_at", null)
-      .is("books.deleted_at", null)
-      .order("card_id", { ascending: true })
-      .range(from, to)
-  );
+      .is("books.deleted_at", null);
+    if (without.length > 0) query = query.not("book_id", "in", `(${without.join(",")})`);
+    return query.order("card_id", { ascending: true }).range(from, to);
+  });
   if (candidates.length === 0) return new Set();
 
   const notPassed = await allPages((from, to) =>

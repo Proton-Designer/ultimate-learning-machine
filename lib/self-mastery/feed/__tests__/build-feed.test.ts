@@ -45,7 +45,7 @@ describe("interleaveFeed: every 3rd card is a question while both kinds are left
 function fakeClient(result: { data: unknown; error: unknown }) {
   const calls: [string, unknown[]][] = [];
   const builder: Record<string, unknown> = {};
-  for (const name of ["select", "eq", "not", "is", "order", "limit", "range", "in"]) {
+  for (const name of ["select", "eq", "not", "is", "or", "order", "limit", "range", "in"]) {
     builder[name] = (...args: unknown[]) => {
       calls.push([name, args]);
       return builder;
@@ -74,6 +74,7 @@ describe("fetchFeedLessons: only the person's own selected lessons of ready, vis
     expect(calls).toContainEqual(["is", ["hidden_at", null]]);
     expect(calls).toContainEqual(["is", ["books.deleted_at", null]]);
     expect(calls).toContainEqual(["eq", ["books.status", "ready"]]);
+    expect(calls).toContainEqual(["or", [`reader_source_url.is.null,reader_source_url.neq."ulm:training"`, { referencedTable: "books" }]]);
     expect(calls).toContainEqual(["order", ["rank", { ascending: true }]]);
     expect(calls).toContainEqual(["limit", [FEED_MAX_LESSONS]]);
   });
@@ -155,7 +156,7 @@ describe("core ideas first in the feed", () => {
       from() {
         let byName = false;
         const b: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "not", "is", "order", "limit"]) b[m] = () => b;
+        for (const m of ["select", "eq", "not", "is", "or", "order", "limit"]) b[m] = () => b;
         b.in = (...a: unknown[]) => ((byName = true), ins.push(a), b);
         b.then = (ok: (r: unknown) => unknown) => Promise.resolve({ data: byName ? named : plain, error: null }).then(ok);
         return b;
@@ -192,7 +193,7 @@ describe("foundations in the feed", () => {
     const client = {
       from() {
         const b: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "not", "is", "order", "limit"]) b[m] = () => b;
+        for (const m of ["select", "eq", "not", "is", "or", "order", "limit"]) b[m] = () => b;
         b.then = (ok: (r: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(ok);
         return b;
       },
@@ -225,7 +226,7 @@ describe("the example of a short idea", () => {
       const calls: [string, unknown[]][] = [];
       asked.push(calls);
       const builder: Record<string, unknown> = {};
-      for (const name of ["select", "eq", "not", "is", "order", "limit", "range", "in"]) builder[name] = (...args: unknown[]) => (calls.push([name, args]), builder);
+      for (const name of ["select", "eq", "not", "is", "or", "order", "limit", "range", "in"]) builder[name] = (...args: unknown[]) => (calls.push([name, args]), builder);
       builder.then = (resolve: (v: unknown) => unknown) => Promise.resolve(calls.some(([m, a]) => m === "select" && a[0] === "id, ai_example") ? examples : { data: rows, error: null }).then(resolve);
       return builder;
     };
